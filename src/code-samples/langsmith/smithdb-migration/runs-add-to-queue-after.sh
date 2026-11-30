@@ -7,8 +7,8 @@ RUN_ID="<run-id>"
 PROJECT_ID="<project-id>"
 START_TIME="2026-06-01T12:00:00Z"
 # :remove-start:
-PROJECT_ID=$(curl -s "https://api.smith.langchain.com/api/v1/sessions?name=default&limit=1" \
-  -H "x-api-key: $LANGSMITH_API_KEY" | jq -r '.[0].id')
+PROJECT_ID=$(curl -s "https://api.smith.langchain.com/api/v2/sessions?name=default&page_size=1" \
+  -H "x-api-key: $LANGSMITH_API_KEY" | jq -r '.items[0].id')
 [ -n "$PROJECT_ID" ] && [ "$PROJECT_ID" != "null" ] || { echo "error: could not resolve project id for \"default\"" >&2; exit 1; }
 QUEUE_ID=$(curl -s -X POST "https://api.smith.langchain.com/api/v1/annotation-queues" \
   -H "x-api-key: $LANGSMITH_API_KEY" \
