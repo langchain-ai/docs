@@ -6,7 +6,7 @@ keywords: ['prebuilt evals langsmith', 'prebuilt evals', 'prebuilt evaluators la
 boost: 3
 ---
 
-[Evaluators](/langsmith/evaluation-concepts#evaluators) in LangSmith are [workspace-level](/langsmith/administration-overview#workspaces) resources. You can attach a single evaluator to multiple [trace containers](/langsmith/observability-concepts#trace-containers) and [datasets](/langsmith/evaluation-concepts#datasets), so you can apply consistent evaluation logic across your work without recreating it each time.
+[Evaluators](/langsmith/evaluation-concepts#evaluators) in LangSmith are [workspace-level](/langsmith/administration-overview#workspaces) resources. You can attach a single evaluator to multiple [agent environments](/langsmith/agent-environments) and [datasets](/langsmith/evaluation-concepts#datasets), so you can apply consistent evaluation logic across your work without recreating it each time.
 
 An evaluator attaches to an [environment](/langsmith/agent-environments#environment-names) of an [agent](/langsmith/agent-registry#agent). Attach it to **Production** alone to score production traffic without also scoring local runs.
 
@@ -206,7 +206,7 @@ Click any evaluator in the table to open its detail view. The detail view has th
 
 Open an evaluator. In the **Overview** tab, click the **Edit evaluator** <Icon icon="pencil"/> icon to open the **Configure Evaluator** panel. Update the evaluator's configuration. Click **Save**.
 
-Because the evaluator is shared, changes apply across every trace container and dataset it is attached to.
+Because the evaluator is shared, changes apply across every agent environment and dataset it is attached to.
 
 ## Trace evaluator runs
 
@@ -232,7 +232,9 @@ To turn on tracing for an existing rule, get it with [list rules](/langsmith/smi
 
 When an online evaluator scores a trace, it attaches feedback to the trace. This can auto-upgrade the trace to [extended retention](/langsmith/usage-and-billing#data-retention-auto-upgrades), depending on the evaluator's retention setting. When you set up an online evaluator on an [agent environment](/langsmith/agent-environments), you can opt out of this upgrade so that scored traces stay at the base retention.
 
-This control is available only when the environment's [default retention](/langsmith/billing#change-default-retention-for-an-environment) is the [base tier](/langsmith/usage-and-billing#retention-periods). If the environment defaults to extended retention ([set at the environment or workspace level](/langsmith/data-purging-compliance#data-retention)), traces scored by the evaluator follow that default and the option is locked.
+If [extended retention is disabled for the workspace](/langsmith/data-purging-compliance#disable-extended-trace-retention), evaluations still run without extending trace retention. The restriction overrides saved extended environment defaults without changing evaluator preferences.
+
+Otherwise, this control is available only when the environment's [default retention](/langsmith/billing#change-default-retention-for-an-environment) is the [base tier](/langsmith/usage-and-billing#retention-periods). If the environment defaults to extended retention ([set at the environment or workspace level](/langsmith/data-purging-compliance#data-retention)), traces scored by the evaluator follow that default and the option is locked.
 
 To opt out of extending retention for scored traces:
 
@@ -267,15 +269,27 @@ The second evaluator must be a run-level evaluator because [multi-turn (thread-l
 
 To chain a second evaluator onto a first:
 
-1. Create or open the second evaluator and expand its filter. For more information, see [Apply a filter to runs that trigger the evaluator](/langsmith/online-evaluations-llm-as-judge#apply-a-filter-to-runs-that-trigger-the-evaluator) for LLM-as-a-judge evaluators or [Create a filter](/langsmith/online-evaluations-code#3-create-a-filter) for code evaluators.
+1. Create or open the second evaluator. Under **Trigger On**, select **Traces** or **Runs**, then click **+ Filter** to open the search bar. If the panel shows the filter builder instead, use **Filters**. For more information, see [Apply a filter to runs that trigger the evaluator](/langsmith/online-evaluations-llm-as-judge#apply-a-filter-to-runs-that-trigger-the-evaluator) for LLM-as-a-judge evaluators or [Create a filter](/langsmith/online-evaluations-code#3-create-a-filter) for code evaluators.
 1. Filter on the first evaluator's feedback key. The filter matches on the key rather than the evaluator that produced it, so feedback from any source with that key triggers the second evaluator, including [user feedback](/langsmith/attach-user-feedback). Use a key that only the first evaluator produces.
-   - To trigger on every run the first evaluator scored, filter on the key alone:
+   - To trigger on every run the first evaluator scored, filter on the key alone. In the search bar, use:
+
+     ```text
+     feedback.correctness:*
+     ```
+
+     In the filter builder, use:
 
      ```text
      eq(feedback_key, "correctness")
      ```
 
-   - To trigger only when the score meets a condition, combine the key with a `feedback_score` comparison. For example, to trigger only when `correctness` is below `0.5`:
+   - To trigger only when the score meets a condition, compare the key's score. For example, to trigger only when `correctness` is below `0.5`, use the following in the search bar:
+
+     ```text
+     feedback.correctness.score:<0.5
+     ```
+
+     In the filter builder, combine the key with a `feedback_score` comparison:
 
      ```text
      and(eq(feedback_key, "correctness"), lt(feedback_score, 0.5))
@@ -284,7 +298,7 @@ To chain a second evaluator onto a first:
 1. If the second evaluator reads the first score, [include extended stats](#include-extended-stats). LLM-as-a-judge evaluators require it, and code evaluators use it to read the score reliably. For more information, see [Read the first score](#read-the-first-score).
 1. Save the evaluator.
 
-The second evaluator picks up a run only after the first evaluator's score is attached to it, so the order in which the evaluators run does not matter. For the full filter syntax, see [Trace query syntax](/langsmith/trace-query-syntax).
+The second evaluator picks up a run only after the first evaluator's score is attached to it, so the order in which the evaluators run does not matter. For the full filter syntax, see [Filter on feedback](/langsmith/filter-traces#filter-on-feedback) for the search bar or [Trace query syntax](/langsmith/trace-query-syntax) for the filter builder.
 
 ### Read the first score
 
@@ -297,7 +311,7 @@ The `avg` field averages every feedback record with that key on the run, so it e
 
 ## Delete an evaluator
 
-You cannot delete an evaluator while it is attached to a trace container or dataset. To delete an evaluator:
+You cannot delete an evaluator while it is attached to an agent environment or dataset. To delete an evaluator:
 
 1. In the [LangSmith UI](https://smith.langchain.com), select **Evaluators** in the left sidebar.
 1. Select the evaluator you want to delete.

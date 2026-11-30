@@ -1,4 +1,5 @@
 from managed_deepagents import define_deep_agent
+from tools.docs_checkout import ensure_docs_checkout
 from tools.docs_edit import check_docs_coverage
 from tools.github_prs import create_draft_docs_pr, get_docs_file
 from tools.linear_issues import create_linear_issue, note_ship_failure_on_linear_issue
@@ -25,6 +26,7 @@ _READ_TOOLS = [
 ]
 
 _WRITE_TOOLS = [
+    ensure_docs_checkout,
     create_linear_issue,
     create_draft_docs_pr,
     note_ship_failure_on_linear_issue,
