@@ -1,11 +1,11 @@
 ---
 type: CI automation guide
-title: GitHub Actions Integration
-description: Describes the repository’s reusable CI, documentation previews, publication, and integration-submission automation. Explains triggers, permissions, untrusted-input boundaries, generated branches, and review-PR lifecycles.
+title: GitHub Actions and CI Automation
+description: Maps the repository’s CI, sample-validation, scheduled refresh, OpenWiki, and publication workflows. Explains triggers, control flow, credentials, write boundaries, generated artifacts, and failure behavior.
 tags: [github-actions, ci, automation, documentation, security]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-1307a98427393d045f958ba3
     resource: repo://.github/CODEOWNERS
@@ -29,9 +29,19 @@ sources:
     resource: repo://.github/workflows/integration-submission.yml
   - id: openwiki-source-9db08afb765c73035414b518
     resource: repo://.github/workflows/lint-prose.yml
+  - id: openwiki-source-6d4b4e707b8d60b6ccfa3425
+    resource: repo://.github/workflows/openwiki-update.yml
   - id: openwiki-source-f2608d0d515da097485b6ec5
     resource: repo://.github/workflows/publish.yml
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+  - id: openwiki-source-5153f86e64d6ee0b305f72b3
+    resource: repo://.github/workflows/refresh-langsmith-openapi.yml
+  - id: openwiki-source-97746d8f3662d803e625550e
+    resource: repo://.github/workflows/test-code-samples.yml
+  - id: openwiki-source-012f2c78e3b1446dfc35803f
+    resource: repo://Makefile
+  - id: openwiki-source-697851c98229599f97376bfb
+    resource: repo://scripts/process_langsmith_openapi.py
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
 ## Operating model
@@ -73,6 +83,51 @@ The reusable contracts accept caller-supplied `python-version` and `working-dire
 `_check-links.yml` has `contents: read`, a 20-minute timeout, Node 22, Mintlify CLI version `4.2.1181`, and runs `make broken-links-with-anchors`, `make check-mdx`, and `make check-openapi`. The repository checks in `ci.yml` also use read-only contents permissions. They reject unresolved conflict markers, broken cross-references, invalid `docs_url` schemes, and manual changes to generated `src/oss/python/integrations/providers/overview.mdx`; the generated file must instead be changed through `pipeline/tools/partner_pkg_table.py` or package metadata.
 
 Documentation-specific pull-request checks complement `ci.yml`: `lint-prose.yml` finds changed Markdown and MDX files under `src/` from the merge base and runs the pinned Vale version through `make lint_prose`; `check-external-doc-links.yml` blocks links to retired documentation sites. These jobs check out with read-only permissions and do not execute pull-request code with write credentials.
+
+## Sample execution and scheduled writers
+
+`test-code-samples.yml` is deliberately narrower than core CI. It runs for pull requests that change `src/code-samples/**` or the workflow itself, for manual dispatch, and monthly at `00:00 UTC` on the first day. Concurrency cancels an older run for the same workflow and ref. Fork pull requests are skipped because samples may need provider credentials; scheduled and manual runs, and same-repository pull requests, can run. The matrix has independent `oss` and `langsmith` legs with `fail-fast: false`: `oss` covers `langchain`, `langgraph`, and `deepagents`, while `langsmith` covers `langsmith`. A coverage guard fails if a new top-level sample directory belongs to no leg.
+
+Each leg provisions PostgreSQL with `pgvector`, Python 3.13 and uv, Node 22, Java 21/JBang, and Go from `src/code-samples/go.mod`. Scheduled/manual runs execute all samples (up to 150 minutes); pull requests compute changed supported source files and run only those (up to 60 minutes). The sample step is allowed to finish with failures so eligible trace links can still be collected, but a final step fails the job when the sample step failed. Monthly/manual OSS runs can set `CODE_SAMPLE_TRACING=1`; when fewer than 20 samples fail and traces changed, they regenerate `src/snippets/code-samples` and `src/code-samples/trace-links.json`, then create or update `chore/refresh-code-sample-traces` using the workflow token.
+
+The sample job receives model and provider credentials through secrets: `DOCS_CI_GATEWAY_KEY` is used through gateway base URLs for OpenAI, Anthropic, Gemini, and LangChain gateway traffic; `LANGSMITH_API_KEY`, `TAVILY_API_KEY`, `DAYTONA_API_KEY`, and `DAYTONA_API_URL` are passed where needed. It also supplies a local PostgreSQL URI. These secrets are not available to fork pull-request runs, which is why the fork condition is a security boundary rather than merely an optimization.
+
+```mermaid
+flowchart TD
+  SampleEvent["Sample PR manual dispatch or monthly schedule"] --> Fork{"Fork pull request"}
+  Fork -->|"yes"| SampleSkip["Skip credential-dependent job"]
+  Fork -->|"no"| Matrix["OSS and LangSmith matrix legs"]
+  Matrix --> Select["Select all samples or changed files"]
+  Select --> RunSamples["make test-code-samples"]
+  RunSamples --> Full{"Scheduled or manual OSS run"}
+  Full -->|"no"| Result["Fail job if sample step failed"]
+  Full -->|"yes"| TraceGate{"Fewer than 20 failures and traces changed"}
+  TraceGate -->|"no"| Result
+  TraceGate -->|"yes"| Regenerate["make code-snippets"]
+  Regenerate --> TracePR["Create or update trace refresh PR"]
+  TracePR --> Result
+```
+
+*The sample workflow separates product legs, protects fork boundaries, and makes trace publication conditional on a bounded successful-enough run.*
+
+## Scheduled OpenAPI and OpenWiki refreshes
+
+`refresh-langsmith-openapi.yml` runs daily at `10:00 UTC` or by manual dispatch. It has a 15-minute timeout and uses an organization-membership GitHub App token—not the default `GITHUB_TOKEN`—to check out, push, and create PRs. `scripts/process_langsmith_openapi.py --write` fetches only `https://api.smith.langchain.com/openapi.json`, filters fleet/internal operations, adds human-readable tag groups, and writes `src/langsmith/langsmith-platform-openapi.json`. If the generated spec is unchanged, the job exits without a commit. Otherwise it reuses the open `chore/refresh-langsmith-openapi` PR, appending to its branch, or force-pushes a new branch from `main` and opens one PR. Thus an open refresh PR is the state that prevents daily runs from stacking duplicates.
+
+`openwiki-update.yml` runs weekly on Mondays at `08:00 UTC` or manually. It grants `contents: write` and `pull-requests: write`, checks out full history because `openwiki code --update` needs the previous documented commit, installs the pinned OpenWiki/Mermaid/jsdom toolchain, and runs `openwiki code --update --print`. The documentation model call uses `DOCS_CI_GATEWAY_KEY` through the direct OpenAI gateway path; LangSmith tracing is optional via `LANGSMITH_API_KEY`. Only after generation does the workflow mint the App token from `ORG_MEMBERSHIP_APP_ID` and `ORG_MEMBERSHIP_APP_PRIVATE_KEY`; `peter-evans/create-pull-request` then adds `openwiki`, `AGENTS.md`, and the workflow file to `openwiki/update`. The scheduled writer proposes a PR rather than pushing documentation directly to `main`.
+
+```mermaid
+flowchart TD
+  Schedule["Daily OpenAPI or weekly OpenWiki schedule"] --> App["Mint organization GitHub App token"]
+  Schedule -->|"OpenAPI"| Fetch["Fetch and process allowed LangSmith spec"]
+  Schedule -->|"OpenWiki"| Update["Run openwiki code --update --print"]
+  Fetch --> Diff{"Spec changed"}
+  Diff -->|"no"| Stop["Exit without PR"]
+  Diff -->|"yes"| OpenAPIPr["Reuse or create refresh PR"]
+  Update --> WikiPr["Create or update openwiki/update PR"]
+```
+
+*Scheduled workflows keep external and generated documentation changes reviewable; App credentials are reserved for the branch and PR operations that need them.*
 
 ## Previews and publication
 
@@ -151,8 +206,11 @@ For added MDX pages, featured pages or packages with at least 50,000 monthly dow
 
 ## Related pages
 
-- [Mintlify Integration](/openwiki/integrations/mintlify.md)
+- [OpenWiki quickstart](/openwiki/quickstart.md)
 - [Testing and Validation Overview](/openwiki/testing/test-overview.md)
+- [Code Sample Lifecycle](/openwiki/workflows/code-sample-lifecycle.md)
+- [LangSmith OpenAPI Refresh](/openwiki/workflows/langsmith-openapi-refresh.md)
+- [Mintlify Integration](/openwiki/integrations/mintlify.md)
 - [Integration Listing Automation](/openwiki/workflows/integration-listing-automation.md)
 - [Local Development](/openwiki/workflows/local-development.md)
 - [Agent Skills](/openwiki/operations/agent-skills.md)
