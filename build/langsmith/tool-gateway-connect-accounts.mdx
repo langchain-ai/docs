@@ -8,7 +8,7 @@ import ToolGatewayBetaNote from '/snippets/python/langsmith/tool-gateway-beta-no
 
 <ToolGatewayBetaNote />
 
-Connecting an account stores the credential that [Tool Gateway](/langsmith/tool-gateway) attaches when it calls an MCP server. The credential is an OAuth token, or an API key for a server that expects one in a header.
+Connecting an account stores the credential that [Tool Gateway](/langsmith/tool-gateway) attaches when it calls an MCP server. The credential is an OAuth token or an API key, depending on what the server expects.
 
 Each credential belongs to one owner. Therefore, the same server can run as a different account for each user, agent, or profile that calls it. For how Tool Gateway picks the owner on each call, see [Credential owners](/langsmith/tool-gateway-how-it-works#credential-owners).
 
@@ -27,7 +27,7 @@ The API examples on this page use the environment variables from the [quickstart
 
 ## Connect your own account
 
-Connect your own account to call a server as yourself, for example from an MCP client that uses your API key. Each user connects separately, and no one else can use your credential.
+Connect your own account to call a server as yourself, for example from an MCP client that uses your API key. Each user connects separately. Other users cannot use your credential. The only other callers that can use it are ones with permission to act as you, such as a service key that names you. See [Act as users and agents](/langsmith/tool-gateway-identity).
 
 <Tabs>
   <Tab title="UI">
@@ -146,13 +146,13 @@ To rename or delete a profile, use the profile's actions menu in the UI, or `PAT
 
 A workspace credential is one API key that every caller of a server uses, including agents in the workspace. Use it for a service where everyone shares one account, so that no user needs to connect their own key.
 
-Only a workspace server that expects an API key accepts a workspace credential. Setting one requires the `workspaces:credentials:manage` permission.
+You can set a workspace credential only on a server that expects an API key and was added for the whole workspace, not as a personal server. For the built-in servers that take an API key, such as Exa or Tavily, add the key as a [workspace secret](/langsmith/workspace-secrets), such as `EXA_API_KEY`, instead. Setting a workspace credential requires the `workspaces:credentials:manage` permission.
 
 <Warning>
 Storing a workspace credential permanently deletes every other credential on the server, for every user, agent, and profile. While the workspace credential is stored, no other owner can connect one.
 </Warning>
 
-To set the key when you add the server, select **API key**, set **Credentials** to **Workspace**, and enter the key. In the API, include `"credential": {"owner_type": "workspace", "fields": {...}}` in the `POST /v1/managed-tools/servers` request. See [Add MCP servers](/langsmith/tool-gateway-servers).
+The **Add MCP server** form does not take a workspace key. In the API, include `"credential": {"owner_type": "workspace", "fields": {...}}` in the `POST /v1/managed-tools/servers` request. Alternatively, set the key later with the following `PUT` request. See [Add MCP servers](/langsmith/tool-gateway-servers).
 
 To set or replace the key on a server that already exists, use the API:
 
@@ -164,7 +164,9 @@ curl -sS -X PUT "$LANGSMITH_ENDPOINT/v1/managed-tools/servers/<server-id>/creden
   -d '{"fields": {"X-Api-Key": "<shared-service-api-key>"}}'
 ```
 
-A server that does not expect an API key, or is not a workspace server, returns `409`.
+The request returns `409` for a built-in server or a server that does not expect an API key. A personal server returns `404`.
+
+A workspace server that signs in with an OAuth app (client credentials) also takes a workspace credential: the app's token, which needs no key. To connect it for the workspace, send `POST /v1/managed-tools/servers/<server-id>/credential-sessions?credential_owner_type=workspace&credential_owner_id=$LANGSMITH_WORKSPACE_ID`. Other owners keep their credentials.
 
 ## Disconnect an account
 
