@@ -8,7 +8,7 @@ import ManagedDeepAgentsPublicBetaNote from '/snippets/langsmith/managed-deep-ag
 
 A Slack channel lets people invoke a managed deep agent through app mentions, direct messages, and replies in an active Slack thread. Managed Deep Agents verifies Slack events, maps each conversation to a thread, runs the agent as the resolved caller, and posts the response back to Slack.
 
-Managed Deep Agents creates and configures the resources that connect Slack to the deployed agent. Add a channel declaration to the agent project, then deploy.
+Managed Deep Agents connects the deployed agent to a Slack app that LangSmith manages or that you provide. Add a channel declaration to the agent project, then deploy.
 
 <ManagedDeepAgentsPublicBetaNote />
 
@@ -373,9 +373,95 @@ instead, set `TYPESAFE_BASE_URL=https://gateway.smith.langchain.com` and use a
 workspace-scoped LangSmith API key, with `TYPESAFE_API_KEY` in your workspace
 [provider secrets](/langsmith/llm-gateway-provider-authentication#add-a-provider-key).
 
+## Show run progress
+
+While a run works, Slack shows a working status and a Stop button. Select Stop to cancel the conversation's runs. Use `status` in the channel declaration to replace the default working phrases with a status line or a plan.
+
+<Note>
+Custom Slack status and the Stop button require Managed Deep Agents v0.10.0 or later. The `status` API is experimental and may change in a minor release.
+</Note>
+
+:::python
+Pass a string, such as `status="is on it"`, to show the same line for the whole run. Pass a list to show plan steps:
+
+```python channels/slack.py
+from managed_deepagents import channels
+
+channel = channels.slack(
+    status=[
+        "Read the issue",
+        {"title": "Search", "status": "in_progress"},
+        {"title": "Answer"},
+    ],
+)
+```
+:::
+
+:::js
+Pass a string, such as `status: "is on it"`, to show the same line for the whole run. Pass a list to show plan steps:
+
+```typescript channels/slack.ts
+import { channels } from "managed-deepagents";
+
+export const channel = channels.slack({
+  status: [
+    "Read the issue",
+    { title: "Search", status: "in_progress" },
+    { title: "Answer" },
+  ],
+});
+```
+:::
+
+Each step is a title string or an object with `title` and optional `status`. Step status defaults to `pending`. The supported values are `pending`, `in_progress`, `complete`, and `error`.
+
+Apps with Slack's agent view show custom status as a plan above the reply. A status line becomes the plan title, and steps become tasks. Other apps show the line, or the first unfinished step, as the thread status.
+
+To update progress from the agent's state, pass a function instead of a fixed value. The function receives `{"state": ...}` at run start, before and after model calls, and every four seconds during model or tool calls. It can be synchronous or asynchronous.
+
+:::python
+Return `None` to keep the current status. A function that raises an exception, exceeds one second, or returns an invalid value also leaves the status unchanged.
+:::
+
+:::js
+Return `null` to keep the current status. A function that throws, exceeds one second, or returns an invalid value also leaves the status unchanged.
+:::
+
+### Hide run progress
+
+<Note>
+Hiding Slack status and the Stop button requires Managed Deep Agents v0.10.3 or later.
+</Note>
+
+:::python
+Set `status=False` to hide both the working status and the Stop button:
+
+```python channels/slack.py
+from managed_deepagents import channels
+
+channel = channels.slack(status=False)
+```
+:::
+
+:::js
+Set `status: false` to hide both the working status and the Stop button:
+
+```typescript channels/slack.ts
+import { channels } from "managed-deepagents";
+
+export const channel = channels.slack({ status: false });
+```
+:::
+
+Final replies, errors, and approval requests still appear.
+
 ## Deploy the agent
 
-During deployment, Managed Deep Agents provisions your agent in Slack from the channel declaration.
+During the first deployment, choose the Slack app for the channel. Later deployments reuse the registered app.
+
+<Note>
+Slack app choices and the `MDA_SLACK_BOT_TOKEN` and `MDA_SLACK_SIGNING_SECRET` environment variables require Managed Deep Agents v0.10.0 or later.
+</Note>
 
 <Steps>
   <Step title="Deploy your agent">
@@ -402,13 +488,26 @@ During deployment, Managed Deep Agents provisions your agent in Slack from the c
         ```
     </CodeGroup>
     :::
-
-    Managed Deep Agents deploys the agent and sets up the resources it needs to appear in Slack.
   </Step>
-  <Step title="Authorize Slack if prompted">
-    If you haven't authorized LangSmith before, the CLI displays an HTTPS authorization link. Open the link, select the Slack workspace, and approve the requested access.
+  <Step title="Choose a Slack app">
+    The CLI offers the available setup options:
 
-    Return to the terminal and press Enter. The CLI checks the authorization again and continues provisioning. If the Slack workspace requires admin approval, complete that approval before continuing.
+    - **Let LangSmith create and manage a new app**: Authorize LangSmith in Slack if prompted. If a workspace is already authorized, the choice names that workspace.
+    - **Create a new app yourself**: Open the generated link to create an app from the prepared manifest. Install it to your workspace, then enter its bot token and signing secret.
+    - **Use an existing app**: Follow the CLI's settings checklist, then enter the app's bot token and signing secret. The checklist includes event and interactivity URLs, bot events, scopes, and any required app features.
+
+    The choices depend on whether LangSmith can manage apps in your workspace. If app management is unavailable, including on a self-hosted instance without an authorized workspace, create or supply your own app.
+
+    For your own app, copy the Bot User OAuth Token from OAuth & Permissions and the Signing Secret from Basic Information. The bot token starts with `xoxb-`. Managed Deep Agents stores these credentials for later deployments.
+
+    <Warning>
+    Slack sends an app's events to one URL. Reusing an existing app for this agent stops delivery to its previous event receiver.
+    </Warning>
+  </Step>
+  <Step title="Complete Slack authorization or approval">
+    If prompted, open the HTTPS authorization link, select the Slack workspace, and approve the requested access. Complete any required workspace admin approval or app installation.
+
+    The CLI waits for these actions and continues automatically. You do not need to press Enter. It waits for up to one hour; if you stop it or it times out, complete the action and rerun `mda deploy`.
   </Step>
   <Step title="Use the agent in Slack">
     After the first deployment, your agent sends you a direct message in Slack. Reply to the message to start an agent run. The final response appears in the Slack conversation.
@@ -421,7 +520,15 @@ Human-in-the-loop requests in Slack support only the `approve` and `reject` [dec
 
 If Slack is already authorized, deployment completes without an authorization prompt.
 
-After you change the agent's name, description, icon, or background color in the Slack channel declaration, redeploy the agent to apply the changes in Slack.
+For an app LangSmith manages, redeploy after changing its name, description, icon, or background color in the channel declaration. For your own app, update its settings in Slack.
+
+### Deploy without interactive prompts
+
+For a new channel that uses your own Slack app, set both `MDA_SLACK_BOT_TOKEN` and `MDA_SLACK_SIGNING_SECRET` in the deployment shell or project `.env`. These values replace the app-choice and credential prompts. Use the installed app's bot token and signing secret, not a user token.
+
+These are CLI-only variables. The CLI passes the credentials to LangSmith for storage rather than including them in the deployed agent's environment. Keep them in your CI secret store or an uncommitted `.env` file.
+
+Without these variables, a new noninteractive deployment can use an app LangSmith manages only if Slack authorization is already complete. Run `mda deploy` interactively once to authorize it, or supply your own app credentials. On a self-hosted instance without app management, supply your own app.
 
 ## Exchange files with Slack
 
