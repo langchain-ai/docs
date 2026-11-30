@@ -69,7 +69,7 @@ export const DeepAgentsBenchmarkChart = () => {
       id: "apex",
       group: "work",
       title: "APEX-Agents 1.1",
-      tasks: { opus: 38, sol: 39 },
+      tasks: { opus: 38, sol: 39, kimi: 37 },
       runs: [
         { model: "opus", harness: "deepagents", score: 0.4912, scoreSe: 0.0274, cost: 0.241, costSe: 0.007 },
         { model: "opus", harness: "claude-code", score: 0.4737, scoreSe: 0.0258, cost: 0.253, costSe: 0.007 },
@@ -77,6 +77,10 @@ export const DeepAgentsBenchmarkChart = () => {
         { model: "sol", harness: "deepagents", score: 0.547, scoreSe: 0.014, cost: 0.068, costSe: 0.004 },
         { model: "sol", harness: "codex", score: 0.5385, scoreSe: 0.0217, cost: 0.148, costSe: 0.005 },
         { model: "sol", harness: "pi", score: 0.5684, scoreSe: 0.0173, cost: 0.057, costSe: 0.002 },
+        { model: "kimi", harness: "deepagents", score: 0.5135, scoreSe: 0.0289, cost: 0.178, costSe: 0.006 },
+        { model: "kimi", harness: "claude-code", score: 0.5946, scoreSe: 0.0201, cost: 0.173, costSe: 0.007 },
+        { model: "kimi", harness: "codex", score: 0.5225, scoreSe: 0.0285, cost: 0.184, costSe: 0.008 },
+        { model: "kimi", harness: "pi", score: 0.5766, scoreSe: 0.0255, cost: 0.153, costSe: 0.010 },
       ],
     },
   ];
