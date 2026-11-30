@@ -1,11 +1,11 @@
 ---
 type: documentation route model
 title: Versioning and Navigation
-description: Explains how source ownership, lifecycle navigation, and the documentation builder map authored files to public Python, JavaScript, and unversioned routes. Covers redirects, preprocessing, page-existence validation, and safe verification.
+description: Explains how source ownership, lifecycle navigation, and the documentation builder map authored files to public Python, JavaScript, and unversioned routes. Covers redirects, preprocessing, page validation, and safe verification.
 tags: [documentation, routing, versioning, navigation, redirects]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-d0cdf44431684bdedf34705a
     resource: repo://pipeline/core/builder.py
@@ -17,19 +17,13 @@ sources:
     resource: repo://src/docs.json
   - id: openwiki-source-da820a9dbbf8f16f1502a5c0
     resource: repo://src/langsmith/agent-registry.mdx
-  - id: openwiki-source-8f9788c0e6c9b97da9716e3a
-    resource: repo://src/langsmith/managed-deep-agents-quickstart.mdx
-  - id: openwiki-source-17cda5e480a486a133aa3e81
-    resource: repo://src/langsmith/managed-deep-agents-runtime.mdx
   - id: openwiki-source-243c6e17a513bece229a34b9
     resource: repo://src/language-toggle.js
-  - id: openwiki-source-838cde2da1a05c117501b824
-    resource: repo://src/oss/deepagents/async-subagents.mdx
   - id: openwiki-source-24e5f74f0f40e9bfd381871f
     resource: repo://tests/unit_tests/test_builder.py
   - id: openwiki-source-f260e53bc2ed7f10cc38d28f
     resource: repo://tests/unit_tests/test_conditional_fences.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
 # Versioning and Navigation
@@ -86,7 +80,7 @@ Language-owned sources are an ownership boundary: they emit only into their matc
 
 The current `AGENTS.md` lifecycle map describes two Build dropdowns—Python and TypeScript—with matching tabs. Most tabs use language-versioned OSS routes, but Managed Deep Agents and OpenWiki are exceptions. Lifecycle menus mix `src/oss/` and `src/langsmith/`; menu labels do not mirror source directories. The Build overview is the shared `src/build-overview.mdx` entry, while LangGraph and Deep Agents navigation points at language-prefixed OSS routes.
 
-Current Managed Deep Agents navigation has parallel **Get started**, **Agent capabilities**, **Build and deploy**, and **Templates** groups in both language tabs. **Agent capabilities** contains a nested **Channels** group. OpenWiki appears at the same unprefixed routes in both Build dropdowns.
+Current Managed Deep Agents navigation has parallel **Get started**, **Agent capabilities**, **Patterns**, **Build and deploy**, and **Templates** groups in both language tabs. **Agent capabilities** contains a nested **Channels** group. OpenWiki appears at the same unprefixed routes in both Build dropdowns.
 
 ## Explicit unversioned exceptions
 
@@ -100,7 +94,7 @@ OpenWiki and Deep Agents Code are explicit unversioned products, not language-ow
 
 Managed Deep Agents is a LangSmith exception. The ordinary LangSmith pass excludes direct `managed-deep-agents*.mdx` files, and the dedicated pass emits Python and JavaScript routes. Full-build discovery is direct and `.mdx`-only; individual-file classification also recognizes `.md`, but a direct `.mdx` file is required for full-build discovery.
 
-The current `docs.json` has parallel Python and TypeScript Managed Deep Agents tabs. Each has **Get started**, **Agent capabilities**, **Build and deploy**, and **Templates** groups. **Agent capabilities** includes Identity and a nested Channels group; **Build and deploy** includes Custom frontend. The same source can therefore produce deliberately different commands or types: the quickstart uses `uvx --from managed-deepagents mda init` for Python and npm-family `managed-deepagents init` commands for JavaScript, while runtime content uses language fences for native types and absent-sandbox values.
+The current `docs.json` has parallel Python and TypeScript Managed Deep Agents tabs. Each has **Get started**, **Agent capabilities**, **Patterns**, **Build and deploy**, and **Templates** groups. **Agent capabilities** includes Identity and a nested Channels group; **Build and deploy** includes Custom frontend. The same source can therefore produce deliberately different commands or types: the quickstart uses `uvx --from managed-deepagents mda init` for Python and npm-family `managed-deepagents init` commands for JavaScript, while runtime content uses language fences for native types and absent-sandbox values.
 
 Unversioned Managed Deep Agents overview and legacy per-page URLs in `docs.json` redirect to Python routes because no unprefixed Managed Deep Agents artifact is emitted. This default does not remove the JavaScript artifacts. Shared OSS Async subagents is listed in both language projections and contains corresponding conditional content, so it remains a paired output rather than two independently authored pages.
 

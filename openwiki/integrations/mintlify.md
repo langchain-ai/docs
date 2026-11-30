@@ -1,12 +1,14 @@
 ---
 type: integration
 title: Mintlify Integration
-description: Mintlify renders the generated documentation tree and creates deployment-time artifacts for docs.langchain.com. This page maps authored configuration, pipeline output, validation, redirects, OpenAPI routes, previews, and deployed-site behavior.
+description: Mintlify renders the generated documentation tree and creates deployment-time artifacts for docs.langchain.com. This page maps authored configuration, pipeline output, navigation and redirects, validation, OpenAPI routes, previews, and deployed-site checks.
 tags: [mintlify, documentation, navigation, openapi, deployment]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
+  - id: openwiki-source-5c124605ed6e394bffee862c
+    resource: repo://.github/workflows/_check-links.yml
   - id: openwiki-source-477c95c54c9043bc75d26802
     resource: repo://.github/workflows/check-llms-urls.yml
   - id: openwiki-source-7346220ed051a41471043c07
@@ -33,7 +35,7 @@ sources:
     resource: repo://src/docs.json
   - id: openwiki-source-38d325b9c51f3c8dfd528917
     resource: repo://tests/unit_tests/test_filter_mint_broken_links.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
 # Mintlify Integration
@@ -41,32 +43,21 @@ generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
 Mintlify is the site renderer and deployment integration for [docs.langchain.com](https://docs.langchain.com). Authors own `src/`, the Python pipeline, and `src/docs.json`; Mintlify consumes the generated `build/` tree. Edit authored files, not `build/`, preview branches, or OpenAPI endpoint pages created during deployment. A full build removes and recreates `build/`, so generated output is handoff state, not durable authoring state.
 
 ```mermaid
-sequenceDiagram
-    participant Author as Authored src and docs.json
-    participant Make as Make targets
-    participant Pipeline as Python pipeline
-    participant Build as build/
-    participant Mint as Mint CLI
-    participant Filter as Link filter
-    participant HTML as htmltest
-
-    Author->>Make: make build
-    Make->>Pipeline: uv run pipeline build
-    Pipeline->>Build: remove and regenerate
-    Make->>Mint: make export from build/
-    Mint-->>Build: write export.zip
-    Make->>HTML: make htmltest after export
-    HTML-->>Make: check external resources
-    Make->>Mint: make broken-links
-    Mint-->>Filter: report links and redirects
-    Filter-->>Make: retain actionable failures
+flowchart TD
+    A["Author src/ and src/docs.json"] --> B["make build"]
+    B --> C["DocumentationBuilder regenerates build/"]
+    C --> D["Local Mint checks"]
+    C --> E["Preview or production workflow"]
+    D --> D1["mint dev, export, broken-links, validate, openapi-check"]
+    E --> F["Mintlify deployment"]
+    F --> G["Hosted OpenAPI routes and llms.txt"]
 ```
 
-*This flow shows the local source-to-validation handoffs; hosted deployment remains the boundary for deployment-generated OpenAPI routes and other hosted-only output.*
+*This flow shows the source-to-deployment boundary: local checks operate on generated files, while hosted OpenAPI pages and Mintlify indexes exist only after deployment.*
 
 ## Configuration, navigation, and routes
 
-`src/docs.json` is the Mintlify site configuration and the explicit navigation/redirect manifest. The builder copies it into `build/docs.json` with shared assets. It configures the Aspen theme, branding, fonts, contextual actions, GTM, canonical metadata, injected `src/style.css` and chat script, footer, navbar, navigation, OpenAPI groups, and redirects. Navigation is explicit rather than a directory scan: a route change normally requires generated output, a navigation entry, and any compatibility redirect to be updated together.
+`src/docs.json` is the Mintlify site configuration and the explicit navigation/redirect manifest. The builder copies it into `build/docs.json` with shared assets. It configures the Aspen theme, branding, fonts, contextual actions (including the hosted `llms.txt` link), GTM, canonical metadata, injected `src/style.css` and chat script, footer, navbar, navigation, OpenAPI groups, and redirects. Navigation is explicit rather than a directory scan: a route change normally requires generated output, a navigation entry, and any compatibility redirect to be updated together.
 
 The route boundary is enforced before Mintlify renders the tree:
 
@@ -76,7 +67,7 @@ The route boundary is enforced before Mintlify renders the tree:
 
 Choose the output family before adding links. Source location alone does not always determine the public URL.
 
-Redirects are part of the compatibility surface, not an implicit consequence of moving a file. `scripts/check_removed_pages_redirects.py` compares navigation between a base and head `docs.json`, requires a redirect when a removed page no longer has a source file, and verifies that every navigation page maps to an `.md` or `.mdx` source (including shared OSS mappings). Its wildcard handling supports redirects such as `:path*`. Run this check when removing or renaming a navigated page, then validate destinations with Mint's redirect-aware link check.
+Redirects are part of the compatibility surface, not an implicit consequence of moving a file. `scripts/check_removed_pages_redirects.py` compares navigation between a base and head `docs.json`, requires a redirect when a removed page no longer has a source file, and verifies that every navigation page maps to an `.md` or `.mdx` source, including shared OSS mappings. Its wildcard handling supports redirects such as `:path*`. Run this check when removing or renaming a navigated page, then validate destinations with Mint's redirect-aware link check.
 
 ## Build and local development
 
@@ -99,6 +90,8 @@ The Make targets intentionally validate different artifacts:
 | `make check-openapi` | Fresh `build/`, then `build/` for Mint | Runs `mint openapi-check langsmith/agent-server-openapi.json`. |
 
 For route, redirect, or anchor changes, run `make broken-links-with-anchors`. The redirect flag matters: it validates redirect destinations as well as ordinary generated-tree links. `make htmltest` is complementary archive checking, not a replacement for generated-tree navigation checks.
+
+The reusable `.github/workflows/_check-links.yml` workflow runs the generated-tree checks in CI with Python supplied by the caller, Node 22, and Mintlify CLI `4.2.1181`: `make broken-links-with-anchors`, `make check-mdx`, and `make check-openapi`. The workflow patches the known KaTeX `__VERSION__` packaging issue in a fresh Mint installation before checking links.
 
 ## Broken-link filtering
 

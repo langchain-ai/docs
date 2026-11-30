@@ -5,8 +5,8 @@ set -euo pipefail
 RUN_ID="<run-id>"
 PROJECT_ID="<project-id>"
 # :remove-start:
-PROJECT_ID=$(curl -s "https://api.smith.langchain.com/api/v1/sessions?name=default&limit=1" \
-  -H "x-api-key: $LANGSMITH_API_KEY" | jq -r '.[0].id')
+PROJECT_ID=$(curl -s "https://api.smith.langchain.com/api/v2/sessions?name=default&page_size=1" \
+  -H "x-api-key: $LANGSMITH_API_KEY" | jq -r '.items[0].id')
 [ -n "$PROJECT_ID" ] && [ "$PROJECT_ID" != "null" ] || { echo "error: could not resolve project id for \"default\"" >&2; exit 1; }
 MIN_START=$(date -u -d '-1 month' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-1m +%Y-%m-%dT%H:%M:%SZ)
 FOUND=$(curl -s -X POST "https://api.smith.langchain.com/api/v2/runs/query" \

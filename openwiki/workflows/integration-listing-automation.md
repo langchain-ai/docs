@@ -1,11 +1,11 @@
 ---
 type: documentation metadata workflow
 title: Integration Listing Automation
-description: How a maintainer-authorized issue submission becomes a hosted guide or external integration listing, and how scheduled generators publish download tables and provider overviews. Covers parsing, Deep Agents execution, URL safety, generated artifacts, and the policy for external-contributor PRs.
+description: How integration metadata becomes hosted or external listings, generated download tables, and the Python provider overview. Covers URL safety, ownership boundaries, scheduled refreshes, and CI validation.
 tags: [integrations, documentation, metadata, automation, validation]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-8bdd8b6031ea08044f515d8c
     resource: repo://.agents/skills/submit-integration/SKILL.md
