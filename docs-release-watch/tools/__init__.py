@@ -1,5 +1,6 @@
 """Authored tools for the docs release watch agent."""
 
+from tools.docs_checkout import ensure_docs_checkout
 from tools.docs_edit import check_docs_coverage
 from tools.github_prs import create_draft_docs_pr, get_docs_file
 from tools.linear_issues import create_linear_issue, note_ship_failure_on_linear_issue
@@ -16,6 +17,7 @@ __all__ = [
     "check_docs_coverage",
     "create_draft_docs_pr",
     "create_linear_issue",
+    "ensure_docs_checkout",
     "get_docs_file",
     "get_eligible_release",
     "get_product_source_file",
