@@ -5,7 +5,7 @@ description: Explains which LangSmith OpenAPI specifications are committed, exte
 tags: [langsmith, openapi, automation, github-actions, mintlify, security]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
@@ -27,7 +27,7 @@ sources:
     resource: repo://tests/unit_tests/test_filter_mint_broken_links.py
   - id: openwiki-source-a705099c7a4f6266d1ac4bb2
     resource: repo://tests/unit_tests/test_process_langsmith_openapi.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
 # LangSmith OpenAPI Refresh
@@ -157,7 +157,9 @@ make test TEST_FILE=tests/unit_tests/test_filter_mint_broken_links.py
 
 ## Related pages
 
+- [Source map](/openwiki/architecture/source-map.md)
 - [GitHub Actions](/openwiki/integrations/github-actions.md)
 - [Mintlify](/openwiki/integrations/mintlify.md)
 - [Reference Documentation](/openwiki/integrations/reference-docs.md)
+- [Testing overview](/openwiki/testing/test-overview.md)
 - [CLI Tools](/openwiki/operations/cli-tools.md)
