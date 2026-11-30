@@ -1,0 +1,147 @@
+---
+title: Export a Fleet agent to code
+sidebarTitle: Export from Fleet
+description: Start a Python or TypeScript Managed Deep Agents project from a saved Fleet agent, review the export, and deploy it independently.
+---
+
+import ManagedDeepAgentsPublicBetaNote from '/snippets/langsmith/managed-deep-agents-public-beta-note.mdx';
+
+Export a saved [Fleet agent](/langsmith/fleet/index) into a code-first [Managed Deep Agents](/langsmith/managed-deep-agents-overview) project with `mda init --from`. Edit the generated Python or TypeScript files, test locally, and deploy a separate agent.
+
+The export does not replace the Fleet agent. Conversations, past traces, sharing permissions, and saved tool logins do not transfer to the new deployment.
+
+<ManagedDeepAgentsPublicBetaNote />
+
+<Note>
+Fleet export requires Managed Deep Agents CLI v0.10.5 or later. For self-hosted LangSmith, use v0.10.7 or later.
+</Note>
+
+## Prerequisites
+
+- A saved Fleet agent and access to its LangSmith workspace.
+- For the LangSmith UI workflow, a [Plus plan or higher](https://www.langchain.com/pricing) and permission to edit the agent.
+- The [Managed Deep Agents CLI](/langsmith/managed-deep-agents-cli#install) and the prerequisites for your project's language.
+- Credentials for the agent's model provider and any tools that require authentication.
+
+## Start from LangSmith
+
+The Migrate to code pane gives you a command for the selected agent, workspace, and LangSmith endpoint. It starts a new project rather than changing the saved agent in place.
+
+To get the command:
+
+1. Open your saved agent in [LangSmith Studio](/langsmith/studio).
+2. Select **Migrate to code** next to **Edit**.
+3. In the **Start a new agent** tab, copy the command under **Paste into your local terminal**.
+
+The **Migrate this agent** tab is not available. The existing Fleet agent stays unchanged.
+
+## Export the project
+
+Run the copied command from the parent directory of your new project. Keep its `LANGSMITH_ENDPOINT`, agent ID, and workspace ID so the CLI reads the correct workspace and region.
+
+Use the Python package for a Python project, or the npm package for TypeScript. If you have not installed `mda` on your `PATH`, replace `mda` in the copied command with the matching launcher:
+
+:::python
+```bash
+LANGSMITH_ENDPOINT='<LANGSMITH_ENDPOINT>' \
+  uvx --from managed-deepagents mda init my-agent \
+  --from '<AGENT_ID>' --workspace-id '<WORKSPACE_ID>'
+```
+:::
+
+:::js
+```bash
+LANGSMITH_ENDPOINT='<LANGSMITH_ENDPOINT>' \
+  npx managed-deepagents init my-agent \
+  --from '<AGENT_ID>' --workspace-id '<WORKSPACE_ID>'
+```
+:::
+
+Replace the angle-bracket placeholders with the values from the pane. The `my-agent` directory must not already exist. Sign in with an account that can access the source workspace when the CLI prompts you.
+
+For API-key authentication, set `LANGSMITH_API_KEY` in your shell or a `.env` file in the current directory. Use `--env-file PATH` to select another file. For more information, see [CLI authentication](/langsmith/managed-deep-agents-cli#authentication).
+
+## Review the generated project
+
+The CLI writes ordinary [project files](/langsmith/managed-deep-agents-project-structure) and a `FLEET_EXPORT.md` report. Read the report before running or deploying the project. It lists omitted features, configuration warnings, connections to create, and steps that must wait until after the first deployment.
+
+| Fleet configuration | Export result |
+| --- | --- |
+| System instructions | `instructions.md`. |
+| Agent definition | `agent.py` or `agent.ts`, with supporting declarations for mapped capabilities. |
+| Skills and subagents | Local skill files and subagent definitions. Review the report for unsupported configuration. |
+| MCP tools and connections | Tool and connection declarations. Reuse compatible connections or create new ones as directed by the report. Fleet built-in tools do not export. |
+| Middleware and guardrails | Not exported. Review and replace the source agent's guardrails before running the project. |
+| Channels | Custom Slack app configuration, deployed as a new app. The shared Fleet Slack app, Gmail, Outlook, and Teams channels do not export. |
+| Sandbox | A mapped sandbox declaration where supported. Live sandbox files do not transfer. Review access-profile and runtime warnings before deploying. |
+| Schedules | Not exported. The report lists schedules visible to the account performing the export. |
+| Memory | An agent-memory declaration and saved memory files under `fleet_export_files/memories/`, when present. The new deployment's memory starts empty. |
+
+When memory files are present, follow the report's upload steps after the first deployment. `mda deploy` does not upload those memory contents. The CLI excludes `fleet_export_files/` from Git because it can contain private agent data.
+
+A successful export does not guarantee equivalent behavior. Check model substitutions, omitted tools, and other warnings before testing. Export is not a live sync: later changes in Fleet do not update the code project.
+
+## Configure the project environment
+
+The copied command selects the source endpoint and workspace for export only. It does not save those routing values in the generated project's `.env`.
+
+To run and deploy in the same workspace and region, add these values to `my-agent/.env`:
+
+```bash .env
+LANGSMITH_ENDPOINT="<LANGSMITH_ENDPOINT>"
+LANGSMITH_WORKSPACE_ID="<WORKSPACE_ID>"
+```
+
+Use the values from the pane, or choose the intended destination workspace and endpoint. Shell environment variables override `.env` values.
+
+If you used an API key from the source `.env`, add `LANGSMITH_API_KEY` to the new project's `.env` too. Slack channel deployment requires a user-owned key, not a service key. Add the model provider credentials before testing. Complete the connection steps in `FLEET_EXPORT.md` at the indicated stage.
+
+Review the generated `.env` before sharing the project. It can contain copied sandbox environment values and a LangSmith API key. Do not commit it.
+
+## Run and deploy
+
+Install the generated project's dependencies and start the local server:
+
+:::python
+```bash
+cd my-agent
+uv sync
+uv run mda dev
+```
+:::
+
+:::js
+```bash
+cd my-agent
+npm install
+npx mda dev
+```
+:::
+
+Check tool authentication, instructions, and any warnings in `FLEET_EXPORT.md`. For the local workflow, see [Develop locally](/langsmith/managed-deep-agents-cli#develop-locally).
+
+When ready, [deploy the project](/langsmith/managed-deep-agents-deploy):
+
+:::python
+```bash
+uv run mda deploy
+```
+:::
+
+:::js
+```bash
+npx mda deploy
+```
+:::
+
+The new deployment has its own conversations and tracing project. Configure access separately from Fleet sharing permissions.
+
+<Warning>
+Exporting does not disable the Fleet agent or its automation. Review schedules and channels before deploying to avoid duplicate actions. An exported custom Slack channel creates a new Slack app, not a replacement for the Fleet app. A paused source Slack channel exports as active. Fleet's Slack app keeps answering until you remove its channel from the Fleet agent.
+</Warning>
+
+## See also
+
+- [Use Fleet agents in code](/langsmith/fleet/code): Call the existing agent remotely or use the ZIP-based Python export.
+- [Managed Deep Agents CLI reference](/langsmith/managed-deep-agents-cli): Initialize, develop, and deploy projects.
+- [Connections](/langsmith/managed-deep-agents-connections): Configure tool credentials for the new agent.
