@@ -180,14 +180,18 @@ jobs:
           git checkout -B "$BRANCH"
           git add -A -- "${STATE[@]}"
           git commit -m "docs(langsmith): weekly changelog for ${WEEK}"
-          git push --force origin "$BRANCH"
           # A rerun on the same day force-pushes the same branch, which already has a PR.
           EXISTING="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING" ] && \
+            [ "$(gh pr view "$EXISTING" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
+            gh pr merge "$EXISTING" --disable-auto
+          fi
+          git push --force origin "$BRANCH"
           if [ -n "$EXISTING" ]; then
             gh pr edit "$EXISTING" --body-file "$RUNNER_TEMP/pr-body.md"
           else
             gh pr create --base main --head "$BRANCH" \
               --title "docs(langsmith): weekly changelog for ${WEEK}" \
               --body-file "$RUNNER_TEMP/pr-body.md"
+            gh pr merge "$BRANCH" --auto --squash
           fi
-          gh pr merge "$BRANCH" --auto --squash
