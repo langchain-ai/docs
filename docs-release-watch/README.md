@@ -41,6 +41,7 @@ docs-release-watch/
     releases.py
     evidence.py
     source.py
+    docs_checkout.py
     docs_edit.py
     linear_issues.py
     github_prs.py
@@ -124,7 +125,7 @@ The daily schedule `daily_openwiki_check` runs at 09:00 America/Los_Angeles and 
 Runs in two phases:
 
 1. **Research** (`release-research` subagent on Sonnet, read-only): `get_release_diff`, `get_product_source_file`, `check_docs_coverage`, `get_docs_file`. Returns a JSON feature list. No Linear or PR tools.
-2. **Ship** (main agent on Opus): only features from that report. Read docs `AGENTS.md`, edit surgically via `get_docs_file` + `old_content` match, pass `product` / `evidence_json`. Write tools re-verify source citations, reject oversized page rewrites, and reject the wrong language fence. If `main` moved under the agent, `create_draft_docs_pr` rebases the surgical edit when the hunks still apply; if PR creation still fails after one fresh-file retry, the agent calls `note_ship_failure_on_linear_issue` to append the failure reason and LangSmith run URL to the open DOC ticket.
+2. **Ship** (main agent on Opus): only features from that report. Call `ensure_docs_checkout` (clones or resets `/workspace/docs` to latest `main`), edit surgically on disk, then pass `changed_paths_json` + `evidence_json` to `create_draft_docs_pr`. The tool reads `old_content` from checkout `HEAD` and `new_content` from the working tree so full pages are not round-tripped through the model. Write tools re-verify source citations. If `main` moved under the agent, the tool rebases when hunks still apply; if PR creation still fails after one checkout retry, the agent calls `note_ship_failure_on_linear_issue`.
 
 Release notes are secondary leads. If a claim is not in the diff and tagged source, or docs already cover it, skip it. Never claim a ticket or PR without a tool-returned URL.
 
