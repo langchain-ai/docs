@@ -14,3 +14,8 @@ Robin may approve the weekly LangSmith and Fleet changelog when all of the follo
 - All required checks pass on the current head commit, and the review has no unresolved findings.
 
 Require human review if an entry announces pricing, a deprecation, a removal, or a breaking change, because those need a person to confirm the wording.
+
+The entries are written by a model from merged PRs in a private repository, and this PR publishes them. Require human review if any new entry:
+
+- Names a private repository, a PR or issue number, an internal service, tool, or codename, a feature flag key, or a customer.
+- Describes a feature that no linked page in this repository or public LangChain page documents, which suggests it is not yet public.
