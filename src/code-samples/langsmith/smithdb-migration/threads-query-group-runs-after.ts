@@ -3,7 +3,7 @@
 import { Client } from "langsmith";
 
 const client = new Client();
-const project = await client.readProject({ projectName: "default" });
+const [project] = (await client.sessions.listV2({ name: "default" })).items;
 for await (const thread of client.threads.query({
   project_id: project.id,
   min_start_time: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
