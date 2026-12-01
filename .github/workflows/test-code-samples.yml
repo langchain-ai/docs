@@ -264,6 +264,18 @@ jobs:
           set -euo pipefail
 
           BRANCH_NAME="chore/refresh-code-sample-traces"
+          # Dismiss approvals before pushing to an open PR: an approval covers the
+          # commit it was given on, and auto-merge would otherwise count it for
+          # this push. Robin re-reviews the new head and approves it again if it
+          # still passes its rule.
+          dismiss_approvals() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$1/reviews" \
+              --jq '.[] | select(.state == "APPROVED") | .id' |
+              while read -r review_id; do
+                gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$1/reviews/$review_id/dismissals" \
+                  -f event=DISMISS -f message="New commits pushed after this approval." >/dev/null
+              done
+          }
           # Push as the App. checkout persisted GITHUB_TOKEN as an extra auth
           # header; the empty -c value clears it so the URL credentials apply.
           push_branch() {
@@ -328,6 +340,7 @@ jobs:
           )"
 
           if [ -n "$PR_NUMBER" ]; then
+            dismiss_approvals "$PR_NUMBER"
             push_branch
             echo "Appended a commit to PR #$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
             exit 0
