@@ -83,6 +83,25 @@ export const DeepAgentsBenchmarkChart = () => {
         { model: "kimi", harness: "pi", score: 0.5766, scoreSe: 0.0255, cost: 0.153, costSe: 0.010 },
       ],
     },
+    {
+      id: "harvey",
+      group: "work",
+      title: "Harvey LAB",
+      // Score here is the fraction of rubric criteria met, not a pass rate.
+      tasks: { opus: 36, sol: 36, kimi: 33 },
+      runs: [
+        { model: "opus", harness: "deepagents", score: 0.8976, scoreSe: 0.0136, cost: 2.891, costSe: 0.150 },
+        { model: "opus", harness: "claude-code", score: 0.8953, scoreSe: 0.0125, cost: 2.842, costSe: 0.186 },
+        { model: "opus", harness: "pi", score: 0.9016, scoreSe: 0.0131, cost: 2.714, costSe: 0.179 },
+        { model: "sol", harness: "deepagents", score: 0.8581, scoreSe: 0.0157, cost: 0.397, costSe: 0.035 },
+        { model: "sol", harness: "codex", score: 0.8603, scoreSe: 0.0154, cost: 0.745, costSe: 0.049 },
+        { model: "sol", harness: "pi", score: 0.8544, scoreSe: 0.0149, cost: 0.260, costSe: 0.021 },
+        { model: "kimi", harness: "deepagents", score: 0.8790, scoreSe: 0.0166, cost: 1.892, costSe: 0.093 },
+        { model: "kimi", harness: "claude-code", score: 0.8632, scoreSe: 0.0181, cost: 3.829, costSe: 0.601 },
+        { model: "kimi", harness: "codex", score: 0.8715, scoreSe: 0.0154, cost: 2.767, costSe: 0.234 },
+        { model: "kimi", harness: "pi", score: 0.8778, scoreSe: 0.0184, cost: 1.586, costSe: 0.093 },
+      ],
+    },
   ];
 
   const GROUPS = {
