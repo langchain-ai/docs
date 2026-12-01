@@ -119,7 +119,7 @@ If access stops after seven days, the consent screen is in **Testing** mode. Set
 Covers Outlook, Teams, SharePoint, OneDrive, Word, Excel, and PowerPoint.
 
 1. In the Microsoft Entra admin center, open **App registrations** and select **New registration**.
-2. Under **Supported account types**, select a multitenant option. The Tool Gateway signs users in through the `common` endpoint, which single-tenant apps reject.
+2. Under **Supported account types**, select a single-tenant or multitenant option. For a single-tenant app, configure both tenant-specific OAuth endpoints as described in [Override OAuth endpoints](#override-oauth-endpoints). Without overrides, the Tool Gateway uses the `common` endpoint, which single-tenant apps reject.
 3. Under **Redirect URI**, select **Web** and enter your [callback URL](#find-your-callback-url).
 4. Open **API permissions** and add these Microsoft Graph **delegated** permissions:
 
@@ -129,7 +129,7 @@ Covers Outlook, Teams, SharePoint, OneDrive, Word, Excel, and PowerPoint.
 5. Select **Grant admin consent** if your tenant requires it.
 6. Open **Certificates & secrets** and create a client secret. Copy the secret **Value**, not the **Secret ID**, and the **Application (client) ID**.
 
-If sign-in fails with `AADSTS50194`, the app is single-tenant. Change **Supported account types** to a multitenant option.
+If sign-in fails with `AADSTS50194`, configure tenant-specific endpoints for your single-tenant app, or change **Supported account types** to a multitenant option. For `AADSTS700016`, also check that the tenant ID in both endpoints matches the tenant where you registered the app.
 
 </Tab>
 
@@ -171,7 +171,7 @@ If sign-in fails with `AADSTS50194`, the app is single-tenant. Change **Supporte
 4. Keep **Require Secret for Web Server Flow** enabled.
 5. Copy the **Consumer Key** and **Consumer Secret**. A new app can take up to 30 minutes to become available.
 
-The Tool Gateway signs users in through `login.salesforce.com`. Sandbox orgs that require `test.salesforce.com` are not supported.
+By default, the Tool Gateway signs users in through `login.salesforce.com`. To change the authorization and token endpoints, see [Override OAuth endpoints](#override-oauth-endpoints).
 
 </Tab>
 
@@ -253,6 +253,45 @@ GitHub also requires `FLEET_GITHUB_APP_STATE_JWT_SECRET`. Without it, `platform-
    ```
 
 4. In the LangSmith UI, go to **Tools**, select a built-in tool, click **Connect**, and complete the consent screen.
+
+### Override OAuth endpoints
+
+OAuth endpoint overrides let your install use tenant-specific authorization and token URLs instead of a provider's default endpoints.
+
+<Note>
+OAuth endpoint overrides are not available in LangSmith v0.18.2026113000 or earlier. Upgrade to a release that includes endpoint override support before setting these variables.
+</Note>
+
+Set the optional variables in `platformBackend.deployment.extraEnv`. Keep the client ID and client secret entries configured in the previous section.
+
+| Provider | Authorization URL variable | Token URL variable |
+| --- | --- | --- |
+| Google | `GOOGLE_OAUTH_AUTHORIZATION_URL` | `GOOGLE_OAUTH_TOKEN_URL` |
+| Microsoft | `MICROSOFT_OAUTH_AUTHORIZATION_URL` | `MICROSOFT_OAUTH_TOKEN_URL` |
+| Slack | `SLACK_OAUTH_AUTHORIZATION_URL` | `SLACK_OAUTH_TOKEN_URL` |
+| Linear | `LINEAR_OAUTH_AUTHORIZATION_URL` | `LINEAR_OAUTH_TOKEN_URL` |
+| LinkedIn | `LINKEDIN_OAUTH_AUTHORIZATION_URL` | `LINKEDIN_OAUTH_TOKEN_URL` |
+| Salesforce | `SALESFORCE_OAUTH_AUTHORIZATION_URL` | `SALESFORCE_OAUTH_TOKEN_URL` |
+| Arcade | `ARCADE_OAUTH_AUTHORIZATION_URL` | `ARCADE_OAUTH_TOKEN_URL` |
+| GitHub | `FLEET_GITHUB_APP_AUTHORIZATION_URL` | `FLEET_GITHUB_APP_TOKEN_URL` |
+
+Each override must be an absolute HTTPS URL. An unset or blank variable keeps that endpoint's default. If a value is invalid, `platform-backend` logs an error at startup and uses the default endpoint instead.
+
+For a single-tenant Microsoft Entra app, add both endpoints to your Helm values. Replace `<tenant-id>` with the **Directory (tenant) ID** of the tenant where you registered the app:
+
+```yaml
+platformBackend:
+  deployment:
+    extraEnv:
+      - name: MICROSOFT_OAUTH_AUTHORIZATION_URL
+        value: "https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize"
+      - name: MICROSOFT_OAUTH_TOKEN_URL
+        value: "https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token"
+```
+
+Merge these entries with your existing `extraEnv` entries, then apply the chart. Without overrides, Microsoft uses `https://login.microsoftonline.com/common/oauth2/v2.0/authorize` and `https://login.microsoftonline.com/common/oauth2/v2.0/token`.
+
+These settings change only the authorization and token endpoints. They do not change scopes, API hosts, or revocation URLs. GitHub overrides affect user sign-in only; GitHub App installation requests still use GitHub.com. These overrides do not enable GitHub Enterprise support.
 
 ### Allow network access
 
