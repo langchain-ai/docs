@@ -1,4 +1,4 @@
-.PHONY: all check-mdx dev build export htmltest export-htmltest format lint test install install_vale clean lint_md lint_md_fix lint_prose broken-links broken-links-with-anchors format-check code-snippets test-code-samples update-code-sample-traces check-cross-refs check-legacy-links skills
+.PHONY: all check-mdx dev build export htmltest export-htmltest format lint test install install_vale clean lint_md lint_md_fix lint_prose broken-links broken-links-with-anchors format-check code-snippets test-code-samples update-code-sample-traces check-cross-refs check-orphans clean-orphans check-legacy-links skills
 
 # Default target
 all: help
@@ -245,6 +245,14 @@ update-code-sample-traces:
 check-cross-refs:
 	@PYTHONPATH=$(CURDIR) uv run python scripts/check_cross_refs.py
 
+# Report files in src/ that no page, nav entry, or config uses
+check-orphans:
+	@uv run python scripts/check_orphaned_files.py
+
+# Delete the orphaned files that are safe to delete (never pages), then report what remains
+clean-orphans:
+	@uv run python scripts/check_orphaned_files.py --fix
+
 skills:
 	@mkdir -p .claude/skills
 	@for d in .agents/skills/*/; do \
@@ -269,6 +277,8 @@ help:
 	@echo "  make export-htmltest    - make export then make htmltest"
 	@echo "  make broken-links       - Check for broken links in built documentation"
 	@echo "  make check-cross-refs   - Check for unresolved @[ref] cross-references"
+	@echo "  make check-orphans      - Report files in src/ that nothing uses"
+	@echo "  make clean-orphans      - Delete orphaned files that are safe to delete"
 	@echo "  make broken-links-with-anchors - Same as above, also validates anchor links"
 	@echo "  make check-mdx          - Check build/ for unknown components and foreign syntax"
 	@echo "  make format             - Format code"
