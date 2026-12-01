@@ -1,14 +1,16 @@
 ---
 type: architecture
-title: Documentation Build System
-description: How the documentation pipeline reconstructs the Mintlify build tree from src, selects language-aware OSS output, preprocesses Markdown, and supports local development.
-tags: [build-system, documentation-pipeline, mintlify, preprocessing, content-routing]
+title: Build and Preprocessing Architecture
+description: How the documentation CLI turns authored source into disposable Mintlify output through full or incremental builds, navigation-aware language routing, ordered Markdown preprocessing, snippet generation, and copied assets. Covers development lifecycle, validation boundaries, failures, and safe change points.
+tags: [build-system, documentation-pipeline, mintlify, preprocessing, content-routing, validation]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-10-29T08:15:48.231Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
+  - id: openwiki-source-6e6efa1569f158fcdb678ef0
+    resource: repo://pipeline/cli.py
   - id: openwiki-source-41f7c907e42a5efd3b3405cd
     resource: repo://pipeline/commands/build.py
   - id: openwiki-source-b481a230af378c0c50ed9994
@@ -23,6 +25,12 @@ sources:
     resource: repo://pipeline/preprocessors/markdown_preprocessor.py
   - id: openwiki-source-3ae8d89866d72418f1bdab6b
     resource: repo://pipeline/preprocessors/utm_links.py
+  - id: openwiki-source-0267a6f0fe0840056f8e4f6b
+    resource: repo://pipeline/tools/docusaurus_parser.py
+  - id: openwiki-source-ed508be0f6ddc9b5fd44fffd
+    resource: repo://pipeline/tools/notebook/convert.py
+  - id: openwiki-source-05ccef8d4cf1698187f20464
+    resource: repo://pyproject.toml
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
   - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
@@ -31,93 +39,121 @@ sources:
     resource: repo://tests/unit_tests/test_builder.py
   - id: openwiki-source-16b92823fdcb07d686f2e27f
     resource: repo://tests/unit_tests/test_watcher.py
-generated: { by: "openwiki/0.4.3", at: "2026-10-29T08:15:48.231Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
-# Documentation Build System
+# Build and Preprocessing Architecture
 
-`DocumentationBuilder` is the boundary between authored `src/` content and `build/`, the generated tree consumed by Mintlify. `build/` is disposable: a full build deletes it before recreating it. Edit `src/`, not `build/`.
+The repository has a deliberate source/output boundary:
 
-## Entrypoints and full reconstruction
+- Contributors edit authored documents under `src/`.
+- `build/` is disposable Mintlify deployment output. A full build deletes and reconstructs it; contributors should not edit it directly.
+- Migration commands transform source documents but are separate from the normal build and development serving path.
 
-`make build` installs npm dependencies and invokes `uv run pipeline build`. The `docs` console script exposes the same CLI. The build handler verifies that `src/` exists, constructs `DocumentationBuilder(src, build)`, and calls `build_all()`; a missing source returns exit code 1.
+The `docs` console script dispatches `build`, `dev`, `mv`, `migrate`, and `migrate-docusaurus`. `docs build --watch` is not a watcher: its parser accepts `--watch`, but `build_command` ignores command arguments and performs one full build. Watching belongs to `docs dev`.
+
+## Full-build control flow
+
+`make build` installs npm dependencies and runs `PYTHONPATH=$(CURDIR) uv run pipeline build`. `build_command` verifies that the source directory exists, creates the output directory, constructs `DocumentationBuilder`, and calls `build_all()`. A missing source directory returns exit code 1.
 
 ```mermaid
 flowchart TD
-    Source["Authored src tree"] --> Clear["Clear and recreate build"]
-    Clear --> Py["Build OSS Python output"]
-    Py --> Js["Build OSS JavaScript output"]
-    Js --> Unversioned["Build Deep Agents Code OpenWiki and LangSmith"]
-    Unversioned --> Managed["Build Managed Deep Agents variants"]
-    Managed --> Shared["Copy shared files and render snippets"]
-    Shared --> Overlay["Overlay npm components"]
-    Overlay --> Mint["Mintlify consumes build"]
-    Source --> Watch["Watcher receives file event"]
-    Watch --> Incremental["Incremental build_file"]
-    Incremental --> Touch["Touch expected output for reload"]
-    Touch --> Mint
+    S["Authored src tree"] --> C{"CLI command"}
+    C -->|"build or make build"| B["DocumentationBuilder.build_all()"]
+    C -->|"dev"| D{"--skip-build?"}
+    D -->|"no"| IB["Initial full build"]
+    D -->|"yes"| E["Use existing build tree"]
+    IB --> W["FileWatcher observes src"]
+    E --> W
+    B --> R["Clear and recreate build"]
+    R --> V["Emit OSS Python and JavaScript routes"]
+    V --> U["Emit unversioned OSS and LangSmith"]
+    U --> M["Emit Managed Deep Agents variants"]
+    M --> H["Copy shared files and snippets"]
+    H --> N["Overlay npm components"]
+    N --> Mint["Mintlify consumes build"]
+    W --> Q["Queue supported changes"]
+    Q --> I["Debounce and build_file()"]
+    I --> T["Touch predicted output"]
+    T --> Mint
+    D -->|"initial build fails"| F["dev returns failure"]
+    W -->|"watcher or Mint stops"| F
 ```
 
-This flowchart distinguishes the authoritative full reconstruction (top path) from the narrower watch path (bottom path).
+Caption: Full builds reconstruct the tree; development mode adds a narrower incremental path and Mintlify server.
 
-A full build proceeds in the order shown: two ordinary OSS passes, unversioned Deep Agents Code and OpenWiki, ordinary LangSmith, Managed Deep Agents variants, shared-file copying, and the npm component overlay. The overlay runs last and can replace source-tree copies. The builder does not generate `llms` artifacts.
+`build_all()` clears `build/`, emits OSS Python and JavaScript content, emits unversioned Deep Agents Code, OpenWiki, and LangSmith content, emits Managed Deep Agents language variants, copies shared files, and overlays npm components from `@langchain/docs-sandbox`. It does not generate `llms` artifacts.
 
-## Routing is content-aware
+`docs dev` optionally performs the initial full build, creates `FileWatcher(src, build)`, and starts `mint dev --port 3000` with `build/` as its working directory. A failed initial build, missing `mint`, nonzero Mint exit, or unexpected watcher stop returns failure. Shutdown terminates Mint and escalates to kill after five seconds.
 
-The source location selects a routing family, but ordinary shared OSS Markdown is not blindly duplicated. The builder recursively reads `navigation` from `src/docs.json`, collecting routes below `oss/python/` and `oss/javascript/`; the result is cached until the configuration modification time changes. A shared `.md` or `.mdx` page listed only in one language navigation is emitted only for that language. A page listed in both, in neither, or a non-Markdown asset is emitted for both. A navigation entry for `dir` can stand for `dir/index`, unless a language-specific `src/oss/python/dir.mdx` or `src/oss/javascript/dir.mdx` owns that route. If `docs.json` is missing or invalid, the safe fallback is both languages.
+## Route families and navigation-driven selection
 
-| Source family | Output and render target |
+The builder recursively reads `navigation` from `src/docs.json`. It caches the resulting OSS route sets until the file's modification time changes, so navigation edits are noticed by later incremental builds. If `docs.json` is missing or invalid, shared pages fall back to both languages.
+
+| Source family | Output and rendering |
 | --- | --- |
-| Ordinary shared `src/oss/` content | `build/oss/python/...` and/or `build/oss/javascript/...`, selected from navigation; Python and JavaScript rendering respectively. |
-| `src/oss/python/` or `src/oss/javascript/` content | Only the matching full-build language pass; the language source segment is removed from the output route. |
-| `src/oss/deepagents/code/` | One unprefixed `build/oss/deepagents/code/...` tree, rendered with the Python target. |
-| `src/oss/openwiki/` | One unprefixed `build/oss/openwiki/...` tree, rendered with the Python target. |
-| Ordinary `src/langsmith/` | One `build/langsmith/...` tree, rendered with the Python target. |
-| Direct `src/langsmith/managed-deep-agents*.mdx` | `build/langsmith/python/...` and `build/langsmith/javascript/...`; no unversioned page is emitted. |
+| Shared `src/oss/` Markdown | `build/oss/python/...` and/or `build/oss/javascript/...`, selected from navigation. |
+| `src/oss/python/` or `src/oss/javascript/` | Only the matching language pass, with the source language directory removed from the output route. |
+| `src/oss/deepagents/code/` | One unprefixed `build/oss/deepagents/code/...` tree, rendered with Python conditions. |
+| `src/oss/openwiki/` | One unprefixed `build/oss/openwiki/...` tree, rendered with Python conditions. |
+| Ordinary `src/langsmith/` | One unversioned `build/langsmith/...` tree, rendered with Python conditions. |
+| Direct `src/langsmith/managed-deep-agents*.mdx` | `build/langsmith/python/...` and `build/langsmith/javascript/...`; no unversioned page. |
 | Root and shared inputs | Source-relative output under `build/`, built or copied once. |
 
-Deep Agents Code and OpenWiki are deliberate OSS exceptions: they retain unprefixed routes and their `:::python` branch. Managed Deep Agents is the LangSmith exception. Direct Markdown/MDX files whose names begin `managed-deep-agents` get both language routes; `docs.json` supplies redirects from unversioned Managed Deep Agents URLs to the Python routes. The renderer also changes unprefixed Managed Deep Agents links to the current language route.
+For shared OSS Markdown, a page listed only in one language's navigation is emitted only for that language. A page listed in both or neither navigation is emitted for both; non-Markdown files are emitted for both. A navigation entry such as `dir` can represent `dir/index`, unless a language-specific `src/oss/<language>/dir.md` or `.mdx` owns that route.
 
-For language-targeted output, absolute `/oss/...` links are rewritten as `/oss/python/...` or `/oss/javascript/...`. Already-prefixed links, image paths, and Deep Agents Code and OpenWiki routes are exempt, because those destinations are not language-duplicated.
+Deep Agents Code and OpenWiki are unversioned exceptions: their routes remain unprefixed and are excluded from OSS language-link rewriting. Managed Deep Agents is the LangSmith exception. Its source pages build at language-prefixed routes, while `src/docs.json` supplies redirects from unversioned Managed Deep Agents URLs to Python routes.
 
-## Markdown transformation pipeline
+During a language-specific pass, an eligible `/oss/path` becomes `/oss/python/path` or `/oss/javascript/path`. Existing language prefixes, image paths, and Deep Agents Code/OpenWiki paths are exempt. Managed Deep Agents links receive the analogous `/langsmith/python/` or `/langsmith/javascript/` prefix.
 
-Markdown and MDX are transformed only for output. Processing order is: standard preprocessing, language-specific snippet-import rewriting when there is a language target, OSS-link rewriting, Managed Deep Agents-link rewriting, then the contributor footer. `.md` inputs become `.mdx` output.
+## Supported files and output processing
 
-Standard preprocessing resolves `@[LinkName]` references using scope-specific `SCOPE_LINK_MAPS`, adds UTM parameters to selected LangSmith CTA links, then evaluates conditionals. `:::python` content is retained for Python and removed for JavaScript; `:::js` behaves conversely. Unsupported conditional labels remain intact, and escaped `\:::` is unescaped to literal text. A missing autolink is logged rather than making the build fail. The UTM pass preserves existing query parameters, leaves functional LangSmith paths alone, and skips fenced code.
+Supported extensions include Markdown/MDX, JSON/YAML, SVG and raster/video media, text/HTML, CSS/JS, JSX/TSX, and WOFF/TTF fonts. `TEMPLATE.mdx` and unknown extensions are skipped. `docs.yml` is parsed with `yaml.safe_load` and written as JSON; other supported non-Markdown files use `copy2`. Markdown is written as processed output, and `.md` becomes `.mdx`.
 
-The output-only contributor footer is omitted for the root `index.mdx` and any path containing `snippets`. Other Markdown includes calls to connect the documentation, edit the source on GitHub, or file an issue.
+The Markdown path is ordered:
+
+1. `preprocess_markdown()` resolves `@[LinkName]` through `SCOPE_LINK_MAPS`, adds selected UTM parameters to LangSmith CTA links, and renders language conditionals.
+2. Versioned pages rewrite unscoped imports such as `from '/snippets/component.mdx'` to `/snippets/python/component.mdx` or `/snippets/javascript/component.mdx`. Already-prefixed imports are unchanged.
+3. The builder rewrites eligible OSS and Managed Deep Agents routes.
+4. The output receives contributor callouts with GitHub edit and issue links, except root `index.mdx` and files beneath `snippets`.
+
+Autolink misses are logged and left unresolved rather than failing the build. UTM rewriting applies only to selected `smith.langchain.com` CTA paths, preserves existing query parameters, derives `utm_content` from the source path, leaves functional paths unchanged, and skips fenced code. `:::python` is kept for Python and removed for JavaScript; `:::js` behaves conversely. Unsupported labels remain intact, and escaped `\:::` is emitted as literal syntax. Nested, stray, or unclosed conditional fences raise `ValueError`; builder Markdown-processing errors are logged and re-raised.
 
 ## Shared files and snippets
 
-`is_shared_file()` identifies `docs.json`; selected root pages; every path under `snippets`, `images`, `.well-known`, or `fonts`; and `.js` and `.css` files. Full builds collect these from the whole source tree once. Supported types include Markdown, JSON and YAML, common image/video formats, CSS/JS, JSX/TSX, text/HTML, and common web fonts. `TEMPLATE.mdx` and unsupported extensions are skipped; `docs.yml` is converted to JSON and other supported non-Markdown files are copied with `copy2`.
+`is_shared_file()` keeps `docs.json`, selected root pages, all paths under `snippets`, `images`, `.well-known`, and `fonts`, plus every `.js` and `.css` file at one source-relative output path. Full builds collect these after the language-specific passes.
 
-Markdown snippets have a special contract. Each is written at its source-relative path with Python-resolved links, and also beneath `build/snippets/python/` and `build/snippets/javascript/` with the corresponding conditions and links. A language-targeted MDX page importing `from '/snippets/foo.mdx'` is rewritten to import the corresponding language-specific Markdown copy. JSX and TSX snippet components remain shared.
+A shared Markdown snippet is emitted as three forms: a default source-relative copy with Python-resolved links, `build/snippets/python/...`, and `build/snippets/javascript/...`. Versioned consumers import the language-specific copy, which prevents nested pages from resolving a snippet's links relative to the wrong page. After source snippets are processed, mapped React components from `@langchain/docs-sandbox` overwrite source-tree copies in `build/snippets/`; the package's mapped `ChatLangChainEmbed.js` is copied to the build root. Missing package directories or mapped files produce warnings.
 
-Finally, the builder copies `PatternEmbed.jsx` and `ExampleEmbed.jsx` from `node_modules/@langchain/docs-sandbox/dist` into `build/snippets/`, and `ChatLangChainEmbed.js` to the build root. Available package files overwrite copies previously obtained from `src`; missing package directories or mapped files are warnings.
+Whole-tree source collection rejects symlinks, ignores non-regular files, and requires resolved paths to remain under the requested source root. This prevents a source-tree link from pulling host files into generated artifacts.
 
-## Development is incremental, not reconstruction
+## Development lifecycle and incremental limits
 
-`make dev` installs npm dependencies and starts `pipeline dev`. Unless `--skip-build` is supplied, it performs the full build first, then watches `src/` recursively and runs `mint dev --port 3000` with `build/` as its working directory. It fails if initial construction fails, `mint` cannot be started, the Mint process exits nonzero, or the watcher stops unexpectedly; shutdown stops the watcher and terminates Mint, escalating to kill after five seconds.
+The watcher accepts supported create and modification events, ignores editor backups (`~`, `.bak`, `.orig`) and hidden temporary files (`.tmp`, `.temp`, `.swp`), debounces for 0.2 seconds, and rebuilds a batch in worker threads with at most four workers. It then touches predicted output files so Mintlify notices the change.
 
-The watcher queues supported created and modified files, rejects editor backups and temporary files, debounces events for 0.2 seconds, and builds a batch in worker threads (up to four). Afterwards it touches predicted output files so Mintlify detects the change. Incremental output is intentionally weaker than a full build:
+Incremental output is intentionally weaker than reconstruction:
 
-- Deletion removes only the source-relative output path, not every language or special route. A deleted versioned or Managed Deep Agents source can therefore leave generated variants until the next full build.
-- `build_file()` does not rerun whole-tree shared-file collection or the npm overlay. Use a full build after cross-file, navigation, package, or deletion changes.
-- Managed Deep Agents pages rebuild into both routes, but the watcher treats LangSmith as unversioned for touching and does not touch those routes. Perform a full build if hot reload misses such an edit.
+- Deletion removes only the source-relative build path; it does not apply language or special routing. Deleted versioned or Managed Deep Agents sources can therefore leave generated variants until a full build.
+- `build_file()` does not rerun shared-file collection or the npm overlay. Navigation, package, cross-file, and derived-asset changes require a full build.
+- Managed Deep Agents rebuilding emits both language routes, but watcher touch logic treats `langsmith` as unversioned and does not touch those emitted routes. Use a full build when hot reload misses the edit.
+- A single-file incremental failure propagates; failures while rebuilding a multi-file batch are logged per file and the batch continues.
 
-## Validation, safety, and change tests
+## Migration boundary
 
-Validation operates on generated output. `make broken-links` builds first, then runs `mint broken-links --check-redirects` from `build/`, filters known deployment-time OpenAPI and standalone-snippet reports, and fails if remaining broken-link lines exist. `make broken-links-with-anchors` also checks anchors. Deployment-time OpenAPI endpoint pages are intentionally absent from local output. `make export` runs Mint export from `build/` after verifying CLI support and rejecting Node major versions 25 or newer; `make htmltest` unpacks the export and checks external links only.
+`pipeline migrate PATH` recursively converts MkDocs-oriented `.ipynb`, `.md`, and `.markdown`; `pipeline migrate-docusaurus PATH` additionally accepts `.mdx`. `--dry-run` prints converted output, `--output` writes to a separate destination, and in-place notebook conversion writes Markdown then deletes the original notebook only after successful processing. `mv` is separate: it moves a file and updates links.
 
-Whole-tree collection rejects symlinks—even symlinks to regular files—and only accepts regular files resolving beneath the requested source root. This prevents source-tree links from carrying host content into artifacts.
+Notebook conversion uses `nbformat` and `nbconvert` preprocessors to hide `# hide-cell` cells, normalize links and image paths, mark executable code, rewrite supported cell magics, remove `noqa` comments, escape embedded fences, filter empty text outputs, and inline supported attachments. Unsupported cell magics raise `NotImplementedError`. MkDocs input goes through `to_mint`; Docusaurus input converts frontmatter, admonitions, tabs, code blocks, imports, links, and assets. Parse errors and unexpected exceptions are isolated per file and reported in aggregate; failed files are not partially rewritten.
 
-The focused builder tests cover navigation-aware selection, language-routing exceptions, link and snippet rewriting, Managed Deep Agents output, and symlink rejection. Watcher tests cover filtering editor backup and temporary names. When changing routing or generated output, update these observable-output tests and run a full build as well as the focused suite.
+## Validation and focused tests
+
+`make broken-links` builds first, runs Mintlify from `build/` with redirect checking, filters deployment-time OpenAPI and standalone-snippet reports, and fails when filtered output still contains broken-link lines. The anchor variant also enables anchor checks. OpenAPI endpoint pages are intentionally absent locally because Mintlify generates them at deployment. `make check-mdx` runs Mintlify validation for unknown components and foreign syntax. `make export` validates the `mint export` capability, rejects Node major versions 25 or newer, and exports from `build/`; `make htmltest` unpacks that zip and checks external links only.
+
+Focused builder tests cover language-link rewriting, unversioned products, symlink rejection, snippet routing and language copies, Managed Deep Agents routes, navigation-aware selection, directory navigation ownership, and invalid-`docs.json` fallback. Watcher tests cover editor-file filtering. Run these tests against source and use a full build when changing navigation, shared assets, npm snippets, routing, or deletion behavior.
 
 ## Related pages
 
-- [Preprocessing](/openwiki/concepts/preprocessing.md)
-- [Versioning](/openwiki/concepts/versioning.md)
+- [Source map architecture](/openwiki/architecture/source-map.md)
+- [Preprocessing concepts](/openwiki/concepts/preprocessing.md)
+- [Versioning concepts](/openwiki/concepts/versioning.md)
 - [Mintlify integration](/openwiki/integrations/mintlify.md)
 - [Builder tests](/openwiki/testing/builder-tests.md)
-- [Local development](/openwiki/workflows/local-development.md)

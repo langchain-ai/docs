@@ -106,17 +106,34 @@ Amazon Bedrock supports three authentication methods. **IAM trusted entity is th
 #### IAM trusted entity (recommended)
 
 <Note>
-**Not available for [self-hosted LangSmith](/langsmith/self-hosted) or [BYOC](/langsmith/byoc).** Use access keys or the Bedrock API key instead.
+**Not available for [self-hosted LangSmith](/langsmith/self-hosted) or for [BYOC](/langsmith/byoc) on GCP or Azure.** Use access keys or the Bedrock API key instead. On BYOC AWS data planes, follow [IAM trusted entity on BYOC](#iam-trusted-entity-on-byoc) instead of the steps below.
 </Note>
 
 With IAM trusted entity authentication, you create an IAM role in your AWS account and allow LangSmith to assume it. No access keys are stored in LangSmith. Instead, LangSmith uses [AWS STS](https://docs.aws.amazon.com/STS/latest/APIReference/welcome.html) to assume the role on each request.
 
-The `AWS_IAM_ROLE_ARN` secret set here is also read by the [LLM Gateway](/langsmith/llm-gateway-provider-authentication#use-an-iam-role). One role covers Playground, LLM-as-a-judge evaluators, and gateway requests.
+The `AWS_IAM_ROLE_ARN` secret set here is also read by the [LLM Gateway](/langsmith/llm-gateway-provider-authentication#use-an-iam-role). One role covers Playground, LLM-as-a-judge evaluators, and gateway requests. If you also use the role with the gateway, add the [gateway's permissions](/langsmith/llm-gateway-provider-authentication#use-an-iam-role) to the role.
 
 To set this up:
 
-1. Create an IAM role in your AWS account with permissions to invoke Bedrock models (e.g., `bedrock:InvokeModel`).
-2. Add a trust policy that allows LangSmith's AWS account (`808407022534`) to assume the role, using your LangSmith workspace ID as the external ID:
+1. Create an IAM role in your AWS account with permissions to invoke Bedrock models:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+2. Add a trust policy that allows LangSmith's AWS account (`808407022534`) to assume the role, using your LangSmith workspace ID as the external ID. You can copy this policy, with your workspace ID filled in, from the Bedrock provider's secrets configuration:
 
 ```json
 {
@@ -148,6 +165,47 @@ You can find your workspace ID in your [LangSmith workspace settings](https://sm
 
 For more details on trust policies, see the [AWS documentation](https://aws.amazon.com/blogs/security/how-to-use-trust-policies-with-iam-roles/).
 
+#### IAM trusted entity on BYOC
+
+On [BYOC](/langsmith/byoc) AWS data planes, two roles in your data plane's AWS account assume your role. LangSmith's AWS account does not. A playground role serves the Playground and LLM-as-a-judge evaluators. The data plane's workload role serves the [LLM Gateway](/langsmith/llm-gateway-provider-authentication#use-an-iam-role). Both can only assume roles that carry the `LangSmithBedrock=true` tag, and only with an external ID.
+
+If your data plane uses [bring your own IAM](/langsmith/byoc-byoiam-aws), create it with version `v0.17.67` or later of the [`byoiam` Terraform module](https://github.com/langchain-ai/terraform/tree/main/modules/byoc/aws/byoiam). If your data plane was created with an earlier version, upgrade the module to `v0.17.67` or later and re-apply it. Then contact [LangSmith support](https://support.langchain.com) to turn on IAM trusted entity authentication for the data plane.
+
+To set this up:
+
+1. Create an IAM role with the permissions policy from [IAM trusted entity (recommended)](#iam-trusted-entity-recommended). If the LLM Gateway also uses the role, add the [gateway's permissions](/langsmith/llm-gateway-provider-authentication#use-an-iam-role) as well.
+2. Add the tag `LangSmithBedrock` with the value `true` to the role.
+3. Add a trust policy that allows both roles to assume your role, using your LangSmith workspace ID as the external ID. Because the roles tag their sessions, the policy must also allow `sts:TagSession` in a separate statement without the `sts:ExternalId` condition. Without that statement, AWS denies the role assumption. You can copy this policy, with both role ARNs and your workspace ID filled in, from the Bedrock provider's secrets configuration:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": ["<playground-role-arn>", "<gateway-role-arn>"]
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {
+          "sts:ExternalId": "<your-langsmith-workspace-id>"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": ["<playground-role-arn>", "<gateway-role-arn>"]
+      },
+      "Action": "sts:TagSession"
+    }
+  ]
+}
+```
+
+4. In the Playground, enter the role ARN in the Bedrock provider's **IAM Trusted Entity** section, as described in step 3 of [IAM trusted entity (recommended)](#iam-trusted-entity-recommended).
+
 #### Access keys
 
 Alternatively, you can authenticate with AWS access keys (`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`). Enter these in the Bedrock provider configuration in the Playground. This method is simpler to set up but less secure because it requires storing long-lived credentials.
@@ -157,12 +215,12 @@ Alternatively, you can authenticate with AWS access keys (`AWS_ACCESS_KEY_ID` an
 Bedrock API keys authenticate requests with a bearer token instead of AWS credentials. To configure a Bedrock API key:
 
 1. [Generate an API key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html) in the Amazon Bedrock console.
-2. In LangSmith, navigate to <Icon icon="settings" /> **Settings** > **Integrations** > **Provider secrets** and select **+ Secret**.
+2. In LangSmith, [open the workspace secrets page](/langsmith/workspace-secrets#open-the-secrets-page) and click **+ Secret**.
 3. Under **Provider**, select **Amazon Bedrock**.
 4. Under **Authentication**, select **Bearer token**.
 5. Enter the API key as `AWS_BEARER_TOKEN_BEDROCK`.
 6. (Optional) Set `AWS_BEDROCK_REGION`. The default is `us-east-1`.
-7. Select **Save**.
+7. Click **Save**.
 
 ### Available models
 
@@ -262,7 +320,7 @@ Before you use this model, create an [Azure OpenAI resource and model deployment
 
 In the Azure OpenAI provider configuration, enter your endpoint, deployment name, API version, and API key.
 
-#### Workload identity for self-hosted LangSmith
+#### AKS workload identity for self-hosted LangSmith
 
 <Note>
 Azure OpenAI workload identity requires self-hosted LangSmith `0.16.58` or later on Azure Kubernetes Service (AKS).
@@ -490,9 +548,9 @@ In the LangSmith Playground, open the Gemini Enterprise Agent Platform provider 
 Treat your service account JSON key like a password. Do not share it or commit it to source control. If a key is compromised, revoke it immediately from the [Google Cloud Console](https://console.cloud.google.com/iam-admin/serviceaccounts) and create a new one.
 </Warning>
 
-#### Workload identity for self-hosted LangSmith
+#### GKE workload identity for self-hosted LangSmith
 
-Self-hosted LangSmith on GKE can use Workload Identity Federation and Application Default Credentials (ADC) instead of a JSON key. This keyless alternative supports Playground, Chat (`polly` in Helm), and Insights. See [Authenticate Vertex AI with GKE workload identity](/langsmith/self-host-gke-vertex-ai-workload-identity) to configure each workload identity.
+Self-hosted LangSmith on GKE can use Workload Identity Federation and Application Default Credentials (ADC) instead of a JSON key. This keyless alternative supports Playground, Chat (`polly` in Helm), Insights, and Fleet. See [Authenticate Vertex AI with GKE workload identity](/langsmith/self-host-gke-vertex-ai-workload-identity) to configure each workload identity.
 
 ### Available models
 
@@ -635,7 +693,7 @@ Controls request priority and processing allocation.
 
 Authentication varies by endpoint. Common options:
 
-- **API key**: stored as a [workspace secret](/langsmith/administration-overview#workspaces) and forwarded as `Authorization: Bearer <key>`.
+- **API key**: stored as a [workspace secret](/langsmith/workspace-secrets) and forwarded as `Authorization: Bearer <key>`.
 - **None**: for unauthenticated local endpoints (for example, Ollama on `localhost`).
 - **OAuth2 `client_credentials`**: stored on the model configuration. LangSmith mints a short-lived bearer at request time and refreshes it before expiry. See [OAuth client credentials](/langsmith/model-configurations#oauth-client-credentials).
 

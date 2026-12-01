@@ -22,6 +22,10 @@ from tools.evidence import (  # noqa: E402
     format_evidence_markdown,
     parse_evidence_json,
 )
+from tools.docs_checkout import (  # noqa: E402
+    normalize_docs_rel_path,
+    parse_changed_paths_json,
+)
 from tools.github_prs import (  # noqa: E402
     parse_files_json,
     prepare_file_edit_for_base,
@@ -96,6 +100,31 @@ def test_format_and_ensure_evidence_section() -> None:
     assert again.count("## Source evidence") == 1
 
 
+def test_normalize_docs_rel_path_rejects_traversal() -> None:
+    assert (
+        normalize_docs_rel_path("src/oss/deepagents/customization.mdx")
+        == "src/oss/deepagents/customization.mdx"
+    )
+    with pytest.raises(ValueError, match="Unsafe|\\.\\."):
+        normalize_docs_rel_path("../secrets")
+    with pytest.raises(ValueError, match="agent project"):
+        normalize_docs_rel_path("docs-release-watch/agent.py")
+
+
+def test_parse_changed_paths_json_dedupes() -> None:
+    paths = parse_changed_paths_json(
+        json.dumps(
+            [
+                "src/oss/deepagents/customization.mdx",
+                "/src/oss/deepagents/customization.mdx",
+            ]
+        )
+    )
+    assert paths == ["src/oss/deepagents/customization.mdx"]
+    with pytest.raises(ValueError, match="JSON array"):
+        parse_changed_paths_json(json.dumps({"path": "x"}))
+
+
 def test_parse_files_json_requires_old_content() -> None:
     with pytest.raises(ValueError, match="old_content"):
         parse_files_json(
@@ -166,6 +195,23 @@ def test_claim_appears_in_source() -> None:
     )
     assert not claim_appears_in_source(content, symbol="InventedMiddleware")
     assert not claim_appears_in_source(content, quote="does not exist")
+
+    # Qualified TypeScript members are cited as Interface.field, but the file
+    # only contains the parts separately.
+    ts = (
+        "export interface WikiReadRequest {\n"
+        "  includeProvenance?: boolean;\n"
+        "}\n"
+    )
+    assert claim_appears_in_source(
+        ts, symbol="WikiReadRequest.includeProvenance"
+    )
+    assert not claim_appears_in_source(
+        ts, symbol="WikiReadRequest.missingField"
+    )
+    assert not claim_appears_in_source(
+        ts, symbol="MissingType.includeProvenance"
+    )
 
 
 def test_summarize_compare_files_filters_prefixes() -> None:

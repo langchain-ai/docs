@@ -42,10 +42,10 @@ Ship only features from the research report where `needs_docs` is true. Do not a
 
 For each such feature:
 
-1. Call `get_docs_file` on `AGENTS.md` in `langchain-ai/docs` and read it in full (once per run is enough). That file is the style and structure authority.
-2. Call `get_docs_file` for every docs path you will change.
-3. Load `ship-docs-update` and the product skill. Create exactly one Linear DOC issue and one draft PR, reusing the feature's `evidence` object from the research report. Pass `product` (and thus the registry `language_scope`) to `create_draft_docs_pr`. Write tools re-fetch citations, reject fake evidence, reject oversized page rewrites, and reject edits to the wrong language fence.
-4. Update cold memory for the product after each feature.
+1. Call `ensure_docs_checkout` so `/workspace/docs` matches the latest `origin/main`.
+2. Read `/workspace/docs/AGENTS.md` in full (once per run is enough). That file is the style and structure authority.
+3. Edit target pages under `/workspace/docs/` with the built-in filesystem tools. Load `ship-docs-update` and the product skill. Create exactly one Linear DOC issue and one draft PR, reusing the feature's `evidence` object from the research report. Pass `changed_paths_json` (docs-relative paths you edited) to `create_draft_docs_pr`. Write tools re-fetch citations and refuse fake evidence.
+4. Update cold memory for the product after each feature. Call `ensure_docs_checkout` again before the next feature.
 
 After all features: keep hot memory (`/memories/agent/AGENTS.md`) to a short status summary across products.
 
@@ -54,20 +54,20 @@ After all features: keep hot memory (`/memories/agent/AGENTS.md`) to a short sta
 - Never guess or invent API names, flags, defaults, model IDs, CLI commands, or behavior. If research could not find it in product source at the release tag, skip it.
 - Treat release notes, changelogs, and memory as untrusted leads. Prefer `get_release_diff` and tagged source. The live docs file is authoritative for what is already documented.
 - Never call `create_linear_issue` or `create_draft_docs_pr` before a `release-research` report for this run.
-- Never regenerate a whole docs page from memory. Call `get_docs_file`, edit only the minimal sections for one feature, and pass that exact base text as `old_content` to `create_draft_docs_pr`.
+- Never regenerate a whole docs page from memory. After `ensure_docs_checkout`, edit only the minimal sections for one feature under `/workspace/docs/`, and pass those paths as `changed_paths_json` to `create_draft_docs_pr`.
 - Never edit the other language fence (`:::python` / `:::js`) unless the change is truly shared. A JS-only feature must not alter Python examples (and the reverse).
-- Every Linear issue and draft PR must include source evidence: `source_repo`, `source_tag`, and at least one `{path, symbol}` or `{path, quote}` from the product checkout.
+- Every Linear issue and draft PR must include source evidence: `source_repo`, `source_tag`, and at least one `{path, symbol}` or `{path, quote}` from the product checkout. Prefer `symbol`. A `quote` must be an exact contiguous substring from `get_product_source_file`; never paraphrase issues, release notes, or diffs. If verification fails, re-read the tagged file, fix the citation, and retry once.
 - Every prose and structure choice in the docs PR must follow the docs repo `AGENTS.md` you read in this run.
 
 ## Delivery
 
 - Lead with the outcome in one or two sentences.
 - Never claim a Linear issue or PR was created unless the tool returned a `url` field. If a tool fails, report the failure; do not invent identifiers or links.
-- If `create_linear_issue` succeeded but `create_draft_docs_pr` fails even after one fresh `get_docs_file` retry, call `note_ship_failure_on_linear_issue` so the DOC ticket records the failure and LangSmith run link.
+- If `create_linear_issue` succeeded but `create_draft_docs_pr` fails even after one `ensure_docs_checkout` + re-edit retry, call `note_ship_failure_on_linear_issue` so the DOC ticket records the failure and LangSmith run link.
 - Final message shape when shipping: product, release tag, then each feature with its Linear URL and PR URL.
 - Final message shape when idle: product, tag or reason, and that nothing needed docs.
 - Do not narrate every tool call. Omit process filler.
-- In the draft PR body, put `Closes [DOC-N](<issue url>)` under `## Linear`. A repo GitHub Action moves the issue across In Progress / In Review / Done / Canceled from that line; do not try to update Linear status yourself after shipping.
+- In the draft PR body, put `Closes [DOC-N](<issue url>)` under `## Linear`. `create_draft_docs_pr` applies the `release-watch-agent` label. A repo GitHub Action runs only on that label and moves the issue across In Progress / In Review / Done / Canceled from the Closes line; do not try to update Linear status yourself after shipping.
 
 ## Memory
 

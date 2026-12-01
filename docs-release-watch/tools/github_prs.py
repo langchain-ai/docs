@@ -1,8 +1,11 @@
 """Open draft pull requests against the docs repository.
 
-PRs must be grounded in the current docs file contents and in product-source
-evidence. Callers pass ``old_content`` from ``get_docs_file``. When main has
-moved, the tool rebases surgical edits onto the live file when possible.
+Prefer shipping from a sandbox checkout: call ``ensure_docs_checkout``, edit
+under ``/workspace/docs``, then pass ``changed_paths_json``. The tool reads
+``old_content`` from ``HEAD`` and ``new_content`` from the working tree so the
+model does not round-trip full pages. ``files_json`` remains as a fallback.
+When main has moved, the tool rebases surgical edits onto the live file when
+possible.
 """
 
 from __future__ import annotations
@@ -13,14 +16,18 @@ from typing import Any
 
 import httpx
 from langchain.tools import tool
+from managed_deepagents import ManagedDeepAgentRuntime
 
 from tools.credentials import github_token
+from tools.docs_checkout import files_from_checkout_paths, parse_changed_paths_json
 from tools.docs_edit import rebase_edit_onto_base
 from tools.evidence import ensure_evidence_in_body, parse_evidence_json
 from tools.source import verify_evidence_in_source
 
 DOCS_REPO = "langchain-ai/docs"
 DEFAULT_BASE = "main"
+# Applied to every draft PR so sync-linear-issue-from-pr.yml can scope to agent handoffs.
+RELEASE_WATCH_PR_LABEL = "release-watch-agent"
 
 
 def _slugify(value: str) -> str:
@@ -58,6 +65,38 @@ async def _gh(
         if accept and "raw" in accept:
             return response.text
         return response.json()
+
+
+async def _ensure_release_watch_label(token: str) -> None:
+    """Create the release-watch PR label when it is missing from the repo."""
+    label_path = f"/repos/{DOCS_REPO}/labels/{RELEASE_WATCH_PR_LABEL}"
+    try:
+        await _gh("GET", label_path, token=token)
+        return
+    except RuntimeError as exc:
+        if "(404)" not in str(exc):
+            raise
+    await _gh(
+        "POST",
+        f"/repos/{DOCS_REPO}/labels",
+        token=token,
+        json_body={
+            "name": RELEASE_WATCH_PR_LABEL,
+            "color": "0E8A16",
+            "description": "Draft docs PR opened by the docs-release-watch agent",
+        },
+    )
+
+
+async def apply_release_watch_label(token: str, pr_number: int) -> None:
+    """Mark a PR so Linear sync runs only for release-watch handoffs."""
+    await _ensure_release_watch_label(token)
+    await _gh(
+        "POST",
+        f"/repos/{DOCS_REPO}/issues/{pr_number}/labels",
+        token=token,
+        json_body={"labels": [RELEASE_WATCH_PR_LABEL]},
+    )
 
 
 def _normalize_newlines(text: str) -> str:
@@ -250,16 +289,20 @@ async def create_draft_docs_pr(
     title: str,
     body: str,
     branch_name: str,
-    files_json: str,
     evidence_json: str,
+    runtime: ManagedDeepAgentRuntime,
+    changed_paths_json: str = "[]",
+    files_json: str = "[]",
     base_branch: str = DEFAULT_BASE,
     commit_message: str = "",
 ) -> str:
     """Create a draft PR on langchain-ai/docs with surgical file edits.
 
-    Each file must include old_content from get_docs_file and the edited
-    new_content. When main moved under the agent, the tool rebases the edit
-    onto the live file when the changed hunks still apply cleanly.
+    Preferred path: after ensure_docs_checkout and editing under
+    /workspace/docs, pass changed_paths_json (docs-relative paths). The tool
+    reads HEAD as old_content and the working tree as new_content. Fallback:
+    files_json with explicit {path, old_content, new_content}. When main moved
+    under the agent, the tool rebases onto the live file when hunks still apply.
     evidence_json must cite product source at the release tag.
 
     Args:
@@ -268,18 +311,37 @@ async def create_draft_docs_pr(
             Linear heading so CI can sync status. A Source evidence section
             is appended from evidence_json when missing.
         branch_name: New branch name to create from the base branch.
-        files_json: JSON array of {path, old_content, new_content}.
-            old_content should match the base branch (empty string for a new
-            file). Paths are relative to the docs repo root.
         evidence_json: JSON object with source_repo, source_tag, and items
             [{path, symbol}] or [{path, quote}] verified in product source.
+        changed_paths_json: JSON array of docs-relative paths edited in the
+            /workspace/docs checkout (preferred).
+        files_json: Fallback JSON array of {path, old_content, new_content}
+            when not using the checkout. Prefer changed_paths_json.
         base_branch: Base branch to branch from (default: main).
         commit_message: Optional commit message. Defaults to the PR title.
     """
     token = await github_token()
     evidence = parse_evidence_json(evidence_json)
     verification = await verify_evidence_in_source(evidence, token=token)
-    files = parse_files_json(files_json)
+
+    changed_paths = parse_changed_paths_json(changed_paths_json)
+    files_json_stripped = (files_json or "").strip()
+    if changed_paths:
+        if runtime is None:
+            raise RuntimeError(
+                "changed_paths_json requires a sandbox runtime. Call "
+                "ensure_docs_checkout, edit under /workspace/docs, then retry."
+            )
+        files = await files_from_checkout_paths(runtime, changed_paths)
+        source = "checkout"
+    elif files_json_stripped and files_json_stripped != "[]":
+        files = parse_files_json(files_json_stripped)
+        source = "files_json"
+    else:
+        raise ValueError(
+            "Pass changed_paths_json (preferred: paths edited under "
+            "/workspace/docs after ensure_docs_checkout) or files_json."
+        )
 
     prepared: list[dict[str, str]] = []
     rebased_paths: list[str] = []
@@ -373,6 +435,9 @@ async def create_draft_docs_pr(
             "draft": True,
         },
     )
+    # Label after create: the opened event may fire unlabeled, so the sync
+    # workflow also listens for labeled and starts Linear sync then.
+    await apply_release_watch_label(token, pr["number"])
 
     return json.dumps(
         {
@@ -381,8 +446,10 @@ async def create_draft_docs_pr(
             "branch": branch,
             "base": base_branch,
             "draft": True,
+            "labels": [RELEASE_WATCH_PR_LABEL],
             "files": [file["path"] for file in files],
             "rebased_paths": rebased_paths,
+            "edit_source": source,
             "commit_sha": commit["sha"],
             "evidence": evidence,
             "evidence_verified": verification,

@@ -1,6 +1,7 @@
 # Files
 
-- [Adding and Moving Documentation Pages](adding-pages.md) - Safely add, move, rename, or retire documentation pages by choosing the right source owner, declaring every emitted route in navigation, preserving old URLs with redirects, and validating generated output.
-- [Agent Instructions and Authoring Skills](agent-skills.md) - Use the repository-wide instruction contract and task-specific skills to author, validate, distribute, and document documentation changes safely.
-- [Developer Commands and CLI Tools](cli-tools.md) - Install and operate the local documentation pipeline, Make targets, Mintlify checks, Vale prose linting, and executable samples. Select the command layer and validation boundary that match the change.
-- [Cross-References and API Links](cross-references.md) - Author, resolve, validate, and safely maintain scoped API documentation links using the @[...] cross-reference mechanism. Distinguishes source-level semantic-reference validation from rendered-site link checking.
+- [Adding and Moving Documentation Pages](adding-pages.md) - Safely add, move, rename, or retire documentation pages by selecting the owning source family, declaring emitted routes in navigation, preserving old URLs, and validating generated output.
+- [Agent Skills and Authoring Instructions](agent-skills.md) - Explains the always-on authoring contract, mirrored editor guidance, canonical skill discovery, source verification, focused documentation procedures, and the follow-up required when repository tooling changes.
+- [Documentation CLI Tools](cli-tools.md) - Command-level reference for the Python documentation CLI, the separate Mintlify binary, Make wrappers, runtime setup, code-sample dependencies, previews, builds, and validation boundaries.
+- [Cross-Reference Resolution](cross-references.md) - Author scoped `@[reference]` links, understand preprocessing and unresolved-reference behavior, and validate API mappings before changing documentation or API destinations.
+- [Validate Package Version Claims](version-claims.md) - Verify that package versions named in authored documentation exist on PyPI or npm, while preserving human ownership of feature-version choices. Covers claim discovery, ecosystem routing, registry failures, deliberate exceptions, upstream-mirrored requirements, and CI operation.

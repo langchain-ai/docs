@@ -1,70 +1,79 @@
 ---
 type: operations guide
-title: Agent Instructions and Authoring Skills
-description: Use the repository-wide instruction contract and task-specific skills to author, validate, distribute, and document documentation changes safely.
-tags: [agents, skills, documentation, automation, validation]
+title: Agent Skills and Authoring Instructions
+description: Explains the always-on authoring contract, mirrored editor guidance, canonical skill discovery, source verification, focused documentation procedures, and the follow-up required when repository tooling changes.
+tags: [agents, skills, documentation, authoring, validation]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-10-30T08:15:16.596Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-18732c72f962c06354cb62db
     resource: repo://.agents/skills/add-docs-page/SKILL.md
   - id: openwiki-source-ddbddbe474c8dc57119458d7
     resource: repo://.agents/skills/docs-code-samples/SKILL.md
+  - id: openwiki-source-b48b39ee604e5154ddb6fbad
+    resource: repo://.agents/skills/docs-edit/SKILL.md
+  - id: openwiki-source-a9c698a5d38546d584591637
+    resource: repo://.agents/skills/docs-restructure/SKILL.md
+  - id: openwiki-source-b372ee6d00ad6d446e0fc042
+    resource: repo://.agents/skills/docs-review/SKILL.md
+  - id: openwiki-source-a5534bfe9d1400e6ecbd306e
+    resource: repo://.agents/skills/docs-team-voice/SKILL.md
   - id: openwiki-source-1694d3d0c97b7809ac846496
     resource: repo://.agents/skills/docs-tooling-notion/SKILL.md
-  - id: openwiki-source-c0717d104ae5dfcc5fe5c9ce
-    resource: repo://.agents/skills/open-docs-pr/SKILL.md
   - id: openwiki-source-9361c44d74c0e18006d0d76f
     resource: repo://.agents/skills/README.md
-  - id: openwiki-source-8bdd8b6031ea08044f515d8c
-    resource: repo://.agents/skills/submit-integration/SKILL.md
-  - id: openwiki-source-0672f6476fa5d923bf456cb9
-    resource: repo://.agents/skills/update-integrations-prs/SKILL.md
-  - id: openwiki-source-1db901655f02af312133801d
-    resource: repo://.github/workflows/integration-submission.yml
-  - id: openwiki-source-97746d8f3662d803e625550e
-    resource: repo://.github/workflows/test-code-samples.yml
+  - id: openwiki-source-d0231ed4f359c0492aa150de
+    resource: repo://.agents/skills/verify-against-source/SKILL.md
+  - id: openwiki-source-f96dad653d7389511b4b22a3
+    resource: repo://.cursor/rules/docs-style.mdc
+  - id: openwiki-source-b4ad59e3499ed93df00886ad
+    resource: repo://.cursorrules
+  - id: openwiki-source-5f54d12d1c36eab1c81a9b6d
+    resource: repo://.github/copilot-instructions.md
+  - id: openwiki-source-96745df062e0f1ffe2f232da
+    resource: repo://.github/instructions/docs-style.instructions.md
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
-  - id: openwiki-source-fd0cb9d6fca56bf4963559e9
-    resource: repo://scripts/extract_code_snippets.py
-  - id: openwiki-source-f36d9ac44867b9e853539abd
-    resource: repo://scripts/parse_integration_submission_issue.py
-  - id: openwiki-source-1c0299c5a77c63ce13ca9ac9
-    resource: repo://scripts/provider_card_limits.py
-  - id: openwiki-source-2b15ecffacad911ef9db112f
-    resource: repo://scripts/test_code_samples.py
-  - id: openwiki-source-1d433bbfc6ab68d7ffc5522c
-    resource: repo://tests/unit_tests/test_parse_integration_submission_issue.py
   - id: openwiki-source-1695beda93a0ca504f038424
     resource: repo://tests/unit_tests/test_skills.py
-generated: { by: "openwiki/0.4.3", at: "2026-10-30T08:15:16.596Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
-# Agent Instructions and Authoring Skills
+# Agent Skills and Authoring Instructions
 
-The repository separates rules that apply to every task from procedures that apply only to a recognizable kind of work. `AGENTS.md` is the always-on contract. `.agents/skills/` contains focused procedures that agents discover from a skill's request-oriented `description` and load when the task matches. Read the root contract before a non-trivial change, then use the narrowest applicable skill rather than copying its workflow into another task.
+This repository separates universal authoring rules from task-specific procedures. [`AGENTS.md`](https://github.com/langchain-ai/docs/blob/main/AGENTS.md) is the authoritative contract for every documentation change. The tracked `.agents/skills/` tree supplies conditional workflows that agents load when a task matches a skill description.
 
-## Keep universal rules in `AGENTS.md`
+## Follow the instruction hierarchy
 
-`AGENTS.md` owns repository-wide invariants: do not fabricate content, test code examples, do not edit `build/`, update navigation for new pages, and use valid frontmatter and documentation syntax. It also owns the style guide and navigation map. Four derivative instruction surfaces mirror parts of that contract: the Cursor and Copilot copies cover the critical rules, repository structure, quick reference, frontmatter, and syntax; the two path-scoped style files copy the style guide through product and feature-name capitalization. Update the relevant copies in the same pull request when changing one of those root-guide sections.
+Read `AGENTS.md` before making a non-trivial change. It owns the rules that apply everywhere: do not fabricate facts or examples, keep frontmatter descriptions free of Markdown, do not edit `build/`, update navigation for new pages, use approved components and icons, and test code examples. It also owns repository structure, frontmatter, syntax, navigation, and style guidance.
 
-A skill owns conditional, multi-step work: placing a page, editing a live PR, restructuring a page family, extracting snippets, reviewing prose, opening a PR, or recording a tooling change. Skills link to `AGENTS.md` instead of repeating global policy. This keeps always-loaded context small and avoids silently divergent copies of the same rule.
+A skill owns a focused procedure, not a second copy of that contract. Its frontmatter `description` is the discovery interface; its body loads after an agent matches the task. Skills link to `AGENTS.md` instead of duplicating universal rules. This prevents a procedural page from becoming a divergent policy.
 
-## Discover and distribute the canonical skills
+### Distinguish authoritative and mirrored files
 
-Each canonical skill is `.agents/skills/<name>/SKILL.md`: Agent Skills YAML frontmatter followed by Markdown instructions. Cursor, Codex, GitHub Copilot, Gemini CLI, OpenCode, Deep Agents, Droid, Kilo Code, and other supported agents discover the tracked tree directly. Deep Agents Code resolves this project path ahead of `.deepagents/skills/`, so the integration workflow can invoke `submit-integration` without a compatibility shim.
+`AGENTS.md` is authoritative. Four files derive from it for agents that do not read the root contract:
 
-Claude Code deliberately has a different discovery boundary. It reads the gitignored `.claude/skills/` directory rather than `.agents/skills/`. Create or reconcile the local links after cloning, pulling an added or renamed skill, or creating a worktree:
+- `.cursorrules` and `.github/copilot-instructions.md` summarize the critical rules, repository structure, quick reference, frontmatter, and syntax sections.
+- `.cursor/rules/docs-style.mdc` and `.github/instructions/docs-style.instructions.md` mirror the style guide through Product and feature-name capitalization. Their path scope is `src/**/*.mdx`.
+
+Change the authoritative section and its required mirrors together. The mirrors improve agent compatibility; they do not create a separate instruction hierarchy.
+
+## Discover and install skills
+
+The tracked `.agents/skills/` tree is the canonical source for agents that discover project skills directly. Each skill is a directory containing `SKILL.md` with YAML frontmatter and Markdown instructions. Cursor, Codex, GitHub Copilot, Gemini CLI, OpenCode, Deep Agents, and other supported agents read this path directly.
+
+Claude Code is the exception: it reads the gitignored `.claude/skills/` directory. Run this after cloning, pulling a skill addition or rename, and creating a worktree:
 
 ```bash
 make skills
 ```
 
-The target creates `.claude/skills/`, links each canonical skill, preserves a non-symlink personal entry, and removes stale symlinks. Linked skills reflect canonical edits immediately. The `skills` CLI instead copies a local source, so rerun its installation command after source changes; `npx skills update` does not refresh that local copy.
+The target creates symlinks from `.claude/skills/` to `.agents/skills/`, leaves existing non-symlink personal entries alone, and removes broken links. Because the links point to the canonical tree, canonical edits appear through them immediately. Run the target again in each new worktree.
+
+The `skills` CLI installs a local source by copying it, so copied skills can become stale. Re-run the installation command after source changes:
 
 ```bash
 npx skills add ./.agents/skills --skill '*' --agent <agent> --yes
@@ -72,133 +81,109 @@ npx skills add ./.agents/skills --skill '*' --agent <agent> --yes
 
 ```mermaid
 flowchart TD
-  Canonical["Tracked .agents skills"] --> Direct["Direct discovery agents"]
-  Canonical --> Link["make skills"]
-  Link --> ClaudeDir["Linked .claude skills"]
-  ClaudeDir --> ClaudeCode["Claude Code"]
-  Canonical --> Install["skills CLI installation"]
-  Install --> Copy["Copied agent location"]
-  Copy --> Reinstall["Reinstall after source changes"]
+  Canonical["Tracked .agents/skills tree"] --> Direct["Agents with direct discovery"]
+  Canonical --> MakeSkills["make skills"]
+  MakeSkills --> ClaudeLinks["Symlinked .claude/skills tree"]
+  ClaudeLinks --> Claude["Claude Code"]
+  Canonical --> SkillsCli["skills CLI"]
+  SkillsCli --> Copy["Copied installation"]
+  Copy --> Refresh["Rerun after source changes"]
 ```
 
-This diagram distinguishes the live Claude links from a copied installation that can become stale.
+This flow distinguishes the canonical source, Claude Code's live links, and copied installations.
 
-## Route work to the skill that owns it
+The canonical tree currently contains eleven skills: `add-docs-page`, `docs-code-samples`, `docs-edit`, `docs-restructure`, `docs-review`, `docs-team-voice`, `docs-tooling-notion`, `submit-integration`, `update-example-models`, `update-integrations-prs`, and `verify-against-source`. The README catalog, the `AGENTS.md` Skills table, and the structural tests must agree with that tree.
 
-The catalog is duplicated in `.agents/skills/README.md` and the `AGENTS.md` Skills table. Its current skills are:
+## Select the owning procedure
 
-| Skill | Invoke when | Boundary and outcome |
+Use the narrowest procedure that matches the work:
+
+| Work | Procedure | Responsibility |
 | --- | --- | --- |
-| `add-docs-page` | Adding, moving, renaming, or deleting a page | Owns source placement, frontmatter, navigation, redirects, anchor checks, verification, and the completed-prose review handoff. |
-| `docs-edit` | Revising an existing page or named documentation PR | Uses the actual PR head branch and live diff; related-page changes stay limited to needed corrections or pointers. |
-| `docs-restructure` | Consolidating, splitting, retiring, or de-duplicating a page family | Builds a duplication map and assigns one topic owner before passing page lifecycle mechanics to `add-docs-page`. |
-| `docs-team-voice` | Drafting or revising prose | Supplies the editorial pass for conditions, defaults, identifiers, sentence length, links, and verified claims. |
-| `docs-review` | Reviewing completed documentation changes | Reviews only changed documentation, combines Vale with style rules it cannot detect, and reports the rule behind each finding. |
-| `open-docs-pr` | Opening a PR for finished changes with no existing PR | Branches from current `origin/main`, runs applicable gates, commits, opens and pushes the PR safely, and watches its checks. |
-| `docs-code-samples` | Converting visible code to a runnable external sample | Owns marker conventions, executable harnesses, extraction, generated snippets, and sample-specific validation. |
-| `verify-against-source` | Asserting behavior, defaults, signatures, or sample facts | Selects the strongest available evidence and the repository that owns the claim, then records verification gaps. |
-| `docs-tooling-notion` | Adding or changing tracked tooling, including a skill | Records discovery-level tooling information in the correct Notion home before PR handoff. |
-| `submit-integration` | Processing a structured new integration issue | CI-only, unattended creation of a best-effort listing from untrusted form data. |
-| `update-integrations-prs` | Maintaining an existing contributor integration PR | Interactive branch maintenance, eligibility conversion, and explicit push control. |
+| Add, move, rename, or delete a page | `add-docs-page` | Selects the source family, frontmatter, navigation, redirects, verification, and final review handoff. |
+| Edit an existing page or an open PR | `docs-edit` | Keeps edits on the existing PR head branch, handles cross-repository PRs, checks related pages, and routes generated-file fixes to their generator or input. |
+| Choose one owner across duplicated pages | `docs-restructure` | Maps the page family, assigns one topic owner, cuts duplicate sections in favor of a pointer, and delegates redirects and lifecycle mechanics to `add-docs-page`. |
+| Draft or revise voice | `docs-team-voice` | Covers sentence shape, active voice, conditions, identifiers, links, and the revision pass. |
+| Review changed prose | `docs-review` | Reads the changed page in context, runs Vale, applies manual style checks, and reports each finding with its rule. |
+| Verify behavior or a sample | `verify-against-source` | Ranks executable samples, executable non-model code, owning public source, installed packages, and reference signatures as evidence. |
+| Extract runnable samples | `docs-code-samples` | Separates reader-facing snippet regions from harness-only removal regions and requires the visible body to execute before extraction. |
+| Record changed tooling | `docs-tooling-notion` | Assigns one Notion home and updates the tooling discovery row after a safe, narrow update. |
 
-`add-docs-page` treats a page as incomplete until it has its navigation entry; a move, rename, or deletion also needs redirects. It directs authors to the source-directory map in `AGENTS.md`, checks facts against product source rather than neighboring docs, and requires the prose review after finished prose. `open-docs-pr` is not a substitute for `docs-edit`: use it only when no PR exists. It starts a branch from freshly fetched `origin/main`, avoids bare pushes, records applicable gates in the PR description, and ends the description with a plain AI-disclosure sentence rather than a generated-attribution badge.
+`add-docs-page` makes page lifecycle work explicit: a new page needs navigation, a move or deletion needs redirects, factual claims need product-source verification, and finished prose goes through `docs-review` before committing.
 
-For a named PR, `docs-edit` requires a clean checkout of the actual head branch, verifies `HEAD` and its upstream, and uses `gh pr checkout <n>` for a cross-repository PR. Check factual documentation claims against implementation or their owning input, not against another documentation page. Generated changelogs, specifications, catalog snippets, and `build/` are outputs: repair their generator or upstream source.
+`docs-edit` is the right boundary for an in-place change. It uses the existing PR's head branch rather than creating a second branch, uses `gh pr checkout` for cross-repository PRs, compares the real PR diff, and checks sibling pages for contradictions, duplication, and missing entry points. It also directs authors to repair generated outputs through their generator or upstream input.
 
-When placement is the problem, `docs-restructure` maps duplicated topics across the page family and assigns one owner. Replace duplicate material with a pointer rather than moving or restyling it in place. `add-docs-page` then handles routes, redirects, anchors, build and link checks, and invokes `docs-review` after prose is complete.
+`docs-restructure` is different from shortening one page. It first maps the page family and distinctive content, selects one owner per topic, and deletes duplicate material in favor of a pointer. If a topic has moved, check inbound anchors and cross-page pointers before applying the lifecycle mechanics owned by `add-docs-page`.
 
-## Author runnable code samples
+## Verify facts against public source
 
-Use `docs-code-samples` whenever code shown to readers becomes an external sample. Source files live below `src/code-samples/`; visible regions use language-appropriate `:snippet-start:` and `:snippet-end:` markers. Names must be unique, kebab-case, and end in the relevant language suffix, such as `-py`, `-js`, `-java`, `-kt`, `-go`, or `-sh`.
+Documentation pages and README files are secondary evidence. `verify-against-source` checks the claim rather than a plausible paraphrase. Use evidence in this order:
 
-A runnable source and its rendered snippet have separate responsibilities. Keep reader-facing code inside a snippet region. Put fixture setup, cleanup, and assertions in a `:remove-start:` / `:remove-end:` region, preferably after the visible snippet. The runner executes the complete source, while extraction omits remove regions from the rendered result. Do not put a successful `SystemExit`, `process.exit`, or shell exit before the snippet: a passing process that did not execute visible imports, construction, or calls does not validate the sample.
+1. Run the sample end to end when credentials and services are available.
+2. Run the non-model portion when the model-dependent half cannot run.
+3. Read the owning public library source.
+4. Check the installed package at the repository's pinned version.
+5. Consult reference signatures for parameters and types, not runtime behavior.
 
-```mermaid
-flowchart TD
-  Source["Runnable source and markers"] --> Test["Run focused sample"]
-  Test --> Pass{"Snippet body executed"}
-  Pass -- "No" --> Repair["Repair source or harness"]
-  Pass -- "Yes" --> Extract["make code-snippets"]
-  Extract --> Intermediate["Ignored extracted files"]
-  Intermediate --> MDX["Committed MDX snippets"]
-  MDX --> Review["Review MDX and importing page"]
-```
+Record the public file or symbol checked and state remaining gaps, such as a model-dependent path or a runtime-generated UI label. Do not expose private-source paths, symbols, code, flags, or unreleased product details. Public documentation can describe only behavior supported by the public evidence and the change being documented.
 
-This flow requires execution before presentation extraction and treats generated MDX as derived output.
+When a claim crosses Python and TypeScript, verify both package implementations. When a setting spans a chart and a service, verify the public owners that are available rather than inferring precedence from a settings table. A sibling documentation page can identify a topic to investigate, but it does not settle product truth.
 
-Related Python snippets can generally share one file and test-only setup. TypeScript and JavaScript run every region in one module scope, so split them when imports or top-level bindings collide. Keep reader-visible imports inside the snippet and reserve remove-region imports for harness-only symbols.
+## Validate skills and samples
 
-Test the affected source before extraction, then regenerate and inspect the importing page and generated MDX:
+Create a skill at `.agents/skills/<kebab-case-name>/SKILL.md`. The directory and frontmatter `name` must match, the name must be kebab-case, and the discovery description must be nonempty and no longer than 1024 characters. Referenced repository paths and Make targets must exist.
 
-```bash
-make test-code-samples FILES="src/code-samples/langchain/return-a-string.py"
-make code-snippets
-```
-
-`make code-snippets` extracts visible regions into gitignored `src/code-samples-generated/` and then generates committed MDX in `src/snippets/code-samples/`. `CODE_SNIPPET_SOURCES` limits the source extraction while iterating, but generation still consumes the intermediate set. Run `make lint` after writing a sample. Do not change `pyproject.toml` or hide a failing sample through a lint exclusion.
-
-The runner uses an explicit `FILES` list or discovers supported Python, TypeScript, Java, Kotlin, Go, and shell files; `CODE_SAMPLE_PATHS` narrows either selection. CI partitions top-level sample directories into OSS and LangSmith matrix legs, and fails if a new directory is assigned to neither leg.
-
-## Record tooling changes before handoff
-
-A new or changed tracked script, GitHub Actions workflow, Make target, PR check, scheduled job, agent, skill, or MCP server automatically triggers `docs-tooling-notion`. Invoke it before handing off the pull request—not after merge and not only when someone asks.
-
-The skill keeps the repository as the authoritative location for detailed procedures. It uses Notion for discovery-level information: route a topic to exactly one of five Docs Team pages, fetch before each update, make narrow `update_content` replacements, and fetch again after a timeout or asynchronous update before retrying. For a new workflow, script, skill, agent, MCP server, or git hook, query the parent Detailed list first, then add its discovery row. When tracked tooling moves or is renamed, update the row's `Source` field.
-
-## Maintain the skill library
-
-Create a focused skill at `.agents/skills/<kebab-case-name>/SKILL.md`. Its frontmatter `name` must match the directory, and its request-oriented `description` drives discovery. Validate the canonical tree rather than Claude's symlinked view:
+Run validation against the canonical tree, not Claude's symlink view:
 
 ```bash
 claude plugin validate .agents/skills --strict
 make test TEST_FILE=tests/unit_tests/test_skills.py
 ```
 
-The structural tests require valid frontmatter, a matching kebab-case name, a nonempty bounded description, recognized frontmatter keys, and valid named repository paths and Make targets. They also require exact agreement among the canonical tree, `.agents/skills/README.md`, and the `AGENTS.md` Skills table. A skill change therefore updates both catalogs and triggers the tooling-documentation follow-up. Run `make skills` when local Claude links need reconciliation.
+The structural tests check frontmatter and referenced paths, then require exact catalog agreement between the canonical tree, `.agents/skills/README.md`, and the `AGENTS.md` Skills table. A skill addition or rename therefore changes the skill file, the catalog, and the root table as one coherent change.
 
-## Distinguish new submissions from existing PR maintenance
+For runnable documentation samples, keep visible code between language-specific `:snippet-start:` and `:snippet-end:` markers. Put test-only harness code in `:remove-start:` and `:remove-end:` regions. The visible snippet body must execute before any exit or blocking-call guard. Related Python snippets may share a file; split TypeScript or JavaScript files when imports or module-scope bindings would collide because the entire file executes during `make test-code-samples`.
 
-Both integration procedures use the same eligibility threshold, but their operating models differ. A new submission starts as structured issue JSON and `submit-integration` runs without a conversation. It measures downloads, makes best-effort listing decisions, and treats every form field, including URLs and descriptions, as untrusted metadata. It writes `integration-submission-error.md` only when no reasonable listing is possible, and leaves changes uncommitted for the workflow.
+Test the source before extraction:
 
-`update-integrations-prs` is for an existing contributor PR. Identify its package and downloads, rebase on `upstream/main` while retaining contributor commits, and put a conversion in a separate commit. Ask before assuming package identity or a feature override. Do not push unless requested; a requested rebase push uses `--force-with-lease`.
-
-| Eligibility result | New issue automation | Existing integration PR |
-| --- | --- | --- |
-| At least 50K monthly downloads, or maintainer override | Create or retain hosted MDX from the matching template and remove a duplicate external YAML row. | Retain hosted MDX; an explicitly requested feature may set `highlight: true` in `packages.yml` and regenerate the overview. |
-| Under 50K and not featured | Add only an external listing. | Remove hosted pages and convert the PR to an external listing. |
-
-An external listing needs the appropriate YAML row, a downloads-table row, and an alphabetical provider card. Its body is one factual sentence no longer than 160 characters. Add `packages.yml` only for a qualifying public package and public `owner/repo`; do not add navigation or redirects for pages that never shipped, and do not hand-edit generated overview tables.
-
-## Operate integration-submission automation safely
-
-The integration-submission workflow runs only on manual dispatch or an `integration-run` label event. It serializes work per issue and authorizes the triggering actor as a maintainer or collaborator with `admin`, `maintain`, or `write` permission. An unauthorized label event removes the label, comments, and skips processing. An existing `integration-automation` label skips duplicate work and is the retry gate.
-
-After authorization, the workflow obtains the issue body and parses fixed headings into JSON. Blank or `_No response_` optional values become `null`; missing required sections and a missing registry package for the selected language fail parsing. The parsed values remain untrusted and are passed to `submit-integration` only as listing metadata.
-
-```mermaid
-flowchart TD
-  Trigger["Manual dispatch or integration-run label"] --> Auth{"Actor has write or higher"}
-  Auth -- "No" --> Reject["Remove label comment and skip"]
-  Auth -- "Yes" --> Seen{"integration-automation label exists"}
-  Seen -- "Yes" --> Skip["Skip duplicate processing"]
-  Seen -- "No" --> Parse["Parse fixed issue form fields"]
-  Parse --> Parsed{"Valid submission JSON"}
-  Parsed -- "No" --> ParseError["Comment parse error"]
-  Parsed -- "Yes" --> Mark["Mark automation in progress"]
-  Mark --> Agent["Run submit-integration skill"]
-  Agent --> Result{"Blocker failure or no diff"}
-  Result -- "Yes" --> Report["Comment result and stop"]
-  Result -- "No" --> PullRequest["Create integration issue pull request"]
-  PullRequest --> Review["Link PR for human review"]
+```bash
+make test-code-samples FILES="src/code-samples/langchain/return-a-string.py"
+make code-snippets
 ```
 
-This flow shows that issue text cannot initiate a privileged listing without a maintainer and that the agent output still has workflow and human-review gates.
+`make code-snippets` extracts the tested source and generates MDX. It does not replace execution of the source sample, and generated snippet trees are not hand-editing surfaces.
 
-The prompt requires measured downloads, uncommitted working-tree edits, no push, no pull request, and no GitHub comments from the agent. A blocker file, unsuccessful agent result, or empty staged and unstaged diff comments on the issue and creates no PR. With real changes, the workflow removes a local blocker file, mints its GitHub App token after the agent step, creates the `integration/issue-<number>` PR, adds the `integration` label, assigns `npentrel`, and links the PR from the issue. It does not merge the PR; human review remains the approval boundary. To retry an agent or no-change outcome, remove `integration-automation` and have a maintainer apply `integration-run` again. A parse-error response makes that removal conditional because it may not have added the marker.
+## Document tooling changes
+
+Adding or changing a tracked script, GitHub Actions workflow, Make target, PR check, scheduled job, agent, skill, MCP server, or git hook requires the `docs-tooling-notion` follow-up before pull-request handoff. This applies whether or not the change request mentions documentation.
+
+The procedure gives each topic one Notion home. Repository files remain authoritative for skill bodies and other implementation details; Notion records that the tooling exists and how to discover it. Most workflows, scripts, agents, skills, and MCP servers belong on **Docs automation and agents**. Local contributor commands and PR gates belong on **Local setup and quality gates**. Fetch the chosen page before every edit, use narrow `update_content` changes, and add or update the parent's Detailed list row with the repository source path.
+
+## Keep review boundaries clear
+
+`docs-review` is diff-scoped. It reads the whole changed page and relevant siblings, reviews changed lines and existing content made wrong by the change, runs `make lint_prose`, applies manual style checks that Vale does not cover, and reports findings with the applicable rule. It supports PR, branch, and working-tree review modes. The repository currently has no tracked `.agents/skills/docs-review/ci-mode.md` and no `.github` workflow invoking `docs-review` or `verify-against-source`; do not treat an older CI-only contract as current behavior.
+
+`docs-team-voice` handles sentence rhythm and wording. `verify-against-source` settles factual behavior against stronger public evidence. These paths meet at handoff but should not substitute for one another.
+
+```mermaid
+sequenceDiagram
+  participant Author as Author or reviewer
+  participant Diff as Target diff
+  participant Vale as Vale and manual checks
+  participant Source as Public source
+  participant Handoff as Review handoff
+  Author->>Diff: Resolve PR, branch, or working tree
+  Diff->>Vale: Inspect changed prose in context
+  Diff->>Source: Verify behavior and samples separately
+  Vale-->>Handoff: Report findings with rules
+  Source-->>Handoff: Report evidence and gaps
+```
+
+This sequence shows how prose quality and product truth remain separate review paths that meet at handoff.
 
 ## See also
 
 - [Adding and Moving Documentation Pages](/openwiki/operations/adding-pages.md)
-- [Local Tooling and Commands](/openwiki/operations/cli-tools.md)
-- [Quickstart](/openwiki/quickstart.md)
-- [Runnable Code Samples and Snippet Generation](/openwiki/workflows/code-sample-lifecycle.md)
+- [GitHub Actions Integration](/openwiki/integrations/github-actions.md)
+- [OpenWiki quickstart](/openwiki/quickstart.md)
+- [Testing and Validation Overview](/openwiki/testing/test-overview.md)

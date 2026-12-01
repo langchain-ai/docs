@@ -1,12 +1,14 @@
 ---
 type: generated API publication workflow
 title: LangSmith OpenAPI Refresh
-description: Documents the reviewed daily refresh that converts the LangSmith platform OpenAPI source into the committed Mintlify input for the LangSmith REST reference. Covers processor policy, constrained ingestion, PR lifecycle, validation limits, and the separate Agent Server and Control Plane inputs.
+description: Explains which LangSmith OpenAPI specifications are committed, externally synchronized, or fetched at deployment; how the platform specification is filtered and regenerated; and how refresh pull requests and validation protect generated endpoint documentation.
 tags: [langsmith, openapi, automation, github-actions, mintlify, security]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-10-30T08:15:16.596Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
+  - id: openwiki-source-5c124605ed6e394bffee862c
+    resource: repo://.github/workflows/_check-links.yml
   - id: openwiki-source-5153f86e64d6ee0b305f72b3
     resource: repo://.github/workflows/refresh-langsmith-openapi.yml
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
@@ -19,116 +21,145 @@ sources:
     resource: repo://scripts/process_langsmith_openapi.py
   - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
     resource: repo://src/docs.json
+  - id: openwiki-source-442324215d9c8d8250c31dd9
+    resource: repo://src/langsmith/api-ref-control-plane.mdx
   - id: openwiki-source-38d325b9c51f3c8dfd528917
     resource: repo://tests/unit_tests/test_filter_mint_broken_links.py
-generated: { by: "openwiki/0.4.3", at: "2026-10-30T08:15:16.596Z" }
+  - id: openwiki-source-a705099c7a4f6266d1ac4bb2
+    resource: repo://tests/unit_tests/test_process_langsmith_openapi.py
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
 # LangSmith OpenAPI Refresh
 
-The LangSmith REST API reference is published from the generated, committed `src/langsmith/langsmith-platform-openapi.json`. It is not an authored MDX endpoint tree: `src/docs.json` supplies that file to Mintlify's `langsmith/smith-api` directory, and Mintlify generates endpoint routes at deployment. Do not edit the generated specification or deployment-generated endpoint pages by hand.
+LangSmith reference documentation has four OpenAPI sections, but they do not share one refresh mechanism:
 
-This flow is separate from the Agent Server and Control Plane APIs. Agent Server uses its own committed `src/langsmith/agent-server-openapi.json` input and `langsmith/agent-server-api` directory. Control Plane uses the remote `https://api.host.langchain.com/openapi.json` source rather than the platform artifact. Changes to one input must not be assumed to update either of the others.
-
-## Ownership and trust boundary
-
-| Concern | Owner | Safe maintenance action |
+| API section | Input ownership | Generated route |
 | --- | --- | --- |
-| Upstream platform API description | `https://api.smith.langchain.com/openapi.json` | Correct service-owned content upstream when appropriate. |
-| Public REST-reference policy | `scripts/process_langsmith_openapi.py` | Change explicit hiding, titles, grouping, or order, then regenerate. |
-| Generated platform input | `src/langsmith/langsmith-platform-openapi.json` | Review and merge the refresh PR; never patch the JSON manually. |
-| Refresh and GitHub write authority | `.github/workflows/refresh-langsmith-openapi.yml` | Preserve its narrow staging and standing-PR behavior. |
-| Agent Server input | `src/langsmith/agent-server-openapi.json` | Use the separate Agent Server specification-update process. |
-| Control Plane input | `https://api.host.langchain.com/openapi.json` | Correct the service-owned source; do not commit a platform copy. |
-| Rendered endpoint pages | Mintlify deployment configured by `src/docs.json` | Inspect a deployed preview or production site. |
+| LangSmith REST API | `src/langsmith/langsmith-platform-openapi.json`, refreshed in this repository from `https://api.smith.langchain.com/openapi.json` | `/langsmith/smith-api/` |
+| Agent Server API | `src/langsmith/agent-server-openapi.json`, supplied by an external synchronization workflow | `/langsmith/agent-server-api/` |
+| Tool Gateway API | `src/langsmith/tool-gateway-openapi.json`, a separately committed specification | `/langsmith/tool-gateway-api/` |
+| Control Plane API | `https://api.host.langchain.com/openapi.json`, fetched by Mintlify at deployment; no local copy | `/api-reference/` |
 
-The processor is the trust and policy boundary between service-owned input and public documentation. Its default network source is `https://api.smith.langchain.com/openapi.json`, and it rejects a parsed hostname outside its `api.smith.langchain.com` allowlist before making a request. `--input` reads a controlled local JSON file instead, which is the appropriate path for reproducing a candidate or developing policy.
+The LangSmith REST reference is not an authored MDX endpoint tree. `src/docs.json` gives Mintlify the committed platform specification and the `langsmith/smith-api` directory; Mintlify generates endpoint routes at deployment. Do not hand-edit the generated specification or deployment-generated endpoint pages. Change the upstream description or the processor policy, regenerate through the workflow, and review the resulting PR.
+
+## End-to-end flow
 
 ```mermaid
 flowchart TD
-    Trigger["Daily schedule or manual dispatch"] --> Fetch["Fetch allowlisted LangSmith spec"]
-    Local["Controlled local JSON input"] --> Process["Apply public documentation policy"]
-    Fetch --> Process
-    Process --> Artifact["Committed platform specification"]
-    Artifact --> Diff{"Specification differs"}
-    Diff -->|"no"| Stop["Exit without commit"]
-    Diff -->|"yes"| Review["Create or update standing review PR"]
-    Review --> Mint["Mintlify deployment"]
-    Mint --> Routes["Generated REST endpoint routes"]
+    Trigger["Daily schedule or manual dispatch"] --> Source{"Input selected"}
+    Source -->|"default URL"| Parse["Parse and allowlist host"]
+    Parse --> Fetch["Fetch JSON with TLS and timeout"]
+    Source -->|"--input path"| Local["Load controlled local JSON"]
+    Fetch --> Transform["Hide operations and tags"]
+    Local --> Transform
+    Transform --> Titles["Normalize titles and v2 labels"]
+    Titles --> Groups["Add and order grouped tags"]
+    Groups --> Mode{"--write supplied"}
+    Mode -->|"no"| Stdout["Print processed JSON to stdout"]
+    Mode -->|"yes"| Write["Create parents and write output path"]
+    Write --> Diff{"Committed platform file differs"}
+    Diff -->|"no"| Noop["Successful no-op"]
+    Diff -->|"yes"| PR["Commit and create or update standing PR"]
+    PR --> Checks["CI and human review"]
+    Checks --> Deploy["Mintlify deployment generates REST routes"]
 ```
 
-This flow shows the platform-only path from constrained service input through review to deployment-generated routes.
+*This flow covers only the repository-managed LangSmith REST platform artifact.*
 
-## Processor policy and local entrypoints
+Host validation happens before a remote request. A local `--input` bypasses network fetching but follows the same transformation path. The dry-run branch prints the complete processed document and does not write a file.
 
-`process_spec()` mutates a loaded OpenAPI object and the CLI serializes the result as UTF-8 JSON with two-space indentation and a trailing newline. It ignores path-level OpenAPI metadata while iterating operations. The policy deliberately shapes the public surface:
+## Ownership and boundaries
 
-- It sets `x-hidden: true` for configured Fleet, product-feedback, internal/infrastructure, administration/debug, and metrics tags, and for configured health and internal path rules. It also hides matching top-level tags.
-- It supplies a summary when one is absent, sentence-cases titles while preserving configured acronyms, and normalizes Beta and v2 markers. Visible non-sandbox `/v2/` operations receive `(v2)`; configured v2 operations have canonical title overrides. Existing markers are stripped before markers are reapplied, so title processing is idempotent.
-- It ensures a top-level tag array, adds tags observed only on operations, attaches configured human-readable `x-group` values, and sorts tags by configured group order. Groups not in that order follow alphabetically.
+- **Upstream platform specification:** `https://api.smith.langchain.com/openapi.json` is the default source consumed by `scripts/process_langsmith_openapi.py`.
+- **Public REST policy:** `scripts/process_langsmith_openapi.py` is the policy boundary between service-owned OpenAPI content and public documentation. Its constants define hiding, grouping, title, and ordering behavior.
+- **Committed REST artifact:** `src/langsmith/langsmith-platform-openapi.json` is a derived input. Review and merge its refresh PR; never patch it manually.
+- **Agent Server:** `src/langsmith/agent-server-openapi.json` is committed but externally synchronized by the private `langchainplus` workflow `langgraph-api-sync-openapi.yml`, which copies the source specification. Change the source there rather than editing this JSON.
+- **Tool Gateway:** `src/langsmith/tool-gateway-openapi.json` is another committed OpenAPI input and is outside the platform refresh workflow.
+- **Control Plane:** `src/docs.json` points directly to `https://api.host.langchain.com/openapi.json`; correct service-owned content rather than committing a platform copy. Its authored overview is `src/langsmith/api-ref-control-plane.mdx`.
+- **Rendered routes:** Mintlify owns deployment-generated endpoint pages. Inspect a preview or production deployment instead of authoring generated routes locally.
 
-The authoritative extension points are the processor constants such as `HIDDEN_TAGS`, `HIDDEN_PATHS`, `HIDDEN_PATH_PREFIXES`, `TAG_GROUPS`, `GROUP_ORDER`, and the title/v2 tables. Add or remove a public category there, not in the generated JSON.
+The Agent Server and Control Plane inputs therefore differ in lifecycle: Agent Server is externally synchronized into a committed file, while Control Plane is fetched at deployment. Neither is updated by the scheduled platform refresh.
 
-Run from the repository root. Without `--write`, the processor prints the complete processed document to standard output. `--output` changes the destination, while `--write` creates parent directories and writes it.
+## Fetching and processing
+
+The processor's default URL is `https://api.smith.langchain.com/openapi.json`. `fetch_spec()` parses the URL and rejects any hostname outside the `api.smith.langchain.com` allowlist before requesting it. Remote requests use an SSL context, request JSON with `Accept: application/json`, and have a 30-second timeout. `--input` resolves and reads a local UTF-8 JSON file, providing a controlled way to reproduce a candidate or develop policy.
+
+`process_spec()` mutates the loaded OpenAPI object in place. It ignores path-level metadata such as `parameters`, `summary`, `description`, and `servers` when processing operations. Its public-documentation policy is:
+
+- Mark operations with configured Fleet, product-feedback, internal/infrastructure, administration/debug, or metrics tags as `x-hidden: true`.
+- Hide exact health/system paths and configured internal path prefixes. The exact `/v2/sql/query` rule does not hide neighboring `/v2/sql/query/stats` or `/v2/runs/query` paths. Matching top-level tags also receive `x-hidden`.
+- Supply a fallback summary when absent, sentence-case titles while preserving configured acronyms and proper nouns, and normalize Beta and v2 markers. Visible, non-sandbox `/v2/` operations receive `(v2)`; configured overrides align selected v2 titles with v1 siblings. Existing markers are removed before markers are reapplied, making repeated processing idempotent.
+- Ensure a top-level tag array, add tags seen only on operations, attach configured human-readable `x-group` values, and sort tags by `GROUP_ORDER`, with unlisted groups following alphabetically.
+
+The intended extension points are `HIDDEN_TAGS`, `HIDDEN_PATHS`, `HIDDEN_PATH_PREFIXES`, `TAG_GROUPS`, `GROUP_ORDER`, and the title/v2 tables. Change policy there, not in generated JSON. Output is UTF-8 JSON with two-space indentation and a trailing newline.
+
+## Local entrypoints
+
+Run from the repository root:
 
 ```bash
 uv run python scripts/process_langsmith_openapi.py --write
 ```
 
-```bash
-uv run python scripts/process_langsmith_openapi.py --input /path/to/openapi.json
-```
+Without `--input`, this fetches the default allowlisted URL. A controlled local candidate can be previewed or written:
 
 ```bash
+uv run python scripts/process_langsmith_openapi.py --input /path/to/openapi.json
 uv run python scripts/process_langsmith_openapi.py --input /path/to/openapi.json --write
 ```
 
-Treat a local write as regeneration of a derived artifact. For an unexpected exposure, omission, label, or sidebar group, change the upstream API description or explicit processor policy, rerun it, and review the complete diff.
+Without `--write`, the command prints the processed JSON to standard output and leaves the filesystem untouched. `--output` selects another destination; the default is `src/langsmith/langsmith-platform-openapi.json`. A write creates parent directories first. The scheduled workflow stages only the default platform path, so a custom output is for local inspection rather than the scheduled commit boundary.
 
-## Scheduled writer and review lifecycle
+## Scheduled refresh and PR lifecycle
 
-The trusted workflow runs daily at 10:00 UTC or on `workflow_dispatch`, with a 15-minute timeout and only `contents: write` and `pull-requests: write` permissions. It uses Python 3.13 through the repository uv setup action and invokes the processor with `--write`. Its write phase stages only `src/langsmith/langsmith-platform-openapi.json`.
+`.github/workflows/refresh-langsmith-openapi.yml` runs daily at 10:00 UTC or through `workflow_dispatch`, with a 15-minute timeout and only `contents: write` and `pull-requests: write` permissions. It sets up Python 3.13 through the repository uv action and runs the processor with `--write`.
 
-Before checkout, the workflow creates a GitHub App token from `ORG_MEMBERSHIP_APP_ID` and `ORG_MEMBERSHIP_APP_PRIVATE_KEY`. It uses that token for checkout and for `gh` branch/PR operations. The workflow explicitly avoids using `GITHUB_TOKEN` for these writes because PRs or pushes made with it leave `pull_request` workflows awaiting manual approval.
+Before checkout it creates a GitHub App token from `ORG_MEMBERSHIP_APP_ID` and `ORG_MEMBERSHIP_APP_PRIVATE_KEY`. Checkout and `gh` operations use that token. This avoids the manual approval state that can affect `pull_request` workflows after writes made with `GITHUB_TOKEN`.
 
-The workflow first saves the generated candidate, restores the checked-out artifact, then searches for an open PR with head `chore/refresh-langsmith-openapi`:
+The writer maintains one standing review PR on `chore/refresh-langsmith-openapi`:
 
-1. If the PR exists, it fetches and checks out that branch; otherwise it creates the branch from the checkout.
-2. It restores the newly generated candidate and compares only `src/langsmith/langsmith-platform-openapi.json`.
-3. With no diff, it exits successfully without a commit or PR change.
-4. With a diff, it commits that file. An existing PR receives an appended commit and normal push. Without an open PR, it force-pushes the standing branch because no open PR references it, then creates a PR against `main`.
+1. It saves the generated platform file, restores the checked-out version, and looks for an open PR with that head branch.
+2. If the PR exists, it checks out the remote standing branch; otherwise it creates the branch from the checkout.
+3. It restores the candidate and compares only `src/langsmith/langsmith-platform-openapi.json`.
+4. If there is no diff, it exits successfully without a commit or PR change.
+5. If there is a diff, it commits only that file. An existing PR receives an appended commit; without an open PR, the workflow force-pushes the unreferenced standing branch and creates a PR against `main`.
 
-This keeps one outstanding refresh PR rather than a daily queue. The PR is the human review boundary for a changing, externally sourced public API reference. Review newly visible or hidden operations, title/version labels, and tag groups before merging.
+The workflow never merges. Human review and merge are the publication boundary for externally sourced documentation: inspect the complete generated diff, visibility changes, title/version labels, and tag groups before merging.
 
-## Failure semantics and validation boundaries
+## Failure semantics and validation
 
-A disallowed hostname raises `ValueError`; network, TLS, timeout, or JSON-decoding failures stop a candidate from being produced. The workflow shell runs with `set -euo pipefail`, so branch, push, checkout, or PR-command failures stop the write step. A no-diff refresh is a successful no-op.
+A disallowed fetch host raises `ValueError`; network, TLS, timeout, or JSON-decoding failures prevent a candidate from being produced. The write step uses `set -euo pipefail`, so branch, checkout, commit, push, or PR-command failures stop the step. A no-diff result is a successful no-op.
 
-Local checks do not prove that LangSmith REST endpoint pages were rendered. `make check-openapi` runs `mint openapi-check` only on `langsmith/agent-server-openapi.json`. The Mint broken-link targets filter `/langsmith/smith-api` reports because those routes are generated at deployment rather than present in the local build. Use a processor run and generated-diff review for transformation changes, then inspect a Mintlify preview or production site for the rendered REST surface.
+Local checks do not prove that LangSmith REST endpoint pages rendered. `make check-openapi` runs `mint openapi-check` only on the Agent Server specification. `make broken-links-with-anchors` filters OpenAPI-generated paths, including `/langsmith/smith-api`, `/langsmith/agent-server-api/`, `/langsmith/tool-gateway-api/`, and `/api-reference/`, because those routes exist at deployment but not in the local build. Use a processor run and generated-diff review for transformation changes, then inspect a Mintlify preview or production site for generated REST pages.
 
-### Focused test boundary
+The reusable documentation link workflow is read-only, uses Node 22 and a cached pinned Mint CLI, and runs `make broken-links-with-anchors`, `make check-mdx`, and `make check-openapi`. Its OpenAPI validation therefore targets only Agent Server; it does not validate the platform or Tool Gateway artifacts or render deployment-generated routes.
 
-The focused link-filter test covers the Agent Server route prefix and asserts that an ordinary broken-link report remains. The implementation separately filters the LangSmith REST `smith-api` prefix. This test does not render endpoint pages or exercise the platform processor, network fetch, GitHub PR lifecycle, or deployment-generated routes.
+## Focused tests
 
-Run it with:
+`tests/unit_tests/test_process_langsmith_openapi.py` protects the exact-path hiding invariant for both tagged and untagged inputs: `/v2/sql/query` is hidden, while `/v2/sql/query/stats` and `/v2/runs/query` remain visible. It does not test network fetching, CLI writes, or GitHub automation.
+
+`tests/unit_tests/test_filter_mint_broken_links.py` covers snippet and anchor false positives while preserving ordinary failures. Its OpenAPI case asserts the Agent Server prefix is filtered; the implementation separately excludes the LangSmith REST, Tool Gateway, and Control Plane prefixes. These tests do not render endpoint pages or exercise the platform processor, fetch, PR lifecycle, or deployment.
 
 ```bash
+make test TEST_FILE=tests/unit_tests/test_process_langsmith_openapi.py
 make test TEST_FILE=tests/unit_tests/test_filter_mint_broken_links.py
 ```
 
 ## Safe change checklist
 
-1. Do not hand-edit `src/langsmith/langsmith-platform-openapi.json`, deployment-generated endpoint routes, or `build/`.
+1. Do not hand-edit `src/langsmith/langsmith-platform-openapi.json`, other generated endpoint routes, or `build/`.
 2. Keep platform network fetching restricted to `api.smith.langchain.com`; use `--input` for a controlled candidate.
-3. Modify hide, grouping, title, or ordering policy in `scripts/process_langsmith_openapi.py`, regenerate, and review the complete diff.
-4. Preserve the workflow's single staged path, no-diff exit, GitHub App credential use, and one-standing-PR lifecycle.
-5. Route Agent Server input changes through its own process and correct Control Plane content at its remote source rather than committing it as the platform input.
-6. Review the refresh PR as a public API documentation change and inspect a Mintlify preview or production deployment for rendered endpoints.
+3. Change hiding, grouping, title, or ordering policy in `scripts/process_langsmith_openapi.py`, regenerate, and review the complete diff.
+4. Preserve the workflow's single staged path, no-diff exit, GitHub App credential use, and standing-PR lifecycle.
+5. Route Agent Server changes through its external synchronization process, maintain Tool Gateway through its own source, and correct Control Plane content at its remote source.
+6. Treat the refresh PR as a public API documentation change and inspect a Mintlify preview or production deployment for rendered endpoints.
 
 ## Related pages
 
-- [Repository Source Map](/openwiki/architecture/source-map.md)
-- [GitHub Actions and CI Automation](/openwiki/integrations/github-actions.md)
-- [Mintlify Integration](/openwiki/integrations/mintlify.md)
-- [Reference Documentation Boundaries](/openwiki/integrations/reference-docs.md)
-- [Testing Overview](/openwiki/testing/test-overview.md)
+- [Source map](/openwiki/architecture/source-map.md)
+- [GitHub Actions](/openwiki/integrations/github-actions.md)
+- [Mintlify](/openwiki/integrations/mintlify.md)
+- [Reference Documentation](/openwiki/integrations/reference-docs.md)
+- [Testing overview](/openwiki/testing/test-overview.md)
+- [CLI Tools](/openwiki/operations/cli-tools.md)
