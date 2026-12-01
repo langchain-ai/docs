@@ -175,6 +175,18 @@ jobs:
             echo '```'
           } > "$RUNNER_TEMP/pr-body.md"
 
+          # Dismiss approvals before pushing to an open PR: an approval covers the
+          # commit it was given on, and auto-merge would otherwise count it for
+          # this push. Robin re-reviews the new head and approves it again if it
+          # still passes its rule.
+          dismiss_approvals() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$1/reviews" \
+              --jq '.[] | select(.state == "APPROVED") | .id' |
+              while read -r review_id; do
+                gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$1/reviews/$review_id/dismissals" \
+                  -f event=DISMISS -f message="New commits pushed after this approval." >/dev/null
+              done
+          }
           git config --global user.name "github-actions[bot]"
           git config --global user.email "$BOT_EMAIL"
           git checkout -B "$BRANCH"
@@ -185,6 +197,9 @@ jobs:
           if [ -n "$EXISTING" ] && \
             [ "$(gh pr view "$EXISTING" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
             gh pr merge "$EXISTING" --disable-auto
+          fi
+          if [ -n "$EXISTING" ]; then
+            dismiss_approvals "$EXISTING"
           fi
           git push --force origin "$BRANCH"
           if [ -n "$EXISTING" ]; then
