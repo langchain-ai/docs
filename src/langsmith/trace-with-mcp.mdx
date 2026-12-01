@@ -1,0 +1,318 @@
+---
+title: Trace MCP clients and servers
+sidebarTitle: MCP
+description: Trace Model Context Protocol tool calls from Python and JavaScript MCP clients and servers with LangSmith.
+---
+
+import AgentTracingPrerequisite from '/snippets/langsmith/agent-tracing-prerequisite.mdx';
+
+The [Model Context Protocol (MCP)](https://modelcontextprotocol.io) is an open protocol that lets applications expose tools to agents through a client and a server.
+
+Use LangSmith to trace MCP tool calls on either side of the connection. Each tool call becomes a `tool` run with the tool name and arguments as inputs and the tool result as outputs. When a tool returns a result with `isError` set, LangSmith marks the run as an error.
+
+You can trace:
+
+- **An MCP client**: each tool call your agent makes, nested under the agent's trace.
+- **An MCP server**: each tool call the server runs, in its own trace.
+- **Both, as one trace**: with [distributed tracing](#connect-client-and-server-traces), the server's run appears inside the client's trace, even when the server runs in another process.
+
+<AgentTracingPrerequisite />
+
+<Tabs>
+<Tab title="Python">
+
+## Installation
+
+{/* TODO: confirm the minimum version for configure_mcp once it is released. */}
+
+<Info>
+Requires Python SDK version `langsmith>=0.16.3` and the MCP Python SDK `mcp>=2`. [`configure_mcp`](#trace-every-client-and-server) requires a later release.
+</Info>
+
+<CodeGroup>
+```bash pip
+pip install langsmith "mcp>=2"
+```
+
+```bash uv
+uv add langsmith "mcp>=2"
+```
+</CodeGroup>
+
+## Environment configuration
+
+```bash Shell
+export LANGSMITH_TRACING=true
+export LANGSMITH_API_KEY=<your-api-key>
+
+# Select the registered agent and environment
+export LANGSMITH_AGENT_ID="<your-agent-id>"
+export LANGSMITH_AGENT_ENVIRONMENT="local"
+
+# For LangSmith API keys linked to multiple workspaces, set the LANGSMITH_WORKSPACE_ID environment variable to specify which workspace to use.
+export LANGSMITH_WORKSPACE_ID=<your-workspace-id>
+```
+
+Set these variables for the client process, the server process, or both, depending on which side you trace.
+
+## Trace an MCP client
+
+Pass an `mcp.Client` or `mcp.ClientSession` to `wrap_mcp_client`. Each `call_tool` becomes a `tool` run. When the call happens inside a traced function, the run nests under that function's run.
+
+```python
+import asyncio
+
+from mcp import Client
+
+from langsmith import traceable
+from langsmith.integrations.mcp import wrap_mcp_client
+
+
+@traceable(name="weather_agent")
+async def main():
+    async with Client("http://localhost:8000/mcp") as client:
+        client = wrap_mcp_client(client)
+        result = await client.call_tool("get_weather", {"city": "Paris"})
+        print(result.content[0].text)
+
+
+asyncio.run(main())
+```
+
+## Trace an MCP server
+
+Pass an `MCPServer` or a low-level `mcp.server.lowlevel.Server` to `wrap_mcp_server`. Each tool call the server runs becomes a `tool` run.
+
+```python
+from mcp.server.mcpserver import MCPServer
+
+from langsmith.integrations.mcp import wrap_mcp_server
+
+mcp = wrap_mcp_server(MCPServer("weather"))
+
+
+@mcp.tool()
+def get_weather(city: str) -> str:
+    """Get the weather for a city."""
+    return f"It is sunny in {city}."
+
+
+if __name__ == "__main__":
+    mcp.run(transport="streamable-http")
+```
+
+By default, each server tool call starts its own trace, separate from the client's trace.
+
+## Connect client and server traces
+
+When you own both the client and the server, set `distributed_tracing=True` on both. The client sends its trace context in the request's `_meta` field, and the server continues that trace.
+
+```python
+# Client
+client = wrap_mcp_client(client, distributed_tracing=True)
+
+# Server
+mcp = wrap_mcp_server(MCPServer("weather"), distributed_tracing=True)
+```
+
+With the client and server examples above, the trace contains `weather_agent`, then the client's `get_weather` run, then the server's `get_weather` run.
+
+<Warning>
+The trace context includes the client's project, tags, and metadata. Turn on `distributed_tracing` on a client only for servers you own. On a server, it is off by default, so a client cannot place the server's runs in another trace or project. Turn it on only when you own the clients too.
+</Warning>
+
+If a request carries trace context that does not parse, the server ignores it and starts a new trace. The tool call still runs.
+
+For how LangSmith propagates trace context in general, refer to [Implement distributed tracing](/langsmith/distributed-tracing).
+
+## Trace every client and server
+
+To trace every MCP client and server in a process without wrapping each one, call `configure_mcp` once at startup:
+
+```python
+from langsmith.integrations.mcp import configure_mcp
+
+configure_mcp()
+```
+
+`configure_mcp` patches the `mcp` package. Each `call_tool` on an `mcp.Client` or `mcp.ClientSession` becomes a `tool` run, as does each tool call on an `MCPServer` or low-level `Server`. Servers get tracing when they are created, so call `configure_mcp` before you create them. It returns `False` when `mcp>=2` is not installed.
+
+`configure_mcp` accepts `distributed_tracing`, which applies to every client and server in the process. Only turn it on when you own both the clients and the servers. A `wrap_mcp_client` or `wrap_mcp_server` call on top of `configure_mcp` records each tool call once, and its `distributed_tracing` setting takes precedence.
+
+</Tab>
+<Tab title="JavaScript">
+
+## Installation
+
+{/* TODO: set the minimum version once the release that adds langsmith/wrappers/mcp is out. */}
+
+<Info>
+Requires JS SDK version `langsmith>=TBD` and the MCP TypeScript SDK `@modelcontextprotocol/sdk`.
+</Info>
+
+<CodeGroup>
+```bash npm
+npm install langsmith @modelcontextprotocol/sdk zod
+```
+
+```bash yarn
+yarn add langsmith @modelcontextprotocol/sdk zod
+```
+
+```bash pnpm
+pnpm add langsmith @modelcontextprotocol/sdk zod
+```
+</CodeGroup>
+
+## Environment configuration
+
+```bash Shell
+export LANGSMITH_TRACING=true
+export LANGSMITH_API_KEY=<your-api-key>
+
+# Select the registered agent and environment
+export LANGSMITH_AGENT_ID="<your-agent-id>"
+export LANGSMITH_AGENT_ENVIRONMENT="local"
+
+# For LangSmith API keys linked to multiple workspaces, set the LANGSMITH_WORKSPACE_ID environment variable to specify which workspace to use.
+export LANGSMITH_WORKSPACE_ID=<your-workspace-id>
+```
+
+Set these variables for the client process, the server process, or both, depending on which side you trace.
+
+## Trace an MCP client
+
+Pass a `Client` from `@modelcontextprotocol/sdk` to `wrapMcpClient`. Each `callTool` becomes a `tool` run. When the call happens inside a `traceable` function, the run nests under that function's run.
+
+```typescript
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { traceable } from "langsmith/traceable";
+import { wrapMcpClient } from "langsmith/wrappers/mcp";
+
+const client = wrapMcpClient(
+  new Client({ name: "weather-agent", version: "1.0.0" })
+);
+await client.connect(
+  new StdioClientTransport({ command: "node", args: ["server.js"] })
+);
+
+const weatherAgent = traceable(
+  async (city: string) => {
+    const result = await client.callTool({
+      name: "get_weather",
+      arguments: { city },
+    });
+    return result.content;
+  },
+  { name: "weather_agent" }
+);
+
+console.log(await weatherAgent("Paris"));
+await client.close();
+```
+
+## Trace an MCP server
+
+Pass an `McpServer` or a low-level `Server` to `wrapMcpServer`. Each tool call the server runs becomes a `tool` run, including tools registered after the wrap.
+
+```typescript
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { wrapMcpServer } from "langsmith/wrappers/mcp";
+import { z } from "zod";
+
+const server = wrapMcpServer(
+  new McpServer({ name: "weather", version: "1.0.0" })
+);
+
+server.registerTool(
+  "get_weather",
+  { inputSchema: { city: z.string() } },
+  async ({ city }) => ({
+    content: [{ type: "text", text: `It is sunny in ${city}.` }],
+  })
+);
+
+await server.connect(new StdioServerTransport());
+```
+
+By default, each server tool call starts its own trace, separate from the client's trace.
+
+## Connect client and server traces
+
+When you own both the client and the server, set `distributedTracing: true` on both. The client sends its trace context in the request's `_meta` field, and the server continues that trace.
+
+```typescript
+// Client
+const client = wrapMcpClient(
+  new Client({ name: "weather-agent", version: "1.0.0" }),
+  { distributedTracing: true }
+);
+
+// Server
+const server = wrapMcpServer(
+  new McpServer({ name: "weather", version: "1.0.0" }),
+  { distributedTracing: true }
+);
+```
+
+With the client and server examples above, the trace contains `weather_agent`, then the client's `get_weather` run, then the server's `get_weather` run.
+
+<Warning>
+The trace context includes the client's project, tags, and metadata. Turn on `distributedTracing` on a client only for servers you own. On a server, it is off by default, so a client cannot place the server's runs in another trace or project. Turn it on only when you own the clients too.
+</Warning>
+
+If a request carries trace context that does not parse, the server ignores it and starts a new trace. The tool call still runs.
+
+For how LangSmith propagates trace context in general, refer to [Implement distributed tracing](/langsmith/distributed-tracing).
+
+## Trace every client and server
+
+To trace every MCP client and server in a process without wrapping each one, call `configureMcp` once at startup:
+
+```typescript
+import { configureMcp } from "langsmith/wrappers/mcp";
+
+await configureMcp();
+```
+
+`configureMcp` patches both the ESM and CommonJS builds of `@modelcontextprotocol/sdk`. Each `Client.callTool` becomes a `tool` run, as does each tool call on an `McpServer` or low-level `Server`. Call it before you register tools. It resolves to `false` when `@modelcontextprotocol/sdk` is not installed.
+
+`configureMcp` accepts the same options as `wrapMcpClient` and `wrapMcpServer`, applied to every client and server in the process. Only turn on `distributedTracing` when you own both the clients and the servers. A `wrapMcpClient` or `wrapMcpServer` call on top of `configureMcp` records each tool call once, and its settings take precedence.
+
+## Configure the wrappers
+
+`wrapMcpClient`, `wrapMcpServer`, and `configureMcp` accept run options such as `client`, `project_name`, `tags`, and `metadata`, in addition to `distributedTracing`. For example, pass a LangSmith `Client` to flush traces before a short-lived process exits:
+
+```typescript
+import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
+import { Client } from "langsmith";
+import { wrapMcpClient } from "langsmith/wrappers/mcp";
+
+const langsmith = new Client();
+const client = wrapMcpClient(
+  new McpClient({ name: "weather-agent", version: "1.0.0" }),
+  { client: langsmith, tags: ["mcp"] }
+);
+
+// ... call tools ...
+
+await langsmith.awaitPendingTraceBatches();
+```
+
+For more on flushing, refer to [Trace JS functions in serverless environments](/langsmith/serverless-environments).
+
+</Tab>
+</Tabs>
+
+## View traces in LangSmith
+
+After you run a traced client or server, open the [LangSmith UI](https://smith.langchain.com) to view:
+
+- **Tool runs**: one `tool` run per MCP tool call, named after the tool.
+- **Inputs and outputs**: the tool name and arguments, and the full tool result.
+- **Errors**: tool results with `isError` set appear as errors.
+- **Nesting**: client tool runs under your agent's run and, with distributed tracing, server tool runs under the client's run.
+
+Each run carries the metadata `ls_integration: mcp`, so you can filter MCP tool calls in a project.
