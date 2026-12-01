@@ -1,11 +1,11 @@
 ---
-type: documentation pipeline
-title: Documentation Preprocessing
-description: Build-time Markdown and MDX transformations resolve scoped API references, attribute LangSmith CTAs, render language branches, and rewrite language-aware routes before Mintlify consumes the output. Covers ordering, validation, failure behavior, and focused regression checks.
+type: documentation pipeline concept
+title: Preprocessing and Cross-Reference Resolution
+description: Build-time Markdown and MDX transformations resolve scoped API references, attribute LangSmith CTAs, render language branches, and rewrite language-aware routes before artifacts are written. Covers transformation order, validation boundaries, failure behavior, and focused regression checks.
 tags: [build, markdown, preprocessing, cross-references, language-versioning, api-reference]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
@@ -31,10 +31,10 @@ sources:
     resource: repo://tests/unit_tests/test_handle_auto_links.py
   - id: openwiki-source-5255204fc494ae04cd6ba685
     resource: repo://tests/unit_tests/test_utm_links.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
-# Documentation Preprocessing
+# Preprocessing and Cross-Reference Resolution
 
 `DocumentationBuilder` transforms source Markdown and MDX while writing build artifacts; it does not edit files under `src/`. The pipeline lets shared pages produce Python and JavaScript variants while applying source-level API links and CTA attribution before route-aware output rewriting.
 
@@ -68,7 +68,7 @@ Build routing selects targets deliberately:
 - `oss/deepagents/code` and `oss/openwiki` are emitted once with Python selection and retain language-agnostic routes. Ordinary LangSmith Markdown uses Python selection; Managed Deep Agents pages emit Python and JavaScript routes.
 - Each Markdown snippet has Python and JavaScript copies and a Python-default unprefixed copy for unversioned consumers.
 
-For the wider route model, see [Language Versioning Strategy](/openwiki/concepts/versioning.md) and [Build System Architecture](/openwiki/architecture/build-system.md).
+For the wider route model, see [Build System Architecture](/openwiki/architecture/build-system.md) and [Adding Pages](/openwiki/operations/adding-pages.md).
 
 ## Source-level transformations
 
@@ -94,7 +94,7 @@ Only `:::python ... :::` and `:::js ... :::` are conditional language branches. 
 
 Before the rendering pass, `_validate_conditional_fences()` scans the complete input and rejects malformed structure. It raises `ValueError` headed `Broken conditional fences:` when a block opens inside another open block, a closer has no open block, or an open block is never closed; diagnostics identify the relevant line and, for nesting, the earlier opening line. The validator uses the same permissive closer shape as the renderer: text following `:::` is accepted, and a compact `::::::js` is treated as a close followed by another opening marker.
 
-Escaped `\:::` markers are ignored by validation and rendering, then unescaped in output so syntax examples can remain literal. The validator and renderer are whole-input mechanisms, not normal-code-fence-aware parsers: an apparent conditional marker inside a backtick or tilde code example can participate in validation or rendering. Escape literal markers in examples that must not be interpreted. See [Conditional Rendering Tests](/openwiki/testing/conditional-rendering.md).
+Escaped `\:::` markers are ignored by validation and rendering, then unescaped in output so syntax examples can remain literal. The validator and renderer are whole-input mechanisms, not normal-code-fence-aware parsers: an apparent conditional marker inside a backtick or tilde code example can participate in validation or rendering. Escape literal markers in examples that must not be interpreted.
 
 ### Fence invariant shared by the line scanners
 
@@ -130,4 +130,4 @@ When extending the pipeline, preserve its order. Scope-sensitive references must
 
 `tests/unit_tests/test_conditional_fences.py` verifies successful rendering of balanced blocks, accepted compact closer forms, ignored escaped markers, and line-specific `ValueError` failures for nested, stray, malformed, and unclosed conditional fences. `tests/unit_tests/test_handle_auto_links.py` covers replacement outside regular fences, preservation inside backtick, tilde, extended, indented, and unclosed fences, conditional-looking lines inside code, and escaping. `tests/unit_tests/test_utm_links.py` covers CTA allowlisting, path-derived attribution, query and title preservation, exclusions, and fence skipping.
 
-`tests/unit_tests/test_check_cross_refs.py` covers scope-aware validation, the both-scope requirement for shared OSS content, titled and backticked references, and exclusions. Builder tests cover language route insertion and exemptions, scoped snippet copies, and Managed Deep Agents variants. See [Test Overview](/openwiki/testing/test-overview.md) for the wider suite.
+`tests/unit_tests/test_check_cross_refs.py` covers scope-aware validation, the both-scope requirement for shared OSS content, titled and backticked references, and exclusions. Builder tests cover language route insertion and exemptions, scoped snippet copies, and Managed Deep Agents variants. See [Builder Tests](/openwiki/testing/builder-tests.md) for the wider suite.

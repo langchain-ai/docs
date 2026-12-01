@@ -25,7 +25,7 @@ sources:
     resource: repo://src/oss/langchain/mcp/tools.mdx
   - id: openwiki-source-2ecfcd33b729fccd843ab705
     resource: repo://tests/unit_tests/test_handle_auto_links.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
 # Cross-Reference Resolution
@@ -62,7 +62,8 @@ The resolver skips the escaped marker, then removes the escape during its final 
 
 `preprocess_markdown()` determines the target language from its argument, then `TARGET_LANGUAGE`, then `python`. Unless `default_scope` is supplied, that target is also the initial cross-reference scope. Cross-reference replacement runs before UTM decoration and conditional rendering, while conditional fence lines are still available to the resolver.
 
-```mermaid
+<!-- openwiki: mermaid parse failed and this diagram was converted to a text fence so it does not break rendering. Fix the diagram source and restore the mermaid fence. Parser error: Parse error on line 16: ... active scope map"}<!- openwiki: broke Expecting 'SEMI', 'NEWLINE', 'SPACE', 'EOF', 'subgraph', 'end', 'acc_title', 'acc_descr', 'acc_descr_multiline_value', 'AMP', 'COLON', 'STYLE', 'LINKSTYLE', 'CLASSDEF', 'CLASS', 'CLICK', 'DOWN', 'DEFAULT', 'NUM', 'COMMA', 'NODE_STRING', 'BRKT', 'MINUS', 'MULT', 'UNICODE_TEXT', 'direction_tb', 'direction_bt', 'direction_rl', 'directi -->
+```text
 flowchart TD
     Source["Markdown or MDX source"] --> Initial["Initial scope: default_scope or target language"]
     Initial --> Line["Read next line"]
