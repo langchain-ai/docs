@@ -476,7 +476,7 @@ Service URLs are required to [build and edit custom apps with chat](/langsmith/c
 
 To enable workload identity:
 
-1. Upgrade LangSmith, including every `sandbox-host`, to a release with workload identity support before you add the key. A host without that support cannot apply Google Cloud federated rules, and a sandbox that relies on one fails to boot. Azure proxy rules, federated or static, and Azure Blob mounts also require upgraded hosts.
+1. Upgrade LangSmith, including every `sandbox-host`, to Helm chart version 0.18.8 or later before you add the key. Earlier charts do not route the issuer's discovery document, so clouds cannot verify the tokens. A host without workload identity support cannot apply Google Cloud federated rules, and a sandbox that relies on one fails to boot. Azure proxy rules, federated or static, and Azure Blob mounts also require upgraded hosts.
 2. Generate an RSA private key with RS256, at least 2048 bits, and a `kid`. For example, with the `step` CLI:
 
     ```bash
@@ -489,7 +489,27 @@ To enable workload identity:
 
 The issuer that clouds trust is your LangSmith URL followed by `/api`, such as `https://langsmith.example.com/api`. If you set `config.basePath`, the issuer includes it: `https://langsmith.example.com/<basePath>/api`. AWS, Google Cloud, and Microsoft Entra ID fetch the issuer's discovery document and JWKS when they verify a token, so these endpoints must be reachable from the internet. A Google workload identity provider can instead hold an uploaded copy of the JWKS. If you rotate the RSA key, update any uploaded copy.
 
+To check that a cloud can reach the issuer, request the discovery document from outside your network. The response is JSON whose `issuer` matches your issuer URL and whose `jwks_uri` points to the key set:
+
+```bash
+curl https://langsmith.example.com/api/.well-known/openid-configuration
+```
+
 If the first RSA key is invalid, workload identity stays off and the platform backend logs `workload identity disabled` at startup.
+
+### Migrate AWS roles from the v0.17 external ID flow
+
+In LangSmith v0.17, a role-backed S3 mount or AWS proxy rule used an external ID flow: the platform backend's own AWS principal, set with `SANDBOX_S3_MOUNT_AWS_ROLE_PRINCIPAL_ARN`, called `sts:AssumeRole` with your workspace ID as the external ID. LangSmith v0.18 removes that flow. `role_arn` now means workload identity, and LangSmith ignores `SANDBOX_S3_MOUNT_AWS_ROLE_PRINCIPAL_ARN` and `SANDBOX_S3_MOUNT_AWS_ROLE_ADMISSION_ENABLED`. Until workload identity is enabled, creating a sandbox that names a role fails with `400 workload identity is not enabled on this deployment`.
+
+To move an existing role to workload identity:
+
+1. Enable workload identity as described above, and confirm the discovery document is reachable.
+2. In the AWS account that owns the role, create an IAM OIDC provider for your issuer with the audience `sts.amazonaws.com`. See [Configure the role's trust policy](/langsmith/sandbox-auth-proxy#configure-the-roles-trust-policy).
+3. Add a trust policy statement that allows `sts:AssumeRoleWithWebIdentity` from that provider and pins the audience and the exact subject, such as `ws:<workspace_id>:sandbox`.
+4. Create a sandbox with the same `role_arn` and confirm that it starts and can reach the bucket.
+5. Remove the old trust statement for the LangSmith principal and its `sts:ExternalId` condition.
+
+The role's permissions policy does not change. Your sandbox requests keep the same `role_arn`.
 
 ## Optional: route egress through a forward proxy
 
