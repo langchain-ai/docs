@@ -261,10 +261,18 @@ rss: true
 LangSmith v0.18 is the recommended release for self-hosted deployments. It moves workspaces to the new Agent Platform interface, adds cost attribution and policy tracing to LLM Gateway, and gives admins custom roles and finer-grained permissions. It also includes the latest security fixes.
 
 <Warning>
-Act before you upgrade: blob storage is now required. Review the breaking changes below.
+Act before you upgrade: blob storage is now required, and sandboxes that use AWS IAM roles need a new trust policy. Review the breaking changes below.
 </Warning>
 
 ### Breaking changes
+
+- **Sandbox AWS IAM roles use workload identity**: Role-backed S3 mounts and AWS auth proxy rules no longer use the external ID flow, in which LangSmith's own AWS principal called `sts:AssumeRole` with your workspace ID as the external ID. LangSmith now signs a short-lived token for the sandbox, and AWS exchanges it with `sts:AssumeRoleWithWebIdentity`. `SANDBOX_S3_MOUNT_AWS_ROLE_PRINCIPAL_ARN` and `SANDBOX_S3_MOUNT_AWS_ROLE_ADMISSION_ENABLED` are ignored, and the external ID flow cannot be turned back on. Until you set up workload identity, creating a sandbox that names a role returns a 400 error, `workload identity is not enabled on this deployment`. Workload identity on self-hosted requires Helm chart version 0.18.8 or later, which routes the issuer's discovery document. To keep using roles:
+  1. Add an RS256 RSA key (at least 2048 bits, with a `kid`) after the Ed25519 key 0 in `config.signingJwks`, or under `langsmith_signing_jwks` in your existing Secret, and set `config.hostname`.
+  2. Make sure AWS can reach your issuer over the internet. The issuer is `https://<hostname>/api`, or `https://<hostname>/<basePath>/api` with `config.basePath`. AWS fetches `<issuer>/.well-known/openid-configuration` and the JWKS it lists.
+  3. In each AWS account that owns a role, create an IAM OIDC provider for the issuer with the audience `sts.amazonaws.com`.
+  4. Replace each role's trust policy with one that allows `sts:AssumeRoleWithWebIdentity` from that provider, with the condition keys `<hostname>/api:aud` set to `sts.amazonaws.com` and `<hostname>/api:sub` set to `ws:<workspace_id>:sandbox`.
+
+  ECR registry authentication for sandbox snapshots still uses the external ID flow and does not change.
 
 - **Blob storage is required**: `config.blobStorage.enabled` is removed, blob storage is always on, and LangSmith services do not start without it. If you already configure a bucket (S3 or GCS) or a container (Azure) under `config.blobStorage`, nothing changes. Otherwise, the Helm chart deploys RustFS, an S3-compatible store, in your cluster. For production, configure S3, GCS, or Azure under `config.blobStorage` before upgrading. Remove `config.blobStorage.enabled: false` from your values, or the chart fails. See [Blob storage](/langsmith/self-host-blob-storage).
 - Cloning a dashboard requires both `charts:read` and `charts:create`. Previously, only `charts:read` was required.
