@@ -1,9 +1,15 @@
 """Tests for the orphaned-file checker."""
 
 import json
+import subprocess
 from pathlib import Path
 
-from scripts.check_orphaned_files import delete_files, find_orphans, format_report
+from scripts.check_orphaned_files import (
+    delete_files,
+    find_orphans,
+    format_report,
+    locally_changed,
+)
 
 DOCS_JSON = {
     "navigation": {"pages": ["oss/python/langchain/agents", "langsmith/home"]},
@@ -44,24 +50,42 @@ def test_referenced_files_are_not_orphans(tmp_path: Path) -> None:
 
 
 def test_unreferenced_files_are_reported(tmp_path: Path) -> None:
-    """Unused images and snippets are deletable; unused pages are reported."""
+    """Unused images and snippets are deletable; unused pages keep their assets."""
     files = _repo(
         tmp_path,
         {
             "src/langsmith/home.mdx": "",
             "src/langsmith/images/unused.png": "",
             "src/snippets/unused.mdx": "",
+            "src/nested/extra.js": "",
             "src/langsmith/hidden.mdx": "![Only here](/langsmith/images/hidden.png)",
             "src/langsmith/images/hidden.png": "",
         },
     )
     report = find_orphans(tmp_path, files, [])
     assert report.deletable == [
-        "src/langsmith/images/hidden.png",
         "src/langsmith/images/unused.png",
+        "src/nested/extra.js",
         "src/snippets/unused.mdx",
     ]
     assert report.pages == ["src/langsmith/hidden.mdx"]
+
+
+def test_files_named_outside_src_are_used(tmp_path: Path) -> None:
+    """A src/ path named by a script or workflow counts as used."""
+    files = _repo(
+        tmp_path,
+        {
+            "src/langsmith/home.mdx": "",
+            "src/langsmith/egress.json": "",
+            "src/code-samples/trace-links.json": '{"src/code-samples/x/dead.py": ""}',
+            "src/code-samples/x/dead.py": "",
+            "scripts/gen.py": 'PATH = "src/langsmith/egress.json"',
+            ".github/workflows/t.yml": "run: git add src/code-samples/trace-links.json",
+        },
+    )
+    report = find_orphans(tmp_path, files, [])
+    assert report.deletable == ["src/code-samples/x/dead.py"]
 
 
 def test_diagram_source_kept_when_export_is_used(tmp_path: Path) -> None:
@@ -130,3 +154,13 @@ def test_delete_files_removes_empty_directories(tmp_path: Path) -> None:
     delete_files(tmp_path, ["src/images/old/a.png"])
     assert not (tmp_path / "src/images/old").exists()
     assert (tmp_path / "src/images/keep.png").exists()
+
+
+def test_locally_changed_lists_edited_files(tmp_path: Path) -> None:
+    """Files with uncommitted edits are reported so cleanup can skip them."""
+    _repo(tmp_path, {"src/images/a.png": "a", "src/images/b.png": "b"})
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "init"]):
+        subprocess.run([*git, *args], cwd=tmp_path, check=True)  # noqa: S603
+    (tmp_path / "src/images/a.png").write_text("edited", encoding="utf-8")
+    assert locally_changed(tmp_path) == {"src/images/a.png"}
