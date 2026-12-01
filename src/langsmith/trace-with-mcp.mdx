@@ -1,22 +1,55 @@
 ---
-title: Trace MCP clients and servers
+title: Trace MCP tool calls
 sidebarTitle: MCP
-description: Trace Model Context Protocol tool calls from Python and JavaScript MCP clients and servers with LangSmith.
+description: Trace Model Context Protocol tool calls in LangSmith with the Python and JavaScript SDKs, the LangSmith CLI, coding agent plugins, agent frameworks, or Tool Gateway.
 ---
 
 import AgentTracingPrerequisite from '/snippets/langsmith/agent-tracing-prerequisite.mdx';
 
 The [Model Context Protocol (MCP)](https://modelcontextprotocol.io) is an open protocol that lets applications expose tools to agents through a client and a server.
 
-Use LangSmith to trace MCP tool calls on either side of the connection. Each tool call becomes a `tool` run with the tool name and arguments as inputs and the tool result as outputs. When a tool returns a result with `isError` set, LangSmith marks the run as an error.
+Use LangSmith to trace MCP tool calls. Each tool call becomes a `tool` run with the tool name and arguments as inputs and the tool result as outputs. When a tool returns a result with `isError` set, LangSmith marks the run as an error.
 
-You can trace:
+## Choose an approach
 
-- **An MCP client**: each tool call your agent makes, nested under the agent's trace.
-- **An MCP server**: each tool call the server runs, in its own trace.
-- **Both, as one trace**: with [distributed tracing](#connect-client-and-server-traces), the server's run appears inside the client's trace, even when the server runs in another process.
+LangSmith traces MCP tool calls in several ways. Some need no code changes. Pick the row that matches where the tool calls happen:
+
+| Approach | Use it when | Code changes | Effort |
+|----------|-------------|--------------|--------|
+| [Coding agent plugins](#trace-mcp-calls-from-coding-agents) | Your coding agent (Claude Code, Codex, or Cursor) calls MCP servers. | None. Install a plugin. | Low |
+| [LangSmith CLI proxy](/langsmith/langsmith-cli#trace-an-mcp-server) | You want to trace any MCP server, local or remote, including servers you do not own. | None. Point your agent's MCP config at `langsmith mcp proxy`. | Low |
+| [Agent frameworks](#trace-mcp-calls-from-agent-frameworks) | Your agent runs on LangChain, LangGraph, or the Claude Agent SDK. | None beyond the framework's LangSmith tracing. | Low |
+| [Tool Gateway](/langsmith/tool-gateway-traces) | Your agents call MCP servers through Tool Gateway. Traces record metadata only, not arguments or results. | None to record every call in the workspace. Send headers to nest calls under your agent run. | Low |
+| [Auto-instrumentation](#trace-every-client-and-server) | You run MCP clients or servers with the Python or TypeScript MCP SDK and want every one traced. | One line at startup. | Low |
+| [SDK wrappers](#trace-an-mcp-client) | You want to trace specific clients or servers, or connect the client and server into one trace. | A few lines per client or server. | Medium |
+| [Manual instrumentation](#instrument-tool-calls-manually) | You use another MCP library, or want custom runs. | Add `traceable` to your own functions. | Medium |
+
+Only auto-instrumentation and the SDK wrappers can put the client's and the server's runs in [one trace](#connect-client-and-server-traces), because they control both sides of the connection.
 
 <AgentTracingPrerequisite />
+
+## Trace MCP calls from coding agents
+
+The LangSmith tracing plugins for coding agents trace each session, including the MCP tool calls the agent makes. Each MCP tool call appears as a tool run in the session trace. To set up a plugin, follow the guide for your agent:
+
+- [Trace Claude Code sessions](/langsmith/trace-claude-code)
+- [Trace OpenAI Codex sessions](/langsmith/trace-with-codex)
+- [Trace Cursor sessions](/langsmith/trace-with-cursor)
+
+## Trace MCP calls from agent frameworks
+
+When an agent framework already traces your agent, its MCP tool calls appear as tool runs in the agent's trace:
+
+- **LangChain and LangGraph**: Load MCP tools with `langchain-mcp-adapters` and turn on LangSmith tracing. MCP tools are ordinary tools, so each call is a tool run. See [Trace LangChain agents](/langsmith/trace-with-langchain).
+- **Claude Agent SDK**: Call `configure_claude_agent_sdk()` and add MCP servers to your agent options as usual. See [Trace with the Claude Agent SDK](/langsmith/trace-claude-agent-sdk).
+
+## Trace with the LangSmith SDKs
+
+Use the SDK integrations when you run your own MCP clients or servers with the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) or the [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk). You can trace:
+
+- **An MCP client**: Each tool call your agent makes, nested under the agent's trace.
+- **An MCP server**: Each tool call the server runs, in its own trace.
+- **Both, as one trace**: With [distributed tracing](#connect-client-and-server-traces), the server's run appears inside the client's trace, even when the server runs in another process.
 
 <Tabs>
 <Tab title="Python">
@@ -302,13 +335,40 @@ For more on flushing, refer to [Trace JS functions in serverless environments](/
 </Tab>
 </Tabs>
 
+## Instrument tool calls manually
+
+If you use an MCP library the SDK integrations do not support, trace tool calls with `traceable`. Put the tool's work in a function marked `run_type="tool"`, and call it from the tool handler:
+
+```python
+from mcp.server.mcpserver import MCPServer
+
+from langsmith import traceable
+
+mcp = MCPServer("weather")
+
+
+@traceable(run_type="tool", name="get_weather")
+def lookup_weather(city: str) -> str:
+    return f"It is sunny in {city}."
+
+
+@mcp.tool()
+def get_weather(city: str) -> str:
+    """Get the weather for a city."""
+    return lookup_weather(city)
+```
+
+Keep `traceable` off the tool handler itself. It adds a `config` parameter to the function signature, which then appears in the tool's input schema.
+
+You can wrap a client's tool call the same way, so the run nests under your agent's trace. For more on `traceable`, see [Custom instrumentation](/langsmith/annotate-code).
+
 ## View traces in LangSmith
 
-After you run a traced client or server, open the [LangSmith UI](https://smith.langchain.com) to view:
+After you run a client or server traced with the SDK integrations, open the [LangSmith UI](https://smith.langchain.com) to view:
 
-- **Tool runs**: one `tool` run per MCP tool call, named after the tool.
-- **Inputs and outputs**: the tool name and arguments, and the full tool result.
-- **Errors**: tool results with `isError` set appear as errors.
-- **Nesting**: client tool runs under your agent's run and, with distributed tracing, server tool runs under the client's run.
+- **Tool runs**: One `tool` run per MCP tool call, named after the tool.
+- **Inputs and outputs**: The tool name and arguments, and the full tool result.
+- **Errors**: Tool results with `isError` set appear as errors.
+- **Nesting**: Client tool runs under your agent's run and, with distributed tracing, server tool runs under the client's run.
 
-Each run carries the metadata `ls_integration: mcp`, so you can filter MCP tool calls in a project.
+Runs from the SDK integrations carry the metadata `ls_integration: mcp`, so you can filter MCP tool calls in a project.
