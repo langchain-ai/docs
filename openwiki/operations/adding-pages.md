@@ -1,11 +1,11 @@
 ---
 type: documentation operations
-title: Adding and Moving Pages
+title: Adding and Moving Documentation Pages
 description: Safely add, move, rename, or retire documentation pages by selecting the owning source family, declaring emitted routes in navigation, preserving old URLs, and validating generated output.
 tags: [documentation, operations, navigation, redirects, build-system]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-18732c72f962c06354cb62db
     resource: repo://.agents/skills/add-docs-page/SKILL.md
@@ -37,7 +37,7 @@ sources:
     resource: repo://scripts/refresh_integration_downloads.py
   - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
     resource: repo://src/docs.json
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
 # Adding, Moving, and Retiring Documentation Pages
@@ -91,7 +91,7 @@ OpenWiki and Deep Agents Code are deliberate exceptions. Their conditional block
 4. Put an index route first when creating a group. For an existing integration component, update its `index.mdx`; change `docs.json` only when creating the component group.
 5. Treat changed headings as public fragment changes. Search inbound `#anchor` links first. Capitalization-only changes retain the lowercased slug; otherwise update consumers or preserve a component landing point with an explicit `id`.
 
-Before introducing unfamiliar JSX, verify it is a Mintlify built-in or import it explicitly. `make check-mdx` catches unknown components and foreign syntax.
+Before introducing unfamiliar JSX, verify it is a Mintlify built-in or import it explicitly. `make check-mdx` catches unknown components and foreign syntax. If the same block is repeated on three or more pages, extract it to `src/snippets/`; verify both built language-specific targets exist after regeneration. Reusable snippet imports use `from '/snippets/...'` and are rewritten by the builder.
 
 ## Move or retire a public page
 
@@ -125,13 +125,13 @@ The checker verifies that paths it extracts resolve to source files and that rem
 
 Do not hand-edit generated surfaces. `build/` is validation output: the builder clears it and regenerates it from `src`, while development mode performs an initial build, watches `src`, and serves from `build`. The weekly workflows own the LangSmith and Fleet changelogs, the Helm changelog bot owns the self-hosted changelog, and workflows or upstream repositories own the LangSmith platform and Agent Server OpenAPI specifications. `src/snippets/deepagents-eval-category-matrix.mdx` and `src/snippets/langsmith/mda-oauth-catalog.mdx` are also workflow-generated. Change the upstream input or owner, then regenerate.
 
-Reusable blocks belong in `src/snippets/` and should use `from '/snippets/...'` imports, which the builder rewrites to language-specific copies. Testable examples belong in `src/code-samples/`; `make code-snippets` derives files in `src/code-samples-generated/` and `src/snippets/code-samples/`. Edit and test the source sample, then regenerate; do not patch derived artifacts. The extractor accepts language-appropriate `:snippet-start:` and `:snippet-end:` markers, removes marked display exclusions, and rejects unclosed snippet or removal regions.
+Testable examples belong in `src/code-samples/`; `make code-snippets` derives files in `src/code-samples-generated/` and `src/snippets/code-samples/`. Edit and test the source sample, then regenerate; do not patch derived artifacts. The extractor accepts language-appropriate `:snippet-start:` and `:snippet-end:` markers, removes marked display exclusions, and rejects unclosed snippet or removal regions.
 
 Integration listing tables derive from hosted integration-page frontmatter plus external discovery records. External records link through `docs_url`, and the refresh script rejects unsafe URL schemes. OpenAPI groups in `docs.json` are Mintlify-generated endpoint sections; their endpoint pages are not authored MDX and may not appear in a local build.
 
 ## Validate the emitted contract
 
-Choose checks that exercise the input you changed. For a normal authored page lifecycle change, run focused prose linting, MDX validation, and an anchor-aware link and redirect check:
+Choose checks that exercise the input you changed. For a normal authored page lifecycle change, run these in order:
 
 ```bash
 make lint_prose FILES="src/path/to/page.mdx"
@@ -144,6 +144,7 @@ make broken-links-with-anchors
 - Run `make check-cross-refs` after changing `@[...]` references. Run the owning sample or generator command after changing its inputs.
 - Use `make dev` for rendered inspection. It performs an initial build, watches `src`, and serves `build` through `mint dev`; inspect both language outputs where the family emits both.
 - When modifying lifecycle tooling itself, run the focused suite with `make test TEST_FILE=<test-path>` as well as its end-to-end command.
+- If `uv` blocks the build because its required version does not match, run `PYTHONPATH="$(pwd)" .venv/bin/python -m pipeline build`; in a fresh worktree, point at the main checkout's `.venv` interpreter instead. If the Vale hook reports an untrusted `.mise.toml`, run `mise trust` once in that worktree.
 - Run `docs-review` after finished prose edits; skip it for a navigation-only reorder or redirect-only fix.
 
 A successful build is evidence, not source ownership. Before completion, review authored files, `src/docs.json`, redirect destinations, generator inputs and regenerated artifacts, plus the relevant emitted routes.

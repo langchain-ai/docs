@@ -5,7 +5,7 @@ description: Explains how runnable documentation samples are selected, executed,
 tags: [code-samples, documentation, mdx, testing, tracing, ci, langsmith]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-ddbddbe474c8dc57119458d7
     resource: repo://.agents/skills/docs-code-samples/SKILL.md
@@ -29,6 +29,10 @@ sources:
     resource: repo://src/code-samples/deepagents/async-subagents-answer-waiting.ts
   - id: openwiki-source-ee54f1318f03a16aae18479d
     resource: repo://src/code-samples/langsmith/observability-quickstart-app-openai.py
+  - id: openwiki-source-2d6fb565fec243c560da8729
+    resource: repo://src/code-samples/package-lock.json
+  - id: openwiki-source-e0401fc6d5f2a13d30455bd9
+    resource: repo://src/code-samples/package.json
   - id: openwiki-source-9364a51b23a5a207bf223965
     resource: repo://src/langsmith/observability-quickstart.mdx
   - id: openwiki-source-838cde2da1a05c117501b824
@@ -37,7 +41,7 @@ sources:
     resource: repo://tests/unit_tests/test_generate_code_snippet_mdx.py
   - id: openwiki-source-b631fb59f417cefbd356f03e
     resource: repo://tests/unit_tests/test_test_code_samples.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
 ## Source of truth and lifecycle
@@ -64,7 +68,7 @@ This flow shows the ownership boundary from executable source through validation
 
 The runner's `CODE_SAMPLE_PATHS` filter is restrictive: paths outside `src/code-samples/` are ignored, and resolved ancestry matching prevents a similarly named sibling directory from qualifying. An explicit `FILES` list is still filtered by that setting and by the supported extensions.
 
-Two representative source-to-document relationships show the boundary. The async-subagent TypeScript sample obtains the subagent thread from its task ID, reads the pending interrupt, and creates a resumed run whose command maps the interrupt ID to the app's answer; the async-subagents guide imports its generated JavaScript fragment. The OpenAI observability sample wraps an OpenAI client and decorates its context helper and assistant pipeline with LangSmith tracing; the tracing quickstart imports its generated Python fragment.
+The changed Deep Agents, LangChain, LangGraph, and LangSmith families all use this same source-to-document boundary rather than a separate publishing path. For example, a LangGraph agentic-RAG or fault-tolerance sample remains executable source while its marked teaching region becomes MDX; a LangChain sample is validated with the same provider environment; and Deep Agents and LangSmith examples can additionally participate in the model-rendering or trace-link stages. The async-subagent TypeScript sample obtains the subagent thread from its task ID, reads the pending interrupt, and creates a resumed run whose command maps the interrupt ID to the app's answer; the async-subagents guide imports its generated JavaScript fragment. The OpenAI observability sample wraps an OpenAI client and decorates its context helper and assistant pipeline with LangSmith tracing; the tracing quickstart imports its generated Python fragment.
 
 ## Author and extract snippets
 
@@ -82,6 +86,8 @@ make test-code-samples FILES="src/code-samples/langsmith/observability-quickstar
 ```
 
 With no `FILES`, the runner recursively selects Python, TypeScript, Java, Kotlin, Go, and shell files, excluding `__pycache__` and `node_modules`. Python runs through `uv run python`; TypeScript uses `npx tsx` from `src/code-samples/`; Go uses the shared `go.mod`; shell runs with `bash`; and Java/Kotlin use JBang with Java 21. Each invocation defaults to 1,200 seconds and can be changed with `CODE_SAMPLE_TIMEOUT_SECONDS`. CI provisions PostgreSQL, Python 3.13, Node 22, Java/JBang, and Go.
+
+Before the runner starts, `make test-code-samples` and the trace-refresh target run `npm install --silent` in `src/code-samples/` when `package.json` exists. The package manifest and committed `package-lock.json` therefore define the Node dependency boundary—including `tsx` and the TypeScript LangChain, LangGraph, Deep Agents, LangSmith, and provider packages—while Python dependencies come from `uv sync` in CI. Update the manifest and lockfile together when a sample adds or changes a Node dependency.
 
 The CI matrix has independent `oss` and `langsmith` legs. OSS covers `langchain`, `langgraph`, and `deepagents`; LangSmith covers `langsmith`. Each leg checks that every top-level product directory is covered, so a new product must be added to a matrix path set rather than silently omitted.
 

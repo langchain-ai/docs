@@ -126,7 +126,7 @@ For IdP-specific configuration steps, refer to one of the following:
 1. In your IdP: Configure a SAML application with the following details, then copy the metadata URL or XML for step 3.
 
    <Note>
-   The following URLs depend on whether your organization is on the GCP US, GCP EU, GCP APAC, AWS US, or Azure US cloud region. Ensure you select the correct link.
+   The following URLs depend on your LangSmith organization's region, not on the cloud your IdP runs on. To find your region, match the address where you open LangSmith to the [Regions table](/langsmith/cloud#regions). For example, an organization that uses Entra ID and opens LangSmith at `smith.langchain.com` uses the GCP US URLs.
    </Note>
 
    1. Single sign-on URL (or ACS URL):
@@ -143,8 +143,19 @@ For IdP-specific configuration steps, refer to one of the following:
    1. Fill in either the `SAML metadata URL` or `SAML metadata XML`.
    2. Select the `Default workspace role` and `Default workspaces`. New users logging in via SSO will be added to the specified workspaces with the selected role.
 
+      - With [JIT provisioning](#just-in-time-jit-provisioning) on, every new user who signs in through SSO gets this role. Choose the role most users need, such as `Viewer` or `Editor`.
+      - To give specific users a different role, assign roles from IdP groups with [SCIM](#set-up-scim-for-your-organization) or [SSO Groups Sync](#sso-groups-sync-alternative). Both read the role from a group name that follows the [group naming convention](#group-naming-convention).
       - `Default workspace role` and `Default workspaces` are editable. The updated settings will apply to new users only, not existing users.
       - `SAML metadata URL` and `SAML metadata XML` are editable without deleting and recreating the SSO configuration. The new metadata must have the same entity ID as the current configuration. Edit them when cryptographic keys are rotated or expire, or when the metadata URL changes but the IdP stays the same.
+
+### Sign in for the first time
+
+How a user signs in for the first time depends on how they were added to the organization:
+
+- **Not provisioned through SCIM** (for example, added through JIT provisioning): On a first sign-in, email lookup on the sign-in page does not find the user's organization. Open LangSmith from your IdP or use the unique login URL from **Settings** > **Login & Provisioning** > **SSO**.
+- **Provisioned through SCIM**: Any sign-in method works, including opening LangSmith from your IdP, email lookup on the sign-in page, or the unique login URL.
+
+If prompted, the user verifies their email address through the link LangSmith emails them.
 
 ### SAML Attribute Mapping
 
@@ -203,6 +214,10 @@ For additional information, see Microsoft's [documentation](https://learn.micros
 
 4. Update the **Basic SAML Configuration**:
 
+   <Note>
+   Use the row for your LangSmith organization's region. Using Entra ID does not necessarily mean your organization is in the Azure US region. The Azure US URLs apply only if you open LangSmith at `azure.smith.langchain.com`. Refer to [Initial configuration](#initial-configuration) to find your region.
+   </Note>
+
    1. `Identifier (Entity ID)`:
       <SaasRegionUrls prefix="auth" suffix="/auth/v1/sso/saml/metadata" />
 
@@ -212,13 +227,14 @@ For additional information, see Microsoft's [documentation](https://learn.micros
    3. Leave `Relay State`, `Logout Url`, and `Sign on URL` empty.
    4. Click **Save**.
 
-5. Ensure required claims are present with **Namespace**: `http://schemas.xmlsoap.org/ws/2005/05/identity/claims`:
+5. Under **Attributes & Claims**, set the `Unique User Identifier (Name ID)` claim to `user.objectid` and the `Name identifier format` to `Persistent`. If you set up [SCIM](#set-up-scim-for-your-organization), the SCIM `externalId` must match this value. For the requirements, refer to [NameID format](#nameid-format).
+
+6. Ensure the following claims are present with **Namespace**: `http://schemas.xmlsoap.org/ws/2005/05/identity/claims`:
 
    1. `sub`: `user.objectid`.
    2. `emailaddress`: `user.userprincipalname` or `user.mail` (if using the latter, ensure all users have the `Email` field filled in under `Contact Information`).
-   3. (Optional) For SCIM, see the [setup documentation](/langsmith/user-management) for specific instructions about `Unique User Identifier (Name ID)`.
 
-6. On the SAML-based Sign-on page, under **SAML Certificates**, copy the **App Federation Metadata URL**.
+7. On the SAML-based Sign-on page, under **SAML Certificates**, copy the **App Federation Metadata URL**.
 
 **Step 3: Set up LangSmith SSO configuration**
 
@@ -313,6 +329,10 @@ Have a user with access sign in via the unique login URL from **Settings** > **L
 For additional information, see Okta's [documentation](https://help.okta.com/en-us/content/topics/apps/apps_app_integration_wizard_saml.htm).
 
 **Step 1: Create and configure the Okta SAML application**
+
+<Note>
+Use the URLs for your LangSmith organization's region. Refer to [Initial configuration](#initial-configuration) to find your region.
+</Note>
 
 <div id="via-okta-integration-network">
     <b>Via Okta Integration Network (recommended)</b>
@@ -570,7 +590,7 @@ The following examples use the default colon separator unless noted:
 
 #### Configure custom separator
 
-To change the SCIM group name separator for your organization, use the `PATCH /api/v1/orgs/current/info` [endpoint](/langsmith/smith-api/orgs/update-current-organization-info). For regional SaaS deployments, send the request to the same path on the regional host (`eu.api.smith.langchain.com`, `apac.api.smith.langchain.com`, or `aws.api.smith.langchain.com`):
+The SCIM group name separator, which SSO Groups Sync also uses, has no setting in the LangSmith UI. To change it for your organization, use the `PATCH /api/v1/orgs/current/info` [endpoint](/langsmith/smith-api/orgs/update-current-organization-info). For regional SaaS deployments, send the request to the same path on the regional host (`eu.api.smith.langchain.com`, `apac.api.smith.langchain.com`, or `aws.api.smith.langchain.com`):
 
 ```bash
 curl -X PATCH $LANGCHAIN_ENDPOINT/api/v1/orgs/current/info \
@@ -899,7 +919,7 @@ SSO Groups Sync and SCIM can technically coexist (each only manages identities t
 | **IdP admin involvement** | Minimal, just include groups in the SSO token | Required, configure SCIM provisioning app |
 | **Deprovisioning** | Lags until next login | Near real-time via IdP push |
 | **Naming convention** | Reuses [SCIM convention](#group-naming-convention) | [SCIM convention](#group-naming-convention) |
-| **Custom separator** | Reuses org-level [`scim_group_name_separator`](#configure-custom-separator) | [`scim_group_name_separator`](#configure-custom-separator) |
+| **Custom separator** | Reuses org-level [`scim_group_name_separator`](#configure-custom-separator), set through the API only | [`scim_group_name_separator`](#configure-custom-separator), set through the API only |
 
 Choose **SSO Groups Sync** when IdP admin involvement is minimal and reactive (login-time) sync is acceptable. Choose **SCIM** when proactive provisioning/deprovisioning and near real-time group membership updates are required.
 
@@ -914,6 +934,8 @@ Choose **SSO Groups Sync** when IdP admin involvement is minimal and reactive (l
    | **Groups claim field** (default `groups`) | The claim name in the SSO token that contains group memberships. |
    | **Sync workspace/role assignments** | Update workspace memberships and roles from group names on each SSO login. |
    | **Require matching group to sign in** | Block login if the SSO token contains no groups matching the naming convention. |
+
+3. For SAML SSO on cloud: on the same settings page, add a row to [SAML Attribute Mapping](#saml-attribute-mapping) whose **Attribute name** matches the **Groups claim field** value, and check **Array**. Without this row, LangSmith drops the groups attribute at login, so no group assignments sync and no error appears.
 
 For a SAML SSO configuration, you can also configure these settings via the API by sending a `PATCH` to the SSO settings endpoint:
 
@@ -971,8 +993,13 @@ In the LangSmith SAML application:
 In the LangSmith Enterprise Application:
 
 1. **Single sign-on** > **Attributes & Claims** > **Add a group claim**.
-2. Choose which groups to emit (typically **Groups assigned to the application**).
-3. Set **Source attribute** to `Cloud-only group display names` so the group name (which must match the [naming convention](#group-naming-convention)) is sent rather than the object ID.
+2. Choose which groups to emit. Select **Groups assigned to the application**, which `Cloud-only group display names` requires. This option does not include nested groups.
+3. Set **Source attribute** so that Entra ID sends the group name (which must match the [naming convention](#group-naming-convention)) rather than the object ID:
+   - **Groups created in Entra ID**: Select `Cloud-only group display names`.
+   - **Groups synced from on-premises Active Directory**: Select `sAMAccountName`. `Cloud-only group display names` does not emit names for synced groups.
+   - **Both**: Select `sAMAccountName` and check **Emit group name for cloud-only groups**.
+
+   For more information, see Microsoft's [group claims documentation](https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/how-to-connect-fed-group-claims).
 4. Set the claim **Name** to `groups` (or your configured **Groups claim field** value), with no namespace.
 
 </Tab>
@@ -1000,9 +1027,9 @@ Group names follow the [SCIM naming convention](#group-naming-convention). The `
 
 #### Behavior
 
-- **Naming convention**: Group names follow the same format as SCIM (e.g., `LS:Organization Admins` for org admins, `LS:Organization User:Production:Editor` for workspace-scoped). See [Group naming convention](#group-naming-convention) for the full format. The separator is configured per-org via [`scim_group_name_separator`](#configure-custom-separator) and is shared with SCIM.
+- **Naming convention**: Group names follow the same format as SCIM (e.g., `LS:Organization Admins` for org admins, `LS:Organization User:Production:Editor` for workspace-scoped). See [Group naming convention](#group-naming-convention) for the full format. The separator is configured per-org via [`scim_group_name_separator`](#configure-custom-separator), which you can set only through the API, and is shared with SCIM.
 - **Malformed group names**: Group names that do not match the convention are skipped silently (logged) and do not block login for valid groups. A group that matches a [synced user group](/langsmith/user-groups#sync-user-group-members-from-your-identity-provider) is not skipped. It adds the user to that user group.
-- **Login gate**: When **Require matching group to sign in** is enabled and the SSO token contains zero matching groups, login is blocked. A group that matches a synced user group counts as a matching group.
+- **Login gate**: When **Require matching group to sign in** is enabled and the SSO token contains zero matching groups, login is blocked and the user sees a Forbidden page. If every user is blocked, check that the groups attribute reaches LangSmith (for SAML on cloud, see [SAML Attribute Mapping](#saml-attribute-mapping)). A group that matches a synced user group counts as a matching group.
 - **Precedence**: SSO Groups Sync does not modify SCIM-sourced, manually assigned, or JIT-provisioned memberships. It is fully authoritative for its own assignments and replaces them on each login based on the token's group membership.
 - **Org admin propagation**: If a user receives an org admin role from their groups, they are granted workspace admin in all workspaces (same as SCIM behavior).
 
