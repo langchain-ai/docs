@@ -68,11 +68,11 @@ One job is one attempt: one rule evaluating one window. The metrics are listed i
 |---|---|
 | [`langsmith_run_rules_window_lag_seconds`](#langsmith_run_rules_window_lag_seconds) | Time between now and the end of the window a live attempt evaluates. |
 | [`langsmith_run_rules_run_pickup_latency_seconds`](#langsmith_run_rules_run_pickup_latency_seconds) | Time from a run, thread, or trajectory becoming eligible to a rule picking it up. |
-| [`langsmith_run_rules_applier_runs_processed_total`](#langsmith_run_rules_applier_runs_processed_total) | Runs, threads, or trajectories handed to an applier. |
-| [`langsmith_run_rules_applier_run_outcomes_total`](#langsmith_run_rules_applier_run_outcomes_total) | Outcomes of an applier run, one per run, thread, or trajectory. |
-| [`langsmith_run_rules_applier_results_total`](#langsmith_run_rules_applier_results_total) | Applier runs by batch outcome. |
+| [`langsmith_run_rules_applier_runs_processed_total`](#langsmith_run_rules_applier_runs_processed_total) | Per action, how many units it was handed. |
+| [`langsmith_run_rules_applier_run_outcomes_total`](#langsmith_run_rules_applier_run_outcomes_total) | Per action, one per unit that came back with a result, split by success or error. |
+| [`langsmith_run_rules_applier_results_total`](#langsmith_run_rules_applier_results_total) | One per action per window: did that action succeed or error. |
 | [`langsmith_run_rules_applier_duration_seconds`](#langsmith_run_rules_applier_duration_seconds) | Time of one applier run. |
-| [`langsmith_run_rules_apply_run_rule_results_total`](#langsmith_run_rules_apply_run_rule_results_total) | Attempts by result, error type, and fault. |
+| [`langsmith_run_rules_apply_run_rule_results_total`](#langsmith_run_rules_apply_run_rule_results_total) | One per window: did the whole evaluation succeed, skip, or error. |
 | [`langsmith_run_rules_apply_run_rule_duration_seconds`](#langsmith_run_rules_apply_run_rule_duration_seconds) | Time of one attempt, from job start to its result. |
 
 ### `langsmith_run_rules_window_lag_seconds`
@@ -95,7 +95,7 @@ Query: The highest bucket is 86400 s. Split by `unit_kind` and by `source` to fi
 
 *Counter*
 
-Runs, threads, or trajectories handed to an applier.
+Per action, how many units it was handed. A unit is a run, a thread, or a trajectory, by the rule's `unit_kind`. A rule with two actions over 50 units adds 100.
 
 Query: Use the rate, summed across pods. Split by `source` to see which applier does the work.
 
@@ -103,7 +103,7 @@ Query: Use the rate, summed across pods. Split by `source` to see which applier 
 
 *Counter*
 
-Outcomes of an applier run, one per run, thread, or trajectory. `result="error"` usually means the model or the endpoint rejected that unit, not LangSmith. The `outcome` label carries the same value as `result`.
+Per action, one per unit that came back with a result, split by success or error. A unit missing here but counted in `langsmith_run_rules_applier_runs_processed_total` went in and never came back, because the action raised partway. `result="error"` usually means the model or the endpoint rejected that unit, not LangSmith. The `outcome` label carries the same value as `result`.
 
 Query: Use the rate, summed across pods. Split by `source` and `result`.
 
@@ -111,7 +111,7 @@ Query: Use the rate, summed across pods. Split by `source` and `result`.
 
 *Counter*
 
-Applier runs by batch outcome. `result="error"` means the applier could not run for that window. The share of `result="success"` per `source` is the success rate of that applier.
+One per action per window: did that action succeed or error. A rule with two actions adds 2 per window. `result="error"` means the action could not run for that window. The share of `result="success"` per `source` is the success rate of that applier.
 
 Query: Use the rate, summed across pods. Split by `source` and `result`.
 
@@ -127,7 +127,7 @@ Query: The highest bucket is 600 s. Split by `source`.
 
 *Counter*
 
-Attempts by result. A rate of zero while runs arrive means evaluations have stopped. On `result="error"`, `fault="user"` means the rule's configuration needs a fix, and `fault="system"` means a LangSmith problem. A `transient_error` is tried again. A `permanent_error` loses that window's evaluations.
+One per rule per window: did the whole evaluation succeed, skip, or error. A rate of zero while runs arrive means evaluations have stopped. On `result="error"`, `fault="user"` means the rule's configuration needs a fix, and `fault="system"` means a LangSmith problem. A `transient_error` is tried again. A `permanent_error` loses that window's evaluations.
 
 Query: Use the rate, summed across pods. Split by `result`, then by `error_type` and `fault` for errors. Filter on `pointer_type="live"` to leave out backfills.
 
