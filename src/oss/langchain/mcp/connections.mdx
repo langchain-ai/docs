@@ -126,7 +126,7 @@ Set `defaultToolTimeout` (in milliseconds) at the top level to apply it to every
 ## Scale a deployment
 
 :::python
-A deployment that serves many runs should discover per run but reuse its connections underneath, rather than reconnecting on every request. Build the agent inside a [`langgraph dev`](/oss/langgraph/local-server) graph factory so each run picks up the current tool catalog, and let a [shared connection pool](#shared-connection-pool) and [response cache](#caching) absorb the cost:
+A deployment that serves many runs should discover MCP tools per run and reuse connections across runs. The `make_graph` function below is the graph factory. When [`langgraph dev`](/oss/langgraph/local-server) calls it, the function discovers the current tool catalog and returns the agent. Use a [shared connection pool](#shared-connection-pool) and [response cache](#caching) to reduce discovery costs.
 
 <McpGraphFactoryPy />
 
@@ -134,7 +134,7 @@ A deployment that serves many runs should discover per run but reuse its connect
 In a `langgraph dev` graph factory, the annotated parameter types and the return type must be importable at runtime, not only under `TYPE_CHECKING`. `langgraph-api` classifies the factory with `typing.get_type_hints()`; if an annotation cannot resolve, it injects a config dict instead of the runtime.
 </Note>
 
-On [Agent Server](/langsmith/agent-server), register that factory in `langgraph.json` instead of exporting a static compiled graph. Tools from `list_tools()` stay callable after the adapter context exits, so returning the agent after discovery is enough for most MCP setups. Use a [context manager factory](/langsmith/graph-rebuild#context-manager-factory) when you need teardown around the run, or when you skip expensive MCP work on schema and state reads with `execution_runtime`.
+For [Agent Server](/langsmith/agent-server), point a `graphs` entry in `langgraph.json` to `make_graph`, for example `my_project.agents:make_graph` if the function is in `my_project.agents`. Tools from `list_tools()` stay callable after the adapter context exits, so returning the agent after discovery is enough for most MCP setups. Use a [context manager factory](/langsmith/graph-rebuild#context-manager-factory) when you need teardown around the run, or when you skip expensive MCP work on schema and state reads with `execution_runtime`.
 
 For a fully worked deployment example, including per-user authentication that mints a token for each caller, see [Authentication](/oss/langchain/mcp/auth#per-user-authentication).
 
