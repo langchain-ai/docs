@@ -62,34 +62,18 @@ Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
 
 ## Worker
 
-One job is one attempt: one rule evaluating one window. The `applier_*` metrics are recorded once per applier run inside the attempt, for every applier type. Every metric in this table carries the labels in [Labels](#labels).
+One job is one attempt: one rule evaluating one window. The metrics are listed in the order an attempt records them: how far behind the window is, how long each unit waited, what the appliers did with the units, and the result of the whole attempt. The `applier_*` metrics are recorded once per applier run, for every applier type. Every metric in this table carries the labels in [Labels](#labels).
 
 | Metric | Description |
 |---|---|
-| [`langsmith_run_rules_apply_run_rule_results_total`](#langsmith_run_rules_apply_run_rule_results_total) | Attempts by result, error type, and fault. |
-| [`langsmith_run_rules_apply_run_rule_duration_seconds`](#langsmith_run_rules_apply_run_rule_duration_seconds) | Time of one attempt, from job start to its result. |
 | [`langsmith_run_rules_window_lag_seconds`](#langsmith_run_rules_window_lag_seconds) | Time between now and the end of the window a live attempt evaluates. |
 | [`langsmith_run_rules_run_pickup_latency_seconds`](#langsmith_run_rules_run_pickup_latency_seconds) | Time from a run, thread, or trajectory becoming eligible to a rule picking it up. |
 | [`langsmith_run_rules_applier_runs_processed_total`](#langsmith_run_rules_applier_runs_processed_total) | Runs, threads, or trajectories handed to an applier. |
+| [`langsmith_run_rules_applier_run_outcomes_total`](#langsmith_run_rules_applier_run_outcomes_total) | Outcomes of an applier run, one per run, thread, or trajectory. |
 | [`langsmith_run_rules_applier_results_total`](#langsmith_run_rules_applier_results_total) | Applier runs by batch outcome. |
 | [`langsmith_run_rules_applier_duration_seconds`](#langsmith_run_rules_applier_duration_seconds) | Time of one applier run. |
-| [`langsmith_run_rules_applier_run_outcomes_total`](#langsmith_run_rules_applier_run_outcomes_total) | Outcomes of an applier run, one per run, thread, or trajectory. |
-
-### `langsmith_run_rules_apply_run_rule_results_total`
-
-*Counter*
-
-Attempts by result. A rate of zero while runs arrive means evaluations have stopped. On `result="error"`, `fault="user"` means the rule's configuration needs a fix, and `fault="system"` means a LangSmith problem. A `transient_error` is tried again. A `permanent_error` loses that window's evaluations.
-
-Query: Use the rate, summed across pods. Split by `result`, then by `error_type` and `fault` for errors. Filter on `pointer_type="live"` to leave out backfills.
-
-### `langsmith_run_rules_apply_run_rule_duration_seconds`
-
-*Histogram*
-
-Time of one attempt, from job start to its result. Rising for every rule points at capacity or a slow dependency. Rising for one applier's rules points at that applier.
-
-Query: The highest bucket is 600 s, so percentiles do not show longer attempts. Split by `result`.
+| [`langsmith_run_rules_apply_run_rule_results_total`](#langsmith_run_rules_apply_run_rule_results_total) | Attempts by result, error type, and fault. |
+| [`langsmith_run_rules_apply_run_rule_duration_seconds`](#langsmith_run_rules_apply_run_rule_duration_seconds) | Time of one attempt, from job start to its result. |
 
 ### `langsmith_run_rules_window_lag_seconds`
 
@@ -115,6 +99,14 @@ Runs, threads, or trajectories handed to an applier.
 
 Query: Use the rate, summed across pods. Split by `source` to see which applier does the work.
 
+### `langsmith_run_rules_applier_run_outcomes_total`
+
+*Counter*
+
+Outcomes of an applier run, one per run, thread, or trajectory. `result="error"` usually means the model or the endpoint rejected that unit, not LangSmith. The `outcome` label carries the same value as `result`.
+
+Query: Use the rate, summed across pods. Split by `source` and `result`.
+
 ### `langsmith_run_rules_applier_results_total`
 
 *Counter*
@@ -131,13 +123,21 @@ Time of one applier run. Rising for one `source` points at that applier's model 
 
 Query: The highest bucket is 600 s. Split by `source`.
 
-### `langsmith_run_rules_applier_run_outcomes_total`
+### `langsmith_run_rules_apply_run_rule_results_total`
 
 *Counter*
 
-Outcomes of an applier run, one per run, thread, or trajectory. `result="error"` usually means the model or the endpoint rejected that unit, not LangSmith. The `outcome` label carries the same value as `result`.
+Attempts by result. A rate of zero while runs arrive means evaluations have stopped. On `result="error"`, `fault="user"` means the rule's configuration needs a fix, and `fault="system"` means a LangSmith problem. A `transient_error` is tried again. A `permanent_error` loses that window's evaluations.
 
-Query: Use the rate, summed across pods. Split by `source` and `result`.
+Query: Use the rate, summed across pods. Split by `result`, then by `error_type` and `fault` for errors. Filter on `pointer_type="live"` to leave out backfills.
+
+### `langsmith_run_rules_apply_run_rule_duration_seconds`
+
+*Histogram*
+
+Time of one attempt, from job start to its result. Rising for every rule points at capacity or a slow dependency. Rising for one applier's rules points at that applier.
+
+Query: The highest bucket is 600 s, so percentiles do not show longer attempts. Split by `result`.
 
 ## Specific applier types
 
