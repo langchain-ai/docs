@@ -17,24 +17,63 @@ This page covers metrics that the rule worker emits. Also monitor these signals 
 - Redis: memory use against its limit, and evicted keys. The rules queue and the bookmarks of skipped rules live in Redis.
 </Note>
 
-## Rule worker
+## Scheduler
 
-Every metric in this table carries the labels in [Labels](#labels), except the two noted there.
+Once a minute, the scheduler enqueues one job per rule window that is due. The three `langsmith_saq_queue_*` gauges count those jobs and are served by the backend API, not the `queue` deployment. Every backend pod reports the same value for the whole queue.
+
+| Metric | Description |
+|---|---|
+| [`langsmith_run_rules_bookmark_write_failures_total`](#langsmith_run_rules_bookmark_write_failures_total) | Failed Redis writes of skipped rule bookmarks. |
+| [`langsmith_saq_queue_queued`](#langsmith_saq_queue_queued) | Rule jobs waiting for a worker. |
+| [`langsmith_saq_queue_active`](#langsmith_saq_queue_active) | Rule jobs a worker is running now. |
+| [`langsmith_saq_queue_scheduled`](#langsmith_saq_queue_scheduled) | Rule jobs scheduled for a later time. |
+
+### `langsmith_run_rules_bookmark_write_failures_total`
+
+*Counter*
+
+Failed Redis pipelines when writing the bookmark of a skipped rule. A non-zero rate means a skipped rule can be evaluated again on the next tick.
+
+Query: Use the rate, summed across pods.
+
+### `langsmith_saq_queue_queued`
+
+*Gauge*
+
+Rule jobs waiting for a worker. Growth that continues while traffic is stable is the first sign that the rule workers do not keep up. Confirm with `langsmith_run_rules_window_lag_seconds`, then add `queue` replicas.
+
+Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
+
+### `langsmith_saq_queue_active`
+
+*Gauge*
+
+Rule jobs a worker is running now.
+
+Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
+
+### `langsmith_saq_queue_scheduled`
+
+*Gauge*
+
+Rule jobs scheduled for a later time.
+
+Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
+
+## Worker
+
+One job is one attempt: one rule evaluating one window. The `applier_*` metrics are recorded once per applier run inside the attempt, for every applier type. Every metric in this table carries the labels in [Labels](#labels).
 
 | Metric | Description |
 |---|---|
 | [`langsmith_run_rules_apply_run_rule_results_total`](#langsmith_run_rules_apply_run_rule_results_total) | Attempts by result, error type, and fault. |
 | [`langsmith_run_rules_apply_run_rule_duration_seconds`](#langsmith_run_rules_apply_run_rule_duration_seconds) | Time of one attempt, from job start to its result. |
-| [`langsmith_run_rules_bookmark_write_failures_total`](#langsmith_run_rules_bookmark_write_failures_total) | Failed Redis writes of skipped rule bookmarks. |
-| [`langsmith_run_rules_run_pickup_latency_seconds`](#langsmith_run_rules_run_pickup_latency_seconds) | Time from a run, thread, or trajectory becoming eligible to a rule picking it up. |
 | [`langsmith_run_rules_window_lag_seconds`](#langsmith_run_rules_window_lag_seconds) | Time between now and the end of the window a live attempt evaluates. |
+| [`langsmith_run_rules_run_pickup_latency_seconds`](#langsmith_run_rules_run_pickup_latency_seconds) | Time from a run, thread, or trajectory becoming eligible to a rule picking it up. |
 | [`langsmith_run_rules_applier_runs_processed_total`](#langsmith_run_rules_applier_runs_processed_total) | Runs, threads, or trajectories handed to an applier. |
 | [`langsmith_run_rules_applier_results_total`](#langsmith_run_rules_applier_results_total) | Applier runs by batch outcome. |
 | [`langsmith_run_rules_applier_duration_seconds`](#langsmith_run_rules_applier_duration_seconds) | Time of one applier run. |
 | [`langsmith_run_rules_applier_run_outcomes_total`](#langsmith_run_rules_applier_run_outcomes_total) | Outcomes of an applier run, one per run, thread, or trajectory. |
-| [`langsmith_run_rules_code_evaluator_missing_at_dispatch_total`](#langsmith_run_rules_code_evaluator_missing_at_dispatch_total) | Code evaluator rules that reached dispatch without their code. |
-| [`langsmith_run_rules_code_evaluator_feedback_truncated_total`](#langsmith_run_rules_code_evaluator_feedback_truncated_total) | Code evaluator applications whose feedback fetch hit the row limit. |
-| [`langsmith_run_rules_code_evaluator_result_failures_total`](#langsmith_run_rules_code_evaluator_result_failures_total) | Code evaluator results that did not succeed. |
 
 ### `langsmith_run_rules_apply_run_rule_results_total`
 
@@ -52,13 +91,13 @@ Time of one attempt, from job start to its result. Rising for every rule points 
 
 Query: The highest bucket is 600 s, so percentiles do not show longer attempts. Split by `result`.
 
-### `langsmith_run_rules_bookmark_write_failures_total`
+### `langsmith_run_rules_window_lag_seconds`
 
-*Counter*
+*Histogram*
 
-Failed Redis pipelines when writing the bookmark of a skipped rule. A non-zero rate means a skipped rule can be evaluated again on the next tick.
+Time between now and the end of the window a live attempt evaluates, recorded at the start of the attempt. A rule catching up after a pause trails by hours without being stuck. A lag that rises while traffic is stable means rules are falling behind. Backfills are excluded.
 
-Query: Use the rate, summed across pods.
+Query: The highest bucket is 86400 s. Use max across pods.
 
 ### `langsmith_run_rules_run_pickup_latency_seconds`
 
@@ -67,14 +106,6 @@ Query: Use the rate, summed across pods.
 Time from a run, thread, or trajectory becoming eligible to a rule picking it up. This is the delay a user sees between a trace landing and its evaluation appearing. For a thread or trajectory, the project's idle window is excluded. Backfills are excluded.
 
 Query: The highest bucket is 86400 s. Split by `unit_kind` and by `source` to find the slow applier.
-
-### `langsmith_run_rules_window_lag_seconds`
-
-*Histogram*
-
-Time between now and the end of the window a live attempt evaluates, recorded at the start of the attempt. A rule catching up after a pause trails by hours without being stuck. A lag that rises while traffic is stable means rules are falling behind. Backfills are excluded.
-
-Query: The highest bucket is 86400 s. Use max across pods.
 
 ### `langsmith_run_rules_applier_runs_processed_total`
 
@@ -108,6 +139,16 @@ Outcomes of an applier run, one per run, thread, or trajectory. `result="error"`
 
 Query: Use the rate, summed across pods. Split by `source` and `result`.
 
+## Specific applier types
+
+Only custom code evaluators record metrics of their own. The other applier types are covered by the `applier_*` metrics above.
+
+| Metric | Description |
+|---|---|
+| [`langsmith_run_rules_code_evaluator_missing_at_dispatch_total`](#langsmith_run_rules_code_evaluator_missing_at_dispatch_total) | Code evaluator rules that reached dispatch without their code. |
+| [`langsmith_run_rules_code_evaluator_feedback_truncated_total`](#langsmith_run_rules_code_evaluator_feedback_truncated_total) | Code evaluator applications whose feedback fetch hit the row limit. |
+| [`langsmith_run_rules_code_evaluator_result_failures_total`](#langsmith_run_rules_code_evaluator_result_failures_total) | Code evaluator results that did not succeed. |
+
 ### `langsmith_run_rules_code_evaluator_missing_at_dispatch_total`
 
 *Counter*
@@ -132,43 +173,9 @@ Code evaluator results that did not succeed, for example a sandbox timeout, and 
 
 Query: Use the rate, summed across pods. Split by `status`.
 
-## Backend API
-
-The backend API serves these gauges on its `/metrics`, not the `queue` deployment's. Every backend pod reports the same value for the whole queue.
-
-| Metric | Description |
-|---|---|
-| [`langsmith_saq_queue_queued`](#langsmith_saq_queue_queued) | Rule jobs waiting for a worker. |
-| [`langsmith_saq_queue_active`](#langsmith_saq_queue_active) | Rule jobs a worker is running now. |
-| [`langsmith_saq_queue_scheduled`](#langsmith_saq_queue_scheduled) | Rule jobs scheduled for a later time. |
-
-### `langsmith_saq_queue_queued`
-
-*Gauge*
-
-Rule jobs waiting for a worker. Growth that continues while traffic is stable is the first sign that the rule workers do not keep up. Confirm with `langsmith_run_rules_window_lag_seconds`, then add `queue` replicas.
-
-Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
-
-### `langsmith_saq_queue_active`
-
-*Gauge*
-
-Rule jobs a worker is running now.
-
-Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
-
-### `langsmith_saq_queue_scheduled`
-
-*Gauge*
-
-Rule jobs scheduled for a later time.
-
-Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
-
 ## Labels
 
-The rule worker metrics declare the same labels, with two exceptions: `langsmith_run_rules_code_evaluator_feedback_truncated_total` has no labels, and `langsmith_run_rules_code_evaluator_result_failures_total` has only `status`. `result`, `error_type`, and `fault` describe the attempt on an `apply_run_rule_*` metric and the one applier run on an `applier_*` metric.
+The run rules metrics declare the same labels, with two exceptions: `langsmith_run_rules_code_evaluator_feedback_truncated_total` has no labels, and `langsmith_run_rules_code_evaluator_result_failures_total` has only `status`. `result`, `error_type`, and `fault` describe the attempt on an `apply_run_rule_*` metric and the one applier run on an `applier_*` metric.
 
 | Label | Values |
 |---|---|
