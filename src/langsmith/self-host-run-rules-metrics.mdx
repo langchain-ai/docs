@@ -4,11 +4,13 @@ sidebarTitle: Essential metrics
 description: The automation rules metrics to monitor on self-hosted LangSmith, what they measure, and how to use them.
 ---
 
-The `queue` deployment runs [automation rules](/langsmith/rules) and exposes Prometheus metrics for them at `/metrics` on the port set by `SAQ_METRICS_PORT`, which defaults to `0` and serves no page. The backend API serves the three queue depth gauges on its own `/metrics`. For scrape and export configuration, see [Export LangSmith telemetry to your observability backend](/langsmith/export-backend).
+The `queue` deployment runs [automation rules](/langsmith/rules). To enable its Prometheus endpoint, set `SAQ_METRICS_PORT` to a positive port number, such as `9090`, in the Helm value `queue.deployment.extraEnv`. The default is `0`, which disables the endpoint. The Helm chart does not create a Service for `queue`, so configure your collector to scrape `/metrics` on that port directly on the `queue` pods.
+
+The backend API serves the three queue depth gauges on its own `/metrics`. For the backend endpoint and general export configuration, see [Export LangSmith telemetry to your observability backend](/langsmith/export-backend).
 
 Names are as they appear on `/metrics`. If your collector adds a namespace or prefix, adjust accordingly.
 
-For the tabbed Datadog and Grafana dashboards and their collection requirements, see [Monitor self-hosted LangSmith with Datadog or Grafana](/langsmith/self-host-observability-dashboards).
+For SmithDB and Sandbox dashboards and their collection requirements, see [Monitor self-hosted LangSmith with Datadog or Grafana](/langsmith/self-host-observability-dashboards).
 
 <Note>
 This page covers metrics that the rule worker emits. Also monitor these signals from your infrastructure monitoring:
@@ -62,7 +64,7 @@ Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
 
 ## Worker
 
-One evaluation is one rule over one window. The metrics are listed in the order an evaluation records them: how far behind the window is, how long each unit waited, what each action did with the units, and the result of the whole evaluation. The `applier_*` metrics are recorded once per action, for every action type. Every metric in this table carries the labels in [Labels](#labels).
+An evaluation is one attempt to apply a rule to a window. A retry counts as a new evaluation of the same window. The metrics below follow the order of an evaluation: window lag, unit pickup latency, action results, and the overall result. The `applier_*` metrics describe the actions that run during each evaluation. See [Labels](#labels) for which labels each metric declares.
 
 | Metric | Description |
 |---|---|
@@ -70,9 +72,9 @@ One evaluation is one rule over one window. The metrics are listed in the order 
 | [`langsmith_run_rules_run_pickup_latency_seconds`](#langsmith_run_rules_run_pickup_latency_seconds) | Time from a run, thread, or trajectory becoming eligible to a rule picking it up. |
 | [`langsmith_run_rules_applier_runs_processed_total`](#langsmith_run_rules_applier_runs_processed_total) | Per action, how many units it was handed. |
 | [`langsmith_run_rules_applier_run_outcomes_total`](#langsmith_run_rules_applier_run_outcomes_total) | Per action, one per unit that came back with a result, split by success or error. |
-| [`langsmith_run_rules_applier_results_total`](#langsmith_run_rules_applier_results_total) | One count per action per window, labeled with that action's result. |
-| [`langsmith_run_rules_applier_duration_seconds`](#langsmith_run_rules_applier_duration_seconds) | Time one action took for one window. |
-| [`langsmith_run_rules_apply_run_rule_results_total`](#langsmith_run_rules_apply_run_rule_results_total) | One per window: did the whole evaluation succeed, skip, or error. |
+| [`langsmith_run_rules_applier_results_total`](#langsmith_run_rules_applier_results_total) | One count per action that runs during an evaluation, labeled with that action's result. |
+| [`langsmith_run_rules_applier_duration_seconds`](#langsmith_run_rules_applier_duration_seconds) | Time one action took during one evaluation. |
+| [`langsmith_run_rules_apply_run_rule_results_total`](#langsmith_run_rules_apply_run_rule_results_total) | One count per evaluation, labeled with its result. |
 | [`langsmith_run_rules_apply_run_rule_duration_seconds`](#langsmith_run_rules_apply_run_rule_duration_seconds) | Time one evaluation took, from job start to its result. |
 
 ### `langsmith_run_rules_window_lag_seconds`
@@ -111,7 +113,7 @@ Query: Use the rate, summed across pods. Split by `source` and `result`.
 
 *Counter*
 
-One count per action per window, labeled with that action's `result`: `success`, `error`, or `skipped`. A rule with an evaluator and a webhook adds two counts per window, one for each action, each with its own result. `result="error"` means the action could not run for that window. The share of `result="success"` per `source` is the success rate of that action type.
+One count per action that runs during an evaluation, labeled with its `result`: `success`, `error`, or `skipped`. If an evaluation runs both an evaluator and a webhook, it adds two counts, one for each action. A retry adds a count for each action it runs again. `result="error"` means the action failed during that evaluation. The share of `result="success"` per `source` is the success rate of that action type.
 
 Query: Use the rate, summed across pods. Split by `source` and `result`.
 
@@ -119,7 +121,7 @@ Query: Use the rate, summed across pods. Split by `source` and `result`.
 
 *Histogram*
 
-Time one action took for one window. Rising for one `source` points at that action's model or endpoint. Rising for all points at capacity.
+Time one action took during one evaluation. Rising for one `source` points at that action's model or endpoint. Rising for all points at capacity.
 
 Query: The highest bucket is 600 s. Split by `source`.
 
@@ -127,7 +129,7 @@ Query: The highest bucket is 600 s. Split by `source`.
 
 *Counter*
 
-One per rule per window: did the whole evaluation succeed, skip, or error. A rate of zero while runs arrive means evaluations have stopped. On `result="error"`, `fault="user"` means the rule's configuration needs a fix, and `fault="system"` means a LangSmith problem. A `transient_error` is tried again. A `permanent_error` loses that window's evaluations.
+One count per evaluation, labeled with its result: `success`, `skipped`, or `error`. Each retry of a window adds another count. A rate of zero while runs arrive means evaluations have stopped. On `result="error"`, `fault="user"` means the rule's configuration needs a fix, and `fault="system"` means a LangSmith problem. LangSmith can retry a window after a `transient_error`, but not after a `permanent_error`.
 
 Query: Use the rate, summed across pods. Split by `result`, then by `error_type` and `fault` for errors. Filter on `pointer_type="live"` to leave out backfills.
 
@@ -135,7 +137,7 @@ Query: Use the rate, summed across pods. Split by `result`, then by `error_type`
 
 *Histogram*
 
-Time one evaluation took, from job start to its result. Rising for every rule points at capacity or a slow dependency. Rising for one action type's rules points at that action.
+Time one evaluation took, from job start to its result. Rising duration can indicate a capacity issue or a slow dependency. To compare action types, use `langsmith_run_rules_applier_duration_seconds` instead.
 
 Query: The highest bucket is 600 s, so percentiles do not show longer evaluations. Split by `result`.
 
@@ -175,12 +177,20 @@ Query: Use the rate, summed across pods. Split by `status`.
 
 ## Labels
 
-The run rules metrics declare the same labels, with two exceptions: `langsmith_run_rules_code_evaluator_feedback_truncated_total` has no labels, and `langsmith_run_rules_code_evaluator_result_failures_total` has only `status`. `result`, `error_type`, and `fault` describe the evaluation on an `apply_run_rule_*` metric and the one action on an `applier_*` metric.
+All metrics in the **Worker** table and `langsmith_run_rules_code_evaluator_missing_at_dispatch_total` declare `source`, `unit_kind`, `pointer_type`, and `rule_owner`. Additional labels depend on the metric. The names below omit the `langsmith_run_rules_` prefix:
+
+- `apply_run_rule_*`, `applier_results_total`, `applier_duration_seconds`, and `code_evaluator_missing_at_dispatch_total` also declare `result`, `error_type`, and `fault`.
+- `applier_run_outcomes_total` also declares `result` and `outcome`.
+- `window_lag_seconds`, `run_pickup_latency_seconds`, and `applier_runs_processed_total` declare no additional labels.
+
+`bookmark_write_failures_total` and `code_evaluator_feedback_truncated_total` have no labels. `code_evaluator_result_failures_total` has only `status`. The queue depth gauges use `queue_name` to identify the queue.
 
 | Label | Values |
 |---|---|
-| `source` | `orchestration` on the `apply_run_rule_*`, `window_lag_seconds`, and `run_pickup_latency_seconds` metrics. On `applier_*` metrics, the action's applier class: `OnlineEvaluatorRuleApplier`, `CustomCodeRuleApplier`, `WebhookRuleApplier`, `AddToDatasetRuleApplier`, or `AddToAnnotationQueueRuleApplier`. |
-| `result` | `success`, `skipped`, or `error`. |
+| `source` | `orchestration` on `apply_run_rule_*` and `window_lag_seconds`. On `run_pickup_latency_seconds` and `applier_*`, the action's applier class: `OnlineEvaluatorRuleApplier`, `TrajectoryEvaluatorRuleApplier`, `CustomCodeRuleApplier`, `SandboxCodeRuleApplier`, `WebhookRuleApplier`, `AddToDatasetRuleApplier`, `AddToAnnotationQueueRuleApplier`, `AlertRuleApplier`, or `ExtendOnlyRuleApplier`. On `code_evaluator_missing_at_dispatch_total`, `CustomCodeRuleApplier` or `SandboxCodeRuleApplier`. |
+| `result` | `success`, `skipped`, or `error`. On `apply_run_rule_*`, this is the evaluation result. On `applier_results_total` and `applier_duration_seconds`, it is the action result. |
+| `outcome` | On `applier_run_outcomes_total`, the per-unit result. It matches `result` on that metric. |
+| `status` | On `code_evaluator_result_failures_total`, the code evaluator result status. |
 | `error_type` | `permanent_error`, `transient_error`, or `usage_limit_error`. Empty on success. |
 | `fault` | `user` for your configuration, `system` for LangSmith. Empty on success. |
 | `unit_kind` | `run`, `thread`, or `trajectory`. |
@@ -193,7 +203,7 @@ Histograms are exported with Prometheus buckets. If your collector converts them
 
 | Term | Meaning |
 |---|---|
-| Evaluation | One rule over one window of runs, threads, or trajectories. |
-| Action | One evaluator, webhook, dataset add, or annotation queue add that a rule runs over the window's matched units. The `source` label carries its applier class. |
+| Evaluation | One attempt to apply a rule to a window of runs, threads, or trajectories. Each retry is a separate evaluation. |
+| Action | An operation a rule applies to the window's matched units, such as an evaluator or a webhook. On action metrics, `source` carries the applier class. |
 | Unit | One run, thread, or trajectory that a rule evaluates. The `unit_kind` label names which. |
-| Backfill | A one-time catch-up over past traces. |
+| Backfill | A one-time catch-up over past traces. It starts only when you create a rule with a backfill start date. |
