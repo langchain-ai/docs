@@ -65,7 +65,7 @@ kubectl langsmith version
 kubectl langsmith install --namespace langsmith
 ```
 
-The command shows which cluster and namespace it will use, checks permissions, and asks you to confirm. It then creates the namespace, asks you to choose a console password, installs Mission Control, waits for it to be ready, and opens it in your browser. Sign in as `admin` with the password you chose.
+The command shows which cluster and namespace it will use, checks permissions, and asks you to confirm. It then creates the namespace, asks you to choose a console password, installs Mission Control, waits for it to be ready, and opens it in your browser. Sign in as `admin` with the password you chose. If you answer no at the confirmation, it asks which namespace to use instead, checks the name, and starts again for that namespace. Press Enter without a name to cancel.
 
 Leave the command running while you use the console, because it is the connection to your cluster. Press `Ctrl-C` to stop it, and reopen the console later with `kubectl langsmith console`.
 
@@ -77,7 +77,7 @@ The console opens on **Install**. Your progress is saved in the cluster, so a re
 
 1. **Choose a mode.** Select **Install LangSmith** to continue. Choosing observability here doesn't switch the console: the mode is set when Mission Control is installed, so the page only shows how to reinstall it read-only (see [Observability mode](#observability-mode)) and changes nothing.
 2. **License key.** The key is stored in a Kubernetes Secret and shown only as its last four characters. The console checks that `beacon.langchain.com` is reachable. That doesn't prove the key is valid.
-3. **Cluster checks.** These check the Kubernetes API and version, a default StorageClass, enough capacity (16 vCPU and 64 GB), permission to create LangSmith's resources, a usable LangSmith namespace, and your registry if you chose one. They never stop you from continuing, and the hard requirements are checked again on the last step. If you know better, such as a test cluster that is smaller than recommended, select **Ignore these warnings and deploy anyway**. LangSmith may then fail to install or run.
+3. **Cluster checks.** These check the Kubernetes API and version, a default StorageClass, enough capacity (16 vCPU and 64 GB), permission to create LangSmith's resources, a usable LangSmith namespace, and your registry if you chose one. They never stop you from continuing, and the hard requirements are checked again on the last step. If you know better, such as a test cluster that is smaller than recommended, select **Ignore these warnings and deploy anyway**. LangSmith may then fail to install or run. If your nodes autoscale, the capacity check can count that: enter the most the cluster can grow to (total vCPU and memory) in the sizing calculator, and Mission Control also reads Karpenter NodePool limits when every pool sets them. The check then passes and says it relies on the cluster adding nodes, so pods wait as `Pending` while a node starts.
 4. **Configuration.** A short set of questions. Only the admin email and password are required. Optional features, external databases, blob storage, single sign-on, and your image registry are switches. Everything else uses defaults, and the secrets LangSmith needs are generated for you.
 5. **Review and deploy.** A summary, the generated `values.yaml` (read-only, with secrets hidden), and checks that the services you named can be reached. Then deploy. The log streams live, and the console waits until every part of LangSmith is ready.
 
@@ -110,6 +110,8 @@ kubectl langsmith upgrade
 The command keeps the console's mode, namespace, registry, login, and every other value on the release. It never installs a new console, and it doesn't touch LangSmith. The console also shows a notice when a newer Mission Control is published, but it never upgrades itself.
 
 After LangSmith is installed, the **License & upgrades** page in the sidebar lets you replace the license key, upgrade LangSmith, and roll back to the previous working revision after a failed upgrade.
+
+When the version you pick is more than one release line ahead of the one installed, Mission Control upgrades one line at a time. For example, from 0.18 to 0.20 it goes through the latest 0.19 release first. It shows every step before you confirm, waits for LangSmith to be healthy after each step before starting the next, and stops at the first problem, leaving LangSmith on the last version that worked. You can stop after the current step. If Mission Control restarts partway, ask for the target version again and it continues from where LangSmith is now.
 
 ### Move to Helm
 
@@ -496,7 +498,7 @@ Install or upgrade requires the ability to create cluster-scoped RBAC (`ClusterR
 | Config | configmaps, secrets | get, list |
 | Metrics | metrics.k8s.io pods/nodes | get, list, watch |
 | RBAC | roles, rolebindings, clusterroles, clusterrolebindings | get, list, watch |
-| CRDs and extensions | customresourcedefinitions, leases, scaledobjects, httproutes, virtualservices, lgps | get, list, watch |
+| CRDs and extensions | customresourcedefinitions, leases, scaledobjects, nodepools (Karpenter), httproutes, virtualservices, lgps | get, list, watch |
 
 #### Feature-gated permissions
 
