@@ -1,0 +1,56 @@
+```ts TypeScript
+import { Hono, type Context } from "hono";
+import { getCookie } from "hono/cookie";
+
+const LANGSMITH_ENDPOINT = process.env.LANGSMITH_ENDPOINT!;
+const LANGSMITH_API_KEY = process.env.LANGSMITH_API_KEY!;
+const LANGSMITH_WORKSPACE_ID = process.env.LANGSMITH_WORKSPACE_ID!;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function getSignedInUser(c: Context): string | undefined {
+  // Stand-in for your app's session lookup. Never trust a raw cookie like this.
+  return getCookie(c, "demo_user");
+}
+
+const app = new Hono();
+
+app.get("/agent-auth/verify", async (c) => {
+  const sessionId = c.req.query("session_id") ?? "";
+  if (!UUID_PATTERN.test(sessionId)) {
+    return c.html("This link is not valid.", 400);
+  }
+
+  const userId = getSignedInUser(c);
+  if (userId === undefined) {
+    const { pathname, search } = new URL(c.req.url);
+    const next = new URLSearchParams({ next: pathname + search });
+    return c.redirect(`/sign-in?${next}`, 303);
+  }
+
+  const response = await fetch(
+    `${LANGSMITH_ENDPOINT}/v1/agent-auth/oauth-authorization-sessions/` +
+      `${sessionId}/confirmation`,
+    {
+      method: "POST",
+      headers: {
+        "X-Api-Key": LANGSMITH_API_KEY,
+        "X-Tenant-Id": LANGSMITH_WORKSPACE_ID,
+        "X-LangSmith-Identity": `myapp:${userId}`,
+      },
+    },
+  );
+
+  if (response.status === 200) {
+    const { url } = (await response.json()) as { url: string };
+    return c.redirect(url, 303);
+  }
+  if (response.status === 403) {
+    return c.html(
+      "This link belongs to someone else. Ask for your own link to connect your account.",
+      403,
+    );
+  }
+  return c.html("Something went wrong. Ask for a new link and try again.", 502);
+});
+```

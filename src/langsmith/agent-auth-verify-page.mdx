@@ -1,0 +1,180 @@
+---
+title: Build a verify page for connect links
+sidebarTitle: Build a verify page
+description: Check who is signed in to your app before a connect link reaches the provider sign-in, so a forwarded or leaked link cannot connect someone else's account.
+---
+
+import ToolGatewayBetaNote from '/snippets/langsmith/tool-gateway-beta-note.mdx';
+import AgentAuthVerifyPagePy from '/snippets/code-samples/agent-auth-verify-page-py.mdx';
+import AgentAuthVerifyPageJs from '/snippets/code-samples/agent-auth-verify-page-js.mdx';
+
+<ToolGatewayBetaNote />
+
+A verify page is a page in your app that checks who is finishing a connect link before the provider sign-in starts. With a verify page set, a connect link finishes only when the person signed in to your app is the user the link was created for. A forwarded or leaked link then cannot connect someone else's account to your user.
+
+[Agent Auth](/langsmith/agent-auth) stores the provider accounts that your users connect for [Tool Gateway](/langsmith/tool-gateway) calls, such as their Google or GitHub accounts. This page covers who needs a verify page, how to turn one on, and how to build one.
+
+## Who needs a verify page
+
+A verify page protects end users who never sign in to LangSmith:
+
+- **Users your backend names**: Your backend calls with a service key and names the user in [`X-LangSmith-Identity`](/langsmith/tool-gateway-identity#name-the-user-from-your-backend).
+- **Users of your identity provider**: The call carries the user's access token from the [identity provider linked to the workspace](/langsmith/tool-gateway-identity#call-as-your-end-users).
+
+When one of these users calls a server they have not connected, the call returns a sign-in link, called a connect link. See [When the caller is a user](/langsmith/tool-gateway-call-tools#when-the-caller-is-a-user).
+
+This page does not apply to users who sign in to LangSmith. Their connect link asks them to sign in to LangSmith instead.
+
+## How a connect link works
+
+A connect link opens a LangSmith page that names the provider and the user, with a **Continue** button. Opening the page changes nothing, so link previews in chat apps cannot use the link. The first browser to click **Continue** is the only browser that can finish the sign-in.
+
+What happens next depends on whether the workspace has a verify page:
+
+- **Without a verify page**: The browser goes straight to the provider sign-in. Whoever clicks **Continue** first finishes the sign-in, and LangSmith saves their provider account as your user's. If the link is forwarded or leaks, another person can connect their own account in your user's place. Tool calls for your user then act on that person's account.
+- **With a verify page**: The browser goes to your verify page. Your page checks who is signed in to your app, and asks LangSmith to confirm that this person is the link's user. Only a confirmed user reaches the provider sign-in.
+
+The authorization session behind a connect link expires 10 minutes after LangSmith creates it.
+
+## Set the verify page
+
+Each workspace has one verify page URL. Setting or removing it requires the `workspaces:credentials:manage` permission. Members without that permission can see the setting but cannot change it.
+
+The URL must be an absolute `https` URL of up to 2048 characters, with no user info, no fragment, and no `session_id` query parameter. It can carry other query parameters, which LangSmith keeps when it redirects to the page.
+
+### Set it in the UI
+
+To set the verify page in the UI:
+
+1. Go to **Settings** > **Workspace**, and select **Agent Auth Connections** under **Integrations**.
+1. Open the **Connect Links** tab.
+1. In the **Verify Page** row, click **Set up**.
+1. In the **Set Up Verify Page** dialog, enter the **Verify Page URL**, then click **Save verify page**.
+
+The row then shows the URL. To change it, click **Edit**. To remove it, click **Edit**, click **Remove**, and confirm.
+
+### Set it with the API
+
+Send the URL to `PUT /v1/agent-auth/settings` with an API key that has the `workspaces:credentials:manage` permission:
+
+```bash
+curl -sS -X PUT "$LANGSMITH_ENDPOINT/v1/agent-auth/settings" \
+  -H "X-Api-Key: $LANGSMITH_API_KEY" \
+  -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"connect_link_verify_url": "https://app.example.com/agent-auth/verify"}'
+```
+
+A URL that breaks the rules above returns `400`. To remove the verify page, send `null` or an empty string as `connect_link_verify_url`.
+
+To read the setting, send `GET /v1/agent-auth/settings`, which requires the `workspaces:credentials:read-metadata` permission. The response omits `connect_link_verify_url` when no verify page is set:
+
+```json
+{
+  "connect_link_verify_url": "https://app.example.com/agent-auth/verify"
+}
+```
+
+## Build the verify page
+
+After **Continue**, LangSmith redirects the browser to your verify page with a `303`, adding `session_id=<uuid>` to the query string. Your verify page must:
+
+1. Read `session_id`, and reject a value that is not a UUID.
+1. Find the user signed in to your app. If no one is signed in, sign the user in first, then return to the verify page with the same query string.
+1. From your backend, [confirm the user](#confirm-the-signed-in-user) with LangSmith.
+1. [Act on the response](#act-on-the-response): send the browser on to the provider sign-in, or show an error.
+
+The session expires 10 minutes after LangSmith creates it. If signing in takes longer, the confirm call returns `409`, and the user needs a new link.
+
+### Confirm the signed-in user
+
+Send `POST /v1/agent-auth/oauth-authorization-sessions/<session-id>/confirmation` with no body and these headers:
+
+- **`X-Api-Key`**: A service key with the `workspaces:credentials:use` or `agent-auth-credentials:use` permission.
+- **`X-Tenant-Id`**: The workspace ID.
+- **The signed-in user**: `X-LangSmith-Identity` or `X-Agent-Auth-Principal-Authorization`, as the following examples show.
+
+<Warning>
+Send the confirm call from your backend, never from the browser. The call carries your service key, which must stay on servers you control.
+</Warning>
+
+For a user your backend names, send `X-LangSmith-Identity` with the same value your backend sends on Tool Gateway calls for that user, or the user's principal ID:
+
+```http
+POST /v1/agent-auth/oauth-authorization-sessions/<session-id>/confirmation
+X-Api-Key: <service-key>
+X-Tenant-Id: <workspace-id>
+X-LangSmith-Identity: <provider>:<user-id>
+```
+
+For a user of your linked identity provider, send the user's access token in `X-Agent-Auth-Principal-Authorization` instead:
+
+```http
+POST /v1/agent-auth/oauth-authorization-sessions/<session-id>/confirmation
+X-Api-Key: <service-key>
+X-Tenant-Id: <workspace-id>
+X-Agent-Auth-Principal-Authorization: Bearer <user-access-token>
+```
+
+This header name differs from the `Authorization` header that carries the same token on Tool Gateway calls.
+
+### Act on the response
+
+| Status | Meaning | What your page does |
+|--------|---------|---------------------|
+| `200` | The signed-in user is the link's user. The body is `{"url": "<url>"}`. | Redirect the browser to `url` with a `303`. |
+| `403` | Someone else is signed in to your app, or Agent Auth does not know the user you named. | Tell the user that the link belongs to someone else. See [Handle a user mismatch](#handle-a-user-mismatch). |
+| Any other status | The request is malformed, or the session cannot be confirmed. | Show a generic error. See [Troubleshoot](#troubleshoot). |
+
+The `url` works once. It starts the provider sign-in only in the browser that clicked **Continue**. Error responses are problem details JSON, with a `detail` field that says what went wrong.
+
+### Example
+
+The following verify page is one route, written with [Starlette](https://starlette.dev/) in Python or [Hono](https://hono.dev/) in TypeScript. Add the route to your app's server. It reads three environment variables:
+
+- **`LANGSMITH_ENDPOINT`**: The LangSmith API URL for your region, such as `https://api.smith.langchain.com`. See [Base URL](/langsmith/tool-gateway-api-ref#base-url).
+- **`LANGSMITH_API_KEY`**: The service key for the confirm call.
+- **`LANGSMITH_WORKSPACE_ID`**: The workspace ID.
+
+`get_signed_in_user` (`getSignedInUser` in TypeScript) stands in for your app's session lookup. Replace it with your own. The example names the user as `myapp:<user-id>`. Replace `myapp` with the prefix your backend sends on Tool Gateway calls. For users of your identity provider, send `X-Agent-Auth-Principal-Authorization` with the user's access token instead of `X-LangSmith-Identity`.
+
+<CodeGroup>
+
+<AgentAuthVerifyPagePy />
+<AgentAuthVerifyPageJs />
+
+</CodeGroup>
+
+## Handle a user mismatch
+
+The confirm call returns `403` when the person signed in to your app is not the link's user, or when Agent Auth does not know the identity you sent. The `detail` is `the user is not the session's owner`. The provider sign-in does not start, and the session fails with the error code `user_mismatch`.
+
+A failed session cannot be retried. Show a message that the link belongs to someone else, rather than a way to try again. The link's user needs a new connect link, which your app gets the same way it got the first one.
+
+Your backend can also see the failure. Read the session's status with `GET /v1/agent-auth/oauth-authorization-sessions/<auth-id>`, where `<auth-id>` is the `auth_id` from the sign-in response. A session that failed this way reports `error_code` `user_mismatch`.
+
+## Troubleshoot
+
+The confirm call returns these errors:
+
+| Status | Cause | What to do |
+|--------|-------|------------|
+| `400` | The request named no user. The `detail` is `the signed-in user is required`. | Send `X-LangSmith-Identity` or `X-Agent-Auth-Principal-Authorization`. |
+| `400` | `X-LangSmith-Identity` is not `provider:user-id` or a principal ID. | Fix the header value. |
+| `403` | The key has neither `workspaces:credentials:use` nor `agent-auth-credentials:use`. The `detail` starts with `confirming a connect link requires`. | Use a service key with one of those permissions. |
+| `403` | The signed-in user is not the link's user, or Agent Auth does not know the identity. The `detail` is `the user is not the session's owner`. | See [Handle a user mismatch](#handle-a-user-mismatch). If the right user is signed in, check that the identity matches the value your backend sends on Tool Gateway calls, then get a new link. |
+| `404` | The session does not exist in this workspace. | Check that `X-Tenant-Id` names the workspace that issued the link, and that your page passes `session_id` through unchanged. |
+| `409` | The session is not waiting for confirmation: **Continue** was not clicked, the session was already confirmed or failed, or it expired. The `detail` is `OAuth authorization session is not waiting for confirmation`. | The user needs a new link. |
+
+LangSmith also shows errors on its own pages:
+
+- **The link does not work (`404`)**: The user needs a new link.
+- **The link expired or was already used (`410`)**: The user needs a new link.
+- **The link was continued in another browser (`409`)**: Finish in the browser that clicked **Continue**, or ask for a new link.
+
+## See also
+
+- [Act as users and agents](/langsmith/tool-gateway-identity)
+- [Call tools through Tool Gateway](/langsmith/tool-gateway-call-tools)
+- [Connect accounts](/langsmith/tool-gateway-connect-accounts)
+- [How Tool Gateway works](/langsmith/tool-gateway-how-it-works)
