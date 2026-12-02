@@ -62,24 +62,24 @@ Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
 
 ## Worker
 
-One job is one attempt: one rule evaluating one window. The metrics are listed in the order an attempt records them: how far behind the window is, how long each unit waited, what the appliers did with the units, and the result of the whole attempt. The `applier_*` metrics are recorded once per applier run, for every applier type. Every metric in this table carries the labels in [Labels](#labels).
+One evaluation is one rule over one window. The metrics are listed in the order an evaluation records them: how far behind the window is, how long each unit waited, what each action did with the units, and the result of the whole evaluation. The `applier_*` metrics are recorded once per action, for every action type. Every metric in this table carries the labels in [Labels](#labels).
 
 | Metric | Description |
 |---|---|
-| [`langsmith_run_rules_window_lag_seconds`](#langsmith_run_rules_window_lag_seconds) | Time between now and the end of the window a live attempt evaluates. |
+| [`langsmith_run_rules_window_lag_seconds`](#langsmith_run_rules_window_lag_seconds) | How far behind now the window being evaluated ends. |
 | [`langsmith_run_rules_run_pickup_latency_seconds`](#langsmith_run_rules_run_pickup_latency_seconds) | Time from a run, thread, or trajectory becoming eligible to a rule picking it up. |
 | [`langsmith_run_rules_applier_runs_processed_total`](#langsmith_run_rules_applier_runs_processed_total) | Per action, how many units it was handed. |
 | [`langsmith_run_rules_applier_run_outcomes_total`](#langsmith_run_rules_applier_run_outcomes_total) | Per action, one per unit that came back with a result, split by success or error. |
 | [`langsmith_run_rules_applier_results_total`](#langsmith_run_rules_applier_results_total) | One count per action per window, labeled with that action's result. |
-| [`langsmith_run_rules_applier_duration_seconds`](#langsmith_run_rules_applier_duration_seconds) | Time of one applier run. |
+| [`langsmith_run_rules_applier_duration_seconds`](#langsmith_run_rules_applier_duration_seconds) | Time one action took for one window. |
 | [`langsmith_run_rules_apply_run_rule_results_total`](#langsmith_run_rules_apply_run_rule_results_total) | One per window: did the whole evaluation succeed, skip, or error. |
-| [`langsmith_run_rules_apply_run_rule_duration_seconds`](#langsmith_run_rules_apply_run_rule_duration_seconds) | Time of one attempt, from job start to its result. |
+| [`langsmith_run_rules_apply_run_rule_duration_seconds`](#langsmith_run_rules_apply_run_rule_duration_seconds) | Time one evaluation took, from job start to its result. |
 
 ### `langsmith_run_rules_window_lag_seconds`
 
 *Histogram*
 
-Time between now and the end of the window a live attempt evaluates, recorded at the start of the attempt. A rule catching up after a pause trails by hours without being stuck. A lag that rises while traffic is stable means rules are falling behind. Backfills are excluded.
+How far behind now the window being evaluated ends, recorded at the start of a live evaluation. A rule catching up after a pause trails by hours without being stuck. A lag that rises while traffic is stable means rules are falling behind. Backfills are excluded.
 
 Query: The highest bucket is 86400 s. Use max across pods.
 
@@ -89,7 +89,7 @@ Query: The highest bucket is 86400 s. Use max across pods.
 
 Time from a run, thread, or trajectory becoming eligible to a rule picking it up. This is the delay a user sees between a trace landing and its evaluation appearing. For a thread or trajectory, the project's idle window is excluded. Backfills are excluded.
 
-Query: The highest bucket is 86400 s. Split by `unit_kind` and by `source` to find the slow applier.
+Query: The highest bucket is 86400 s. Split by `unit_kind` and by `source` to find the slow action type.
 
 ### `langsmith_run_rules_applier_runs_processed_total`
 
@@ -97,7 +97,7 @@ Query: The highest bucket is 86400 s. Split by `unit_kind` and by `source` to fi
 
 Per action, how many units it was handed. A unit is a run, a thread, or a trajectory, by the rule's `unit_kind`. A rule with two actions over 50 units adds 100.
 
-Query: Use the rate, summed across pods. Split by `source` to see which applier does the work.
+Query: Use the rate, summed across pods. Split by `source` to see which action type does the work.
 
 ### `langsmith_run_rules_applier_run_outcomes_total`
 
@@ -111,7 +111,7 @@ Query: Use the rate, summed across pods. Split by `source` and `result`.
 
 *Counter*
 
-One count per action per window, labeled with that action's `result`: `success`, `error`, or `skipped`. A rule with an evaluator and a webhook adds two counts per window, one for each action, each with its own result. `result="error"` means the action could not run for that window. The share of `result="success"` per `source` is the success rate of that applier.
+One count per action per window, labeled with that action's `result`: `success`, `error`, or `skipped`. A rule with an evaluator and a webhook adds two counts per window, one for each action, each with its own result. `result="error"` means the action could not run for that window. The share of `result="success"` per `source` is the success rate of that action type.
 
 Query: Use the rate, summed across pods. Split by `source` and `result`.
 
@@ -119,7 +119,7 @@ Query: Use the rate, summed across pods. Split by `source` and `result`.
 
 *Histogram*
 
-Time of one applier run. Rising for one `source` points at that applier's model or endpoint. Rising for all points at capacity.
+Time one action took for one window. Rising for one `source` points at that action's model or endpoint. Rising for all points at capacity.
 
 Query: The highest bucket is 600 s. Split by `source`.
 
@@ -135,13 +135,13 @@ Query: Use the rate, summed across pods. Split by `result`, then by `error_type`
 
 *Histogram*
 
-Time of one attempt, from job start to its result. Rising for every rule points at capacity or a slow dependency. Rising for one applier's rules points at that applier.
+Time one evaluation took, from job start to its result. Rising for every rule points at capacity or a slow dependency. Rising for one action type's rules points at that action.
 
 Query: The highest bucket is 600 s, so percentiles do not show longer attempts. Split by `result`.
 
 ## Specific applier types
 
-Only custom code evaluators record metrics of their own. The other applier types are covered by the `applier_*` metrics above.
+Only custom code evaluators record metrics of their own. The other action types are covered by the `applier_*` metrics above.
 
 | Metric | Description |
 |---|---|
@@ -175,11 +175,11 @@ Query: Use the rate, summed across pods. Split by `status`.
 
 ## Labels
 
-The run rules metrics declare the same labels, with two exceptions: `langsmith_run_rules_code_evaluator_feedback_truncated_total` has no labels, and `langsmith_run_rules_code_evaluator_result_failures_total` has only `status`. `result`, `error_type`, and `fault` describe the attempt on an `apply_run_rule_*` metric and the one applier run on an `applier_*` metric.
+The run rules metrics declare the same labels, with two exceptions: `langsmith_run_rules_code_evaluator_feedback_truncated_total` has no labels, and `langsmith_run_rules_code_evaluator_result_failures_total` has only `status`. `result`, `error_type`, and `fault` describe the evaluation on an `apply_run_rule_*` metric and the one action on an `applier_*` metric.
 
 | Label | Values |
 |---|---|
-| `source` | `orchestration` on the `apply_run_rule_*`, `window_lag_seconds`, and `run_pickup_latency_seconds` metrics. On `applier_*` metrics, the applier: `OnlineEvaluatorRuleApplier`, `CustomCodeRuleApplier`, `WebhookRuleApplier`, `AddToDatasetRuleApplier`, or `AddToAnnotationQueueRuleApplier`. |
+| `source` | `orchestration` on the `apply_run_rule_*`, `window_lag_seconds`, and `run_pickup_latency_seconds` metrics. On `applier_*` metrics, the action's applier class: `OnlineEvaluatorRuleApplier`, `CustomCodeRuleApplier`, `WebhookRuleApplier`, `AddToDatasetRuleApplier`, or `AddToAnnotationQueueRuleApplier`. |
 | `result` | `success`, `skipped`, or `error`. |
 | `error_type` | `permanent_error`, `transient_error`, or `usage_limit_error`. Empty on success. |
 | `fault` | `user` for your configuration, `system` for LangSmith. Empty on success. |
@@ -193,7 +193,7 @@ Histograms are exported with Prometheus buckets. If your collector converts them
 
 | Term | Meaning |
 |---|---|
-| Attempt | One rule evaluating one time window of runs, threads, or trajectories. |
-| Applier run | One action a rule takes on what it matched: an online evaluator, a webhook, or adding to a dataset or an annotation queue. |
+| Evaluation | One rule over one window of runs, threads, or trajectories. |
+| Action | One evaluator, webhook, dataset add, or annotation queue add that a rule runs over the window's matched units. The `source` label carries its applier class. |
 | Unit | One run, thread, or trajectory that a rule evaluates. The `unit_kind` label names which. |
 | Backfill | A one-time catch-up over past traces. |
