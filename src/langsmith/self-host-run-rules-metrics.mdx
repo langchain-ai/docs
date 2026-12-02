@@ -1,0 +1,198 @@
+---
+title: Essential automation rules metrics
+sidebarTitle: Automation rules metrics
+description: The automation rules metrics to monitor on self-hosted LangSmith, what they measure, and how to use them.
+---
+
+The `queue` deployment runs [automation rules](/langsmith/rules) and online evaluators, and exposes Prometheus metrics for them at `/metrics` on the port set by `SAQ_METRICS_PORT`. This page lists the metrics worth watching and how to read them. Each table describes the metrics of one stage in one line. The section for each metric under the table tells you how to use it. For the same metrics as LangChain receives them through operational telemetry, see [Operational telemetry metrics reference](/langsmith/self-host-telemetry-metrics#automation-rules).
+
+Names are as they appear on `/metrics`. If your collector adds a namespace or prefix, adjust accordingly.
+
+## Expose the metrics
+
+`SAQ_METRICS_PORT` defaults to `0`, which serves no metrics page. To scrape the `queue` deployment, set three values on it:
+
+| Value | Where | Purpose |
+|---|---|---|
+| `SAQ_METRICS_PORT`, for example `9090` | `queue.deployment.extraEnv` | The worker process serves `/metrics` on this port. |
+| `containerPort`, the same number | `queue.deployment.extraContainerConfig.ports` | The container declares the port so Kubernetes exposes it. |
+| Your collector's scrape annotation, pointed at the same port | `queue.deployment.annotations` | Tells the collector which port to read. For the Datadog agent, this is `ad.datadoghq.com/queue.checks` with an `openmetrics_endpoint` of `http://%%host%%:9090/metrics`. |
+
+Queue depth is the exception: the backend API serves the `langsmith_saq_queue_*` gauges on its own `/metrics`, not the worker's.
+
+<Note>
+One attempt is one rule evaluating one time window of runs, threads, or trajectories. One applier run is one action a rule takes on what it matched: an online evaluator, a webhook, or adding to a dataset or an annotation queue. The metrics under Attempts, Delay, and Appliers carry the labels in [Labels](#labels).
+</Note>
+
+## Attempts
+
+| Metric | Description |
+|---|---|
+| [`langsmith_run_rules_apply_run_rule_results_total`](#langsmith_run_rules_apply_run_rule_results_total) | Attempts by result, error type, and fault. |
+| [`langsmith_run_rules_apply_run_rule_duration_seconds`](#langsmith_run_rules_apply_run_rule_duration_seconds) | Time of one attempt, from job start to its result. |
+| [`langsmith_run_rules_bookmark_write_failures_total`](#langsmith_run_rules_bookmark_write_failures_total) | Failed Redis writes of skipped rule bookmarks. |
+
+### `langsmith_run_rules_apply_run_rule_results_total`
+
+*Counter*
+
+Attempts by result. A rate of zero while runs arrive means evaluations have stopped. On `result="error"`, `fault="user"` means the rule's configuration needs a fix, and `fault="system"` means a LangSmith problem. A `transient_error` is tried again. A `permanent_error` loses that window's evaluations.
+
+Query: Use the rate, summed across pods. Split by `result`, then by `error_type` and `fault` for errors. Filter on `pointer_type="live"` to leave out backfills.
+
+### `langsmith_run_rules_apply_run_rule_duration_seconds`
+
+*Histogram*
+
+Time of one attempt, from job start to its result. Rising for every rule points at capacity or a slow dependency. Rising for one applier's rules points at that applier.
+
+Query: The highest bucket is 600 s, so percentiles do not show longer attempts. Split by `result`.
+
+### `langsmith_run_rules_bookmark_write_failures_total`
+
+*Counter*
+
+Failed Redis pipelines when writing the bookmark of a skipped rule. A non-zero rate means a skipped rule can be evaluated again on the next tick.
+
+Query: Use the rate, summed across pods.
+
+## Delay
+
+| Metric | Description |
+|---|---|
+| [`langsmith_run_rules_run_pickup_latency_seconds`](#langsmith_run_rules_run_pickup_latency_seconds) | Time from a run, thread, or trajectory becoming eligible to a rule picking it up. |
+| [`langsmith_run_rules_window_lag_seconds`](#langsmith_run_rules_window_lag_seconds) | Time between now and the end of the window a live attempt evaluates. |
+
+### `langsmith_run_rules_run_pickup_latency_seconds`
+
+*Histogram*
+
+Time from a run, thread, or trajectory becoming eligible to a rule picking it up. This is the delay a user sees between a trace landing and its evaluation appearing. For a thread or trajectory, the project's idle window is excluded. Backfills are excluded.
+
+Query: The highest bucket is 86400 s. Split by `unit_kind` and by `source` to find the slow applier.
+
+### `langsmith_run_rules_window_lag_seconds`
+
+*Histogram*
+
+Time between now and the end of the window a live attempt evaluates, recorded at the start of the attempt. A rule catching up after a pause trails by hours without being stuck. A lag that rises while traffic is stable means rules are falling behind. Backfills are excluded.
+
+Query: The highest bucket is 86400 s. Use max across pods.
+
+## Capacity
+
+The backend API serves these gauges on its `/metrics`, not the `queue` deployment's. Every backend pod reports the same value for the whole queue.
+
+| Metric | Description |
+|---|---|
+| [`langsmith_saq_queue_queued`](#langsmith_saq_queue_queued) | Rule jobs waiting for a worker. |
+| [`langsmith_saq_queue_active`](#langsmith_saq_queue_active) | Rule jobs a worker is running now. |
+| [`langsmith_saq_queue_scheduled`](#langsmith_saq_queue_scheduled) | Rule jobs scheduled for a later time. |
+
+### `langsmith_saq_queue_queued`
+
+*Gauge*
+
+Rule jobs waiting for a worker. Growth that continues while traffic is stable is the first sign that the rule workers do not keep up. Confirm with `langsmith_run_rules_window_lag_seconds`, then add `queue` replicas.
+
+Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
+
+### `langsmith_saq_queue_active`
+
+*Gauge*
+
+Rule jobs a worker is running now.
+
+Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
+
+### `langsmith_saq_queue_scheduled`
+
+*Gauge*
+
+Rule jobs scheduled for a later time.
+
+Query: Filter on `queue_name="rules"`. Use max across pods, not sum.
+
+## Appliers
+
+| Metric | Description |
+|---|---|
+| [`langsmith_run_rules_applier_runs_processed_total`](#langsmith_run_rules_applier_runs_processed_total) | Runs, threads, or trajectories handed to an applier. |
+| [`langsmith_run_rules_applier_results_total`](#langsmith_run_rules_applier_results_total) | Applier runs by batch outcome. |
+| [`langsmith_run_rules_applier_duration_seconds`](#langsmith_run_rules_applier_duration_seconds) | Time of one applier run. |
+| [`langsmith_run_rules_applier_run_outcomes_total`](#langsmith_run_rules_applier_run_outcomes_total) | Outcomes of an applier run, one per run, thread, or trajectory. |
+| [`langsmith_run_rules_code_evaluator_missing_at_dispatch_total`](#langsmith_run_rules_code_evaluator_missing_at_dispatch_total) | Code evaluator rules that reached dispatch without their code. |
+| [`langsmith_run_rules_code_evaluator_feedback_truncated_total`](#langsmith_run_rules_code_evaluator_feedback_truncated_total) | Code evaluator applications whose feedback fetch hit the row limit. |
+| [`langsmith_run_rules_code_evaluator_result_failures_total`](#langsmith_run_rules_code_evaluator_result_failures_total) | Code evaluator results that did not succeed. |
+
+### `langsmith_run_rules_applier_runs_processed_total`
+
+*Counter*
+
+Runs, threads, or trajectories handed to an applier.
+
+Query: Use the rate, summed across pods. Split by `source` to see which applier does the work.
+
+### `langsmith_run_rules_applier_results_total`
+
+*Counter*
+
+Applier runs by batch outcome. `result="error"` means the applier could not run for that window. The share of `result="success"` per `source` is the success rate of that applier.
+
+Query: Use the rate, summed across pods. Split by `source` and `result`.
+
+### `langsmith_run_rules_applier_duration_seconds`
+
+*Histogram*
+
+Time of one applier run. Rising for one `source` points at that applier's model or endpoint. Rising for all points at capacity.
+
+Query: The highest bucket is 600 s. Split by `source`.
+
+### `langsmith_run_rules_applier_run_outcomes_total`
+
+*Counter*
+
+Outcomes of an applier run, one per run, thread, or trajectory. `result="error"` usually means the model or the endpoint rejected that unit, not LangSmith. The `outcome` label carries the same value as `result`.
+
+Query: Use the rate, summed across pods. Split by `source` and `result`.
+
+### `langsmith_run_rules_code_evaluator_missing_at_dispatch_total`
+
+*Counter*
+
+Code evaluator rules that reached dispatch without their code. `result="error"` is a rule whose evaluator has no code. `result="success"` is code that loaded late.
+
+Query: Use the rate, summed across pods.
+
+### `langsmith_run_rules_code_evaluator_feedback_truncated_total`
+
+*Counter*
+
+Code evaluator applications whose feedback fetch hit the row limit, so some feedback was left out of the evaluator payload.
+
+Query: Use the rate, summed across pods.
+
+### `langsmith_run_rules_code_evaluator_result_failures_total`
+
+*Counter*
+
+Code evaluator results that did not succeed, for example a sandbox timeout, and were written as error feedback instead of a score.
+
+Query: Use the rate, summed across pods. Split by `status`.
+
+## Labels
+
+The metrics under Attempts, Delay, and Appliers declare the same labels, with two exceptions: `langsmith_run_rules_code_evaluator_feedback_truncated_total` has no labels, and `langsmith_run_rules_code_evaluator_result_failures_total` has only `status`. `result`, `error_type`, and `fault` describe the attempt on an Attempts metric and the one applier run on an Appliers metric.
+
+| Label | Values |
+|---|---|
+| `source` | `orchestration` on Attempts and Delay metrics. On Appliers metrics, the applier: `OnlineEvaluatorRuleApplier`, `CustomCodeRuleApplier`, `WebhookRuleApplier`, `AddToDatasetRuleApplier`, or `AddToAnnotationQueueRuleApplier`. |
+| `result` | `success`, `skipped`, or `error`. |
+| `error_type` | `permanent_error`, `transient_error`, or `usage_limit_error`. Empty on success. |
+| `fault` | `user` for your configuration, `system` for LangSmith. Empty on success. |
+| `unit_kind` | `run`, `thread`, or `trajectory`. |
+| `pointer_type` | `live` or `backfill`. Empty outside a rule window, for example a playground evaluation. A backfill is a one-time catch-up over past traces. Read live health with it filtered out. |
+| `rule_owner` | `unspecified` unless LangSmith created the rule on your behalf. |
+
+Histograms are exported with Prometheus buckets. If your collector converts them to distributions, as the Datadog OpenMetrics check does, query percentiles from the distribution rather than from `_bucket` series.
