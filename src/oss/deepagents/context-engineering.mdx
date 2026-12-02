@@ -229,7 +229,7 @@ The schema is merged with state schemas contributed by middleware. Declarative @
 ## Custom state schema
 
 <Note>
-    Custom state schemas require `deepagents>=1.17.0` and `@langchain/langgraph-checkpoint` 1.2.0 or later.
+Starting in `deepagents` 1.17.0, every deep agent stores `messages` as deltas, which requires `@langchain/langgraph-checkpoint` 1.2.0 or later.
 </Note>
 
 Use a custom state schema when your agent or middleware needs to track data that must persist across the full agent lifecycle and survive checkpointing. Custom state lets you:
@@ -241,7 +241,7 @@ Use a custom state schema when your agent or middleware needs to track data that
 
 Use `stateSchema` when data must be part of the agent's mutable graph state, checkpointed with the thread, or available through `runtime.state`. For immutable per-run inputs such as user IDs, credentials, or feature flags, prefer [runtime context](#runtime-context).
 
-Pass a Zod object schema or a `StateSchema` to `stateSchema`. `createDeepAgent` wraps it with `deepAgentStateSchema()`, which adds a `DeltaValue` channel for `messages` that stores per-step deltas with a full copy every 50 updates. This keeps checkpoint growth linear as conversations get longer. If your schema already declares a `messages` field, the delta channel is not overridden.
+Pass a Zod object schema or a `StateSchema` to `stateSchema`. `createDeepAgent` wraps it with `deepAgentStateSchema()`, which adds a `DeltaValue` channel for `messages` that stores per-step deltas with a full copy every 50 updates. This keeps checkpoint growth linear as conversations get longer. If your schema declares its own `messages` field, that field replaces the delta channel and messages are not stored as deltas.
 
 ```typescript
 import { z } from "zod";
@@ -255,17 +255,19 @@ const agent = createDeepAgent({
 });
 ```
 
-The schema is merged with state schemas contributed by middleware. Declarative subagent specs passed to `subagents` inherit the parent `stateSchema` when Deep Agents compiles them for the `task` tool. `CompiledSubAgent` runnables and remote async subagent specs do not inherit it because their graphs are already compiled or hosted separately. Compile those graphs with a compatible schema if they need the same state fields.
+The schema is merged with state schemas contributed by middleware. Declarative subagent specs passed to `subagents` do not inherit the parent `stateSchema`. To give a subagent the same fields, add them through middleware with a `stateSchema` on that subagent's `middleware`. `CompiledSubAgent` runnables and remote async subagent specs also do not inherit it because their graphs are already compiled or hosted separately. Compile those graphs with a compatible schema if they need the same state fields.
 
 ### Checkpoint package upgrades
 
-The delta message storage in `deepagents` 1.17.0 or later requires `@langchain/langgraph-checkpoint` 1.2.0 or later as a peer dependency. If you use a persistent checkpoint store, upgrade it as well:
+Delta message storage in `deepagents` 1.17.0 or later requires `@langchain/langgraph-checkpoint` 1.2.0 or later as a peer dependency. If you use a persistent checkpoint store, upgrade it before upgrading `deepagents`:
 
 - **Postgres**: `@langchain/langgraph-checkpoint-postgres` 1.1.3 or later
 - **SQLite**: `@langchain/langgraph-checkpoint-sqlite` 1.1.0 or later
 
+After upgrading the Postgres saver, call `setup()` once from a single process before serving traffic so the checkpoint migrations run.
+
 <Warning>
-Downgrading from `deepagents` 1.17.0 or later to an older version after threads have been created with delta storage can make those threads unreadable by the older checkpoint code. Upgrade checkpoint packages before upgrading `deepagents`.
+After threads have been saved with delta storage, downgrading `deepagents` is safe only while `@langchain/langgraph` stays at 1.5.1 or later. Earlier versions read those threads as having no messages.
 </Warning>
 :::
 
