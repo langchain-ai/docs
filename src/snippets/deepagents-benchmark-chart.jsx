@@ -55,14 +55,14 @@ export const DeepAgentsBenchmarkChart = () => {
       id: "tbs",
       group: "coding",
       title: "Terminal-Bench Science 0.1",
-      tasks: { opus: 59, sol: 59 },
+      tasks: { opus: 59, sol: 60 },
       runs: [
         { model: "opus", harness: "deepagents", score: 0.4379, scoreSe: 0.0314, cost: 6.336, costSe: 0.296 },
         { model: "opus", harness: "claude-code", score: 0.4407, scoreSe: 0.029, cost: 6.767, costSe: 0.364 },
         { model: "opus", harness: "pi", score: 0.3531, scoreSe: 0.0293, cost: 3.628, costSe: 0.179 },
-        { model: "sol", harness: "deepagents", score: 0.4718, scoreSe: 0.0287, cost: 1.617, costSe: 0.075 },
-        { model: "sol", harness: "codex", score: 0.5028, scoreSe: 0.0211, cost: 1.293, costSe: 0.047 },
-        { model: "sol", harness: "pi", score: 0.2514, scoreSe: 0.0233, cost: 0.228, costSe: 0.009 },
+        { model: "sol", harness: "deepagents", score: 0.4611, scoreSe: 0.0248, cost: 1.102, costSe: 0.075 },
+        { model: "sol", harness: "codex", score: 0.5000, scoreSe: 0.0222, cost: 1.290, costSe: 0.047 },
+        { model: "sol", harness: "pi", score: 0.2472, scoreSe: 0.0229, cost: 0.225, costSe: 0.008 },
       ],
     },
     {
