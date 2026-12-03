@@ -317,12 +317,12 @@ Returns the updated destination object. Credential values are never returned—o
 
 ## Authenticate with an AWS IAM role
 
-AWS IAM role assumption lets GCP-hosted LangSmith SaaS export to S3 without storing static AWS credentials. Configure an AWS role that trusts the LangSmith service accounts for your production region, then provide its ARN when you create or update a destination.
+AWS IAM role assumption lets GCP-hosted LangSmith SaaS and [BYOC](/langsmith/byoc) AWS and GCP data planes export to S3 without storing static AWS credentials. Configure an AWS role that trusts LangSmith, then provide its ARN when you create or update a destination.
 
 Pass `aws_role_arn` instead of `credentials` to use IAM role assumption.
 
 <Note>
-IAM role assumption is available only on GCP-hosted LangSmith SaaS. It is not available on AWS-hosted SaaS or self-hosted deployments.
+IAM role assumption is available on GCP-hosted LangSmith SaaS and on BYOC AWS and GCP data planes. It is not available on AWS-hosted SaaS, BYOC Azure data planes, or self-hosted deployments. On BYOC, the role needs a different trust policy. See [IAM role on BYOC](#iam-role-on-byoc).
 </Note>
 
 ### Create the AWS role
@@ -448,6 +448,81 @@ resource "aws_iam_role" "langsmith_bulk_export" {
 </CodeGroup>
 
 See [AWS S3 permissions](#aws-s3-permissions) for optional permissions.
+
+### IAM role on BYOC
+
+On [BYOC](/langsmith/byoc) data planes, your data plane's own identity assumes your role. LangSmith's service accounts do not. Grant the role the same S3 permissions as above, then set up the trust policy for your data plane's cloud.
+
+#### AWS data planes
+
+The data plane's workload role assumes your role. It can only assume roles that carry the `LangSmithBulkExport=true` tag, and only with an external ID. LangSmith sends your workspace ID as the external ID. Sessions last one hour, and LangSmith renews them automatically.
+
+If your data plane uses [bring your own IAM](/langsmith/byoc-byoiam-aws), upgrade the [`byoiam` Terraform module](https://github.com/langchain-ai/terraform/tree/main/modules/byoc/aws/byoiam) to the latest version and re-apply it. Earlier versions do not let the workload role assume bulk export roles.
+
+To set this up:
+
+1. Add the tag `LangSmithBulkExport` with the value `true` to the role.
+1. Add a trust policy that allows the workload role to assume your role, using your LangSmith workspace ID as the external ID. The workload role is `byoc-smith-workload-iam-role` unless you renamed it with bring your own IAM. Because the workload role tags its sessions, the policy must also allow `sts:TagSession` in a separate statement without the `sts:ExternalId` condition. Without that statement, AWS denies the role assumption.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::<data-plane-account-id>:role/byoc-smith-workload-iam-role"
+      },
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {
+          "sts:ExternalId": "<your-langsmith-workspace-id>"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "AWS": "arn:aws:iam::<data-plane-account-id>:role/byoc-smith-workload-iam-role"
+      },
+      "Action": "sts:TagSession"
+    }
+  ]
+}
+```
+
+#### GCP data planes
+
+The data plane's app service account assumes your role through web identity federation, as on GCP-hosted SaaS. The trust policy uses that service account's unique ID instead of the LangSmith subject IDs. The app service account is `lsa-<suffix>@<project-id>.iam.gserviceaccount.com`, or `langsmith-workload@<project-id>.iam.gserviceaccount.com` if you use bring your own IAM.
+
+1. Get the service account's unique ID:
+
+    ```bash
+    gcloud iam service-accounts describe <app-service-account-email> --format='value(uniqueId)'
+    ```
+
+1. Add a trust policy that allows web identity federation from that ID:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": { "Federated": "accounts.google.com" },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "accounts.google.com:oaud": "langsmith-bulk-export",
+          "accounts.google.com:sub": "<app-service-account-unique-id>"
+        }
+      }
+    }
+  ]
+}
+```
+
+The role's maximum session duration must be 12 hours.
 
 ## Switch authentication mode
 
