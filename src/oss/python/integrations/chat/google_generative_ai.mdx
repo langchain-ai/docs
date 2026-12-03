@@ -161,7 +161,7 @@ You can also explicitly set `vertexai=True` or `vertexai=False` to override auto
 | `GOOGLE_GENAI_USE_VERTEXAI` | Force Gemini Enterprise Agent Platform backend (`true`/`false`) | Gemini Enterprise Agent Platform |
 | `GOOGLE_CLOUD_PROJECT` | GCP project ID | Gemini Enterprise Agent Platform |
 | `GOOGLE_CLOUD_LOCATION` | GCP region (default: `us-central1`; use `global`, `us`, or `eu` for the [Interactions API](#interactions-api)) | Gemini Enterprise Agent Platform |
-| `LANGCHAIN_GOOGLE_USE_INTERACTIONS_API` | Route requests through the [Interactions API](#interactions-api) (`true`/`false`) | Both |
+| `LANGCHAIN_GOOGLE_USE_INTERACTIONS_API` | Route requests through the [Interactions API](#interactions-api) (`true` or `false`; resolved once at model initialization) | Both |
 
 To enable automated tracing of your model calls, set your [LangSmith](/langsmith/observability) API key:
 
@@ -963,15 +963,15 @@ Google provides the [Interactions API](https://ai.google.dev/gemini-api/docs/int
 
 Set `use_interactions_api=True` when initializing `ChatGoogleGenerativeAI` or @[`init_chat_model`], export `LANGCHAIN_GOOGLE_USE_INTERACTIONS_API=true`, or configure an Interactions-specific feature.
 
-When `use_interactions_api` is omitted (`None`), `ChatGoogleGenerativeAI` routes requests to the Interactions API if any of the following conditions apply:
+When you omit `use_interactions_api` (`None`), `ChatGoogleGenerativeAI` resolves `LANGCHAIN_GOOGLE_USE_INTERACTIONS_API` once at model initialization: `true`, `1`, or `yes` enables routing; `false`, `0`, or `no` disables routing; and any unrecognized non-empty value raises a `ValueError`. Changing the variable after initialization does not affect an existing model instance. Explicit `use_interactions_api=True` or `use_interactions_api=False` at initialization or per call takes precedence over the environment variable.
 
-- **Environment variable**: `LANGCHAIN_GOOGLE_USE_INTERACTIONS_API` is `true`, `1`, or `yes` (`false`, `0`, or `no` disables routing).
-- **Output format**: `output_version="interactions/v1"` is set on the model or call.
+When `use_interactions_api` remains `None` after initialization, `ChatGoogleGenerativeAI` routes requests to the Interactions API if any of the following conditions apply:
+
 - **Conversation state**: `use_previous_interaction_id=True`, `previous_interaction_id`, `continuation_token`, or `automatic_continuation` is set.
 - **Agents and execution**: `agent`, `agent_config`, `background`, `environment`, or `webhook_config` is set, or `model` starts with `deep-research-` or `antigravity-`.
 - **Interactions-only tools**: `tools` includes a `file_search`, `mcp_server`, or `retrieval` tool definition.
 
-Pass `use_interactions_api=False` on an individual invocation to override model-level or environment settings and send that request through `generateContent`.
+Pass `use_interactions_api=False` on an individual invocation to override model-level or environment settings and send that request through `generateContent`. Changing `output_version` never switches endpoints. Tracing logs the effective endpoint for each call under `api_endpoint` (`"interactions"` or `"generate_content"`).
 
 <CodeGroup>
     ```python ChatGoogleGenerativeAI
@@ -1009,12 +1009,13 @@ Pass `use_interactions_api=False` on an individual invocation to override model-
 
     from langchain_google_genai import ChatGoogleGenerativeAI
 
+    # Set before initializing ChatGoogleGenerativeAI; resolved once at init
     os.environ["LANGCHAIN_GOOGLE_USE_INTERACTIONS_API"] = "true"  # [!code highlight]
 
     model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
     response = model.invoke("Explain context engineering in one sentence.")
 
-    # Per-call flags take precedence over the environment variable
+    # Explicit per-call flags take precedence over the environment variable
     fallback = model.invoke("Reply with OK.", use_interactions_api=False)
     ```
 
@@ -1035,10 +1036,14 @@ Pass `use_interactions_api=False` on an individual invocation to override model-
 
 ### Configure output formats
 
-Access normalized [standard content blocks](/oss/langchain/messages#standard-content-blocks) on any response through `.content_blocks`, or set `output_version` to control how `ChatGoogleGenerativeAI` formats @[`AIMessage`] blocks:
+The `output_version` parameter (`"v0"` or `"v1"`) controls only the LangChain @[`AIMessage`] representation and never switches endpoints. Pass `use_interactions_api=True` (or another routing trigger) to call the Interactions API.
 
+Access normalized [standard content blocks](/oss/langchain/messages#standard-content-blocks) on any response through `.content_blocks`, or set `output_version` to control how `ChatGoogleGenerativeAI` stores blocks on the message:
+
+- **`output_version="v0"` (default)**: Keeps provider-native block formatting on the message while still exposing normalized blocks through `.content_blocks`.
 - **`output_version="v1"`**: Stores normalized LangChain v1 blocks (`text`, `reasoning`, `tool_call`, `server_tool_call`, `server_tool_result`, and multimodal blocks) on the message and sets `response_metadata["output_version"] = "v1"`.
-- **`output_version="interactions/v1"`**: Routes requests through the Interactions API and emits structured step blocks on the message, including inline `server_tool_call` and `server_tool_result` blocks for every server tool (`google_search`, `code_execution`, `url_context`, `google_maps`, `file_search`, and `mcp_server`), character-indexed `citation` annotations on `text` blocks, and `reasoning` blocks with thought signatures in `extras["signature"]`.
+
+For Interactions API responses, `.content_blocks` and `output_version="v1"` include inline `server_tool_call` and `server_tool_result` blocks for every server tool (`google_search`, `code_execution`, `url_context`, `google_maps`, `file_search`, and `mcp_server`), character-indexed `citation` annotations on `text` blocks, and `reasoning` blocks with thought signatures in `extras["signature"]`.
 
 <Tabs>
     <Tab title="Standard v1">
@@ -1047,7 +1052,7 @@ Access normalized [standard content blocks](/oss/langchain/messages#standard-con
 
         model = ChatGoogleGenerativeAI(
             model="gemini-4-hydrogen",
-            use_interactions_api=True,
+            use_interactions_api=True,  # [!code highlight]
             output_version="v1",  # [!code highlight]
             include_thoughts=True,
         )
@@ -1061,14 +1066,13 @@ Access normalized [standard content blocks](/oss/langchain/messages#standard-con
         ```
     </Tab>
 
-    <Tab title="Interactions v1">
+    <Tab title="Default v0 with .content_blocks">
         ```python
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        # Setting output_version="interactions/v1" enables the Interactions API
         model = ChatGoogleGenerativeAI(
             model="gemini-4-hydrogen",
-            output_version="interactions/v1",  # [!code highlight]
+            use_interactions_api=True,  # [!code highlight]
         )
 
         response = model.invoke(
@@ -1082,24 +1086,24 @@ Access normalized [standard content blocks](/oss/langchain/messages#standard-con
         ['reasoning', 'server_tool_call', 'server_tool_result', 'text']
         ```
 
-        Thinking models may include `reasoning` blocks before server tool calls to preserve thought signatures across turns.
+        Thinking models can include `reasoning` blocks before server tool calls to preserve thought signatures across turns.
     </Tab>
 </Tabs>
 
 ### Manage server-side conversation state
 
-The Interactions API supports optional server-side persistence so you can continue multi-turn conversations without resending prior messages.
+The Interactions API supports optional server-side Interaction-object storage so you can continue multi-turn conversations without resending prior messages.
 
-- **`store=False` (stateless default)**: `ChatGoogleGenerativeAI` defaults `store` to `False` on standalone calls to match the stateless retention behavior of `generateContent`. On stateless responses, `response_metadata["stored"]` is `False` and `response_metadata["interaction_id"]` is `None`.
-- **`store=True` (server persistence)**: `ChatGoogleGenerativeAI` sets `store=True` when `use_previous_interaction_id=True`, `previous_interaction_id`, `background=True`, or `agent` is active. You can also pass `store=True` at initialization or per call to persist an interaction; stored responses populate `response_metadata["interaction_id"]` (and `AIMessage.id`) and set `response_metadata["stored"]` to `True`.
+- **`store=False` (default on standalone calls)**: Opts out of server-side Interaction-object storage. Setting `store=False` is not an unconditional zero-data-retention guarantee across Google products or accounts. For retention policies, see [Interactions API data storage and retention](https://ai.google.dev/gemini-api/docs/interactions#data-storage-retention). On these responses, `response_metadata["stored"]` is `False` and `response_metadata["interaction_id"]` is `None`.
+- **`store=True` (server-side Interaction storage)**: Stores the Interaction object on the server. `ChatGoogleGenerativeAI` sets `store=True` when `use_previous_interaction_id=True`, `previous_interaction_id`, `background=True`, or `agent` is active. You can also pass `store=True` at initialization or per call to store an interaction; stored responses populate `response_metadata["interaction_id"]` (and `AIMessage.id`) and set `response_metadata["stored"]` to `True`.
 
 <Note>
-    Passing `store=False` with `previous_interaction_id` or `background=True` raises an error because stateful continuation and background polling require stored interactions.
+    Setting `use_previous_interaction_id=True` opts into server-side Interaction-object storage (`store=True`). Passing explicit `store=False` on a call overrides automatic chaining for that call and opts out of server-side Interaction-object storage. Passing `store=False` with an explicit `previous_interaction_id` or `background=True` raises an error because stateful continuation and background polling require stored Interaction objects.
 </Note>
 
 #### Chain turns with `use_previous_interaction_id`
 
-Set `use_previous_interaction_id=True` to chain multi-turn histories, client tool loops, and [LangGraph](/oss/langgraph/quickstart) threads on the server. On each invocation, `ChatGoogleGenerativeAI` finds the latest stored Google `AIMessage` in the message list, attaches its `interaction_id` as `previous_interaction_id`, and sends the trailing messages alongside interaction-scoped settings such as system instructions, `tools`, and generation parameters.
+Set `use_previous_interaction_id=True` to chain multi-turn histories, client tool loops, and [LangGraph](/oss/langgraph/quickstart) threads on the server. This setting opts into server-side Interaction-object storage (`store=True`); pass `store=False` on an individual invocation to opt out of server-side Interaction-object storage and skip automatic chaining for that call. On each chained invocation, `ChatGoogleGenerativeAI` finds the latest stored Google `AIMessage` in the message list, attaches its `interaction_id` as `previous_interaction_id`, and sends the trailing messages alongside interaction-scoped settings such as system instructions, `tools`, and generation parameters.
 
 ```python
 from langchain.messages import HumanMessage
@@ -1124,6 +1128,11 @@ print(ai_2.text)
 ```text
 Your name is Maya!
 ```
+
+To handle non-append-only histories (such as LangGraph checkpoint restores, thread branching, message edits, trimming, summarization, or switching backends, projects, or locations), `ChatGoogleGenerativeAI` tracks per-turn interaction IDs with a prefix fingerprint:
+
+- **Prefix divergence**: When the preceding message prefix or backend scope diverges from the recorded fingerprint, `ChatGoogleGenerativeAI` logs a warning and starts a fresh server-side chain with the full message list.
+- **Expired or deleted interactions**: If a referenced interaction expires or no longer exists on the server, the call raises an error without silently replaying prior messages.
 
 #### Pass `previous_interaction_id`
 
@@ -1183,7 +1192,8 @@ Bind server-executed tools to `ChatGoogleGenerativeAI` with `bind_tools` or pass
 
     model = ChatGoogleGenerativeAI(
         model="gemini-4-hydrogen",
-        output_version="interactions/v1",
+        use_interactions_api=True,  # [!code highlight]
+        output_version="v1",
     )
 
     model_with_tools = model.bind_tools(
@@ -1246,7 +1256,7 @@ Bind server-executed tools to `ChatGoogleGenerativeAI` with `bind_tools` or pass
 
     model = ChatGoogleGenerativeAI(
         model="gemini-4-hydrogen",
-        output_version="interactions/v1",
+        output_version="v1",
     )
 
     # mcp_server routes to the Interactions API and redacts headers in traces
@@ -1349,6 +1359,28 @@ Configure background agent and model runs with these options:
         research_agent.client.interactions.cancel(id=interaction_id)
     ```
 </CodeGroup>
+
+<Note>
+    Retries of `interactions.create` are not idempotent when `store=True` and can create duplicate stored interactions or background runs. Stopping a local stream or canceling a local poll does not cancel a remote background interaction. Call `client.interactions.cancel(id=interaction_id)` directly to stop the remote run.
+</Note>
+
+### Compare endpoint capabilities
+
+`ChatGoogleGenerativeAI` supports `generateContent` and the Interactions API on both the Gemini Developer API and Gemini Enterprise Agent Platform. The following table compares key differences between the two endpoints:
+
+| Capability | `generateContent` | Interactions API (Gemini Developer API) | Interactions API (Gemini Enterprise Agent Platform) |
+|------------|-------------------|-----------------------------------------|-----------------------------------------------------|
+| Locations | Regional (default: `us-central1`) and `global` on Gemini Enterprise Agent Platform; none on Gemini Developer API | Not applicable | `global`, `us`, or `eu` |
+| Server-side state (`previous_interaction_id`) | Not supported | Supported (`store=True`) | Supported (`store=True`) |
+| Background execution and managed agents | Not supported | Supported (`background=True`, hosted `agent`) | Supported (`background=True`, hosted `agent`) |
+| Explicit `cached_content` | Supported | Not supported | Not supported |
+| `top_k`, penalties, `n > 1`, and `logprobs` | Supported | Not supported | Not supported |
+| Prompt safety block response format | `response_metadata["prompt_feedback"]` (`block_reason`, `safety_ratings`) | Interaction status or API error (no `prompt_feedback`) | Interaction status or API error (no `prompt_feedback`) |
+| Remote `mcp_server` and `file_search` tools | Not supported (routes to Interactions API when `use_interactions_api` is `None`) | Supported | Depends on Google Cloud backend tool availability |
+
+<Note>
+    External `http(s)://` media downloads for inline Interactions inputs enforce a 50 MiB size cap. For larger files, use the Gemini [Files API](#file-upload) or pass Google Cloud Storage (`gs://`) URIs.
+</Note>
 
 ## Token usage tracking
 
