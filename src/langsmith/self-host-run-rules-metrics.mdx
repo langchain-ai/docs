@@ -8,7 +8,7 @@ The `queue` deployment runs [automation rules](/langsmith/rules). To enable its 
 
 The backend API serves the three queue depth gauges on its own `/metrics`. For the backend endpoint and general export configuration, see [Export LangSmith telemetry to your observability backend](/langsmith/export-backend).
 
-Names are as they appear on `/metrics`. If your collector adds a namespace or prefix, adjust accordingly.
+Names are as they appear on `/metrics`. If your collector adds a namespace or prefix, adjust accordingly. The [telemetry metrics list](/langsmith/self-host-telemetry-metrics) shows the same metrics with a `self_hosted_` prefix, the names your instance exports to LangChain.
 
 For the tabbed Datadog and Grafana dashboards and their collection requirements, see [Monitor self-hosted LangSmith with Datadog or Grafana](/langsmith/self-host-observability-dashboards).
 
@@ -34,7 +34,7 @@ Once a minute, the scheduler enqueues one job per rule window that is due. The t
 
 *Counter*
 
-Failed Redis pipelines when writing the bookmark of a skipped rule. A non-zero rate means a skipped rule can be evaluated again on the next tick.
+Failed Redis pipelines when writing the bookmark of a skipped rule. After a failure, the scheduler writes that batch and the rest of the tick's bookmarks to PostgreSQL instead, so rule progress is kept. The counter adds at most one per scheduler tick. A non-zero rate points at a Redis problem and adds PostgreSQL writes.
 
 Query: Use the rate, summed across pods.
 
@@ -129,7 +129,7 @@ Query: The highest bucket is 600 s. Split by `source`.
 
 *Counter*
 
-One count per evaluation, labeled with its result: `success`, `skipped`, or `error`. Each retry of a window adds another count. A rate of zero while runs arrive means evaluations have stopped. On `result="error"`, `fault="user"` means the rule's configuration needs a fix, and `fault="system"` means a LangSmith problem. LangSmith can retry a window after a `transient_error`, but not after a `permanent_error`.
+One count per evaluation, labeled with its result: `success`, `skipped`, or `error`. Each retry of a window adds another count. A rate of zero while runs arrive means evaluations have stopped. On `result="error"`, `fault="user"` means you need to act, for example to fix the rule's configuration or raise a workspace usage limit, and `fault="system"` means a LangSmith problem. LangSmith can retry a window after a `transient_error`, but not after a `permanent_error`.
 
 Query: Use the rate, summed across pods. Split by `result`, then by `error_type` and `fault` for errors. Filter on `pointer_type="live"` to leave out backfills.
 
@@ -187,12 +187,12 @@ All metrics in the **Worker** table and `langsmith_run_rules_code_evaluator_miss
 
 | Label | Values |
 |---|---|
-| `source` | `orchestration` on `apply_run_rule_*` and `window_lag_seconds`. On `run_pickup_latency_seconds` and `applier_*`, the action's applier class: `OnlineEvaluatorRuleApplier`, `TrajectoryEvaluatorRuleApplier`, `CustomCodeRuleApplier`, `SandboxCodeRuleApplier`, `WebhookRuleApplier`, `AddToDatasetRuleApplier`, `AddToAnnotationQueueRuleApplier`, `AlertRuleApplier`, or `ExtendOnlyRuleApplier`. On `code_evaluator_missing_at_dispatch_total`, `CustomCodeRuleApplier` or `SandboxCodeRuleApplier`. |
+| `source` | `orchestration` on `window_lag_seconds`. On `apply_run_rule_*`, `orchestration` for successful and skipped evaluations and for errors outside an action. An error raised by an action carries that action's applier class, and a usage limit error carries `usage_limit`. On `run_pickup_latency_seconds` and `applier_*`, the action's applier class: `OnlineEvaluatorRuleApplier`, `TrajectoryEvaluatorRuleApplier`, `CustomCodeRuleApplier`, `SandboxCodeRuleApplier`, `WebhookRuleApplier`, `AddToDatasetRuleApplier`, `AddToAnnotationQueueRuleApplier`, `AlertRuleApplier`, or `ExtendOnlyRuleApplier`. On `code_evaluator_missing_at_dispatch_total`, `CustomCodeRuleApplier` or `SandboxCodeRuleApplier`. |
 | `result` | `success`, `skipped`, or `error`. On `apply_run_rule_*`, this is the evaluation result. On `applier_results_total` and `applier_duration_seconds`, it is the action result. |
 | `outcome` | On `applier_run_outcomes_total`, the per-unit result. It matches `result` on that metric. |
 | `status` | On `code_evaluator_result_failures_total`, the code evaluator result status. |
-| `error_type` | `permanent_error`, `transient_error`, or `usage_limit_error`. Empty on success. |
-| `fault` | `user` for your configuration, `system` for LangSmith. Empty on success. |
+| `error_type` | `permanent_error`, `transient_error`, or `usage_limit_error`. Empty on success and skipped results. On `applier_*`, also empty when an action reports `result="error"` without raising. |
+| `fault` | `user` when you need to act, for example on the rule's configuration or a workspace usage limit. `system` for a LangSmith problem. Empty whenever `error_type` is empty. |
 | `unit_kind` | `run`, `thread`, or `trajectory`. |
 | `pointer_type` | `live` or `backfill`. Empty outside a rule window, for example a playground evaluation. A backfill is a one-time catch-up over past traces. Read live health with it filtered out. |
 | `rule_owner` | `unspecified` unless LangSmith created the rule on your behalf. |
