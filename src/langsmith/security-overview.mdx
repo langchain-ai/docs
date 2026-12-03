@@ -52,7 +52,7 @@ For every sign-in option, see [Authentication methods](/langsmith/authentication
 
 ### Authorization
 
-An [organization](/langsmith/administration-overview#organizations) contains one or more [workspaces](/langsmith/administration-overview#workspaces). Resources such as tracing projects, datasets, and prompts belong to a workspace, and users get a role in each workspace they join. Use separate workspaces to isolate business units, teams, or use cases. For patterns, see [Workload isolation](/langsmith/workload-isolation).
+An [organization](/langsmith/administration-overview#organizations) contains one or more [workspaces](/langsmith/administration-overview#workspaces). Resources such as agents, datasets, and prompts belong to a workspace, and users get a role in each workspace they join. Use separate workspaces to isolate business units, teams, or use cases. For patterns, see [Workload isolation](/langsmith/workload-isolation).
 
 Workspace RBAC, custom roles, role restriction, ABAC, and user groups require an Enterprise plan. Other plans give every user the Admin workspace role.
 
@@ -107,7 +107,7 @@ LangSmith Cloud encrypts data at rest with AES-256 and in transit with TLS 1.2 o
 
 Default trace retention depends on your deployment model, not your plan. You choose a base or an extended retention tier for your traces. On Cloud, base retention is 14 days and extended retention is 180 days. For BYOC and self-hosted defaults, see [Retention periods](/langsmith/usage-and-billing#retention-periods).
 
-Enterprise plans let you [set the extended retention period](/langsmith/data-purging-compliance#customize-extended-retention-policy) for each workspace, from 30 to 180 days on Cloud. Admins can also turn off extended retention for a workspace. You can delete traces and dataset examples through the API at any time. See [Data purging for compliance](/langsmith/data-purging-compliance).
+Enterprise plans let you [set the extended retention period](/langsmith/data-purging-compliance#customize-extended-retention-policy) for each workspace, from 30 to 180 days on Cloud. Organization Admins and Operators can also [turn off extended retention](/langsmith/data-purging-compliance#disable-extended-trace-retention) for a workspace. You can delete traces and dataset examples through the API at any time. See [Data purging for compliance](/langsmith/data-purging-compliance).
 
 Datasets persist until you delete them, even after their source traces expire.
 
