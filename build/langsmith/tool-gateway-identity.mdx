@@ -47,6 +47,8 @@ A service key that acts for end users needs the `workspaces:credentials:use` or 
 
 The first time a user calls a server they have not connected, the call returns a sign-in link instead of running. Pass the link to the user, then retry the call after they connect. See [When the caller is a user](/langsmith/tool-gateway-call-tools#when-the-caller-is-a-user).
 
+To make sure only that user can finish an OAuth link, [build a verify page](/langsmith/agent-auth-verify-page).
+
 ### Link your identity provider
 
 Linking an identity provider lets Tool Gateway accept access tokens that the provider issues, and match each token to the user it names. A workspace links one identity provider.
