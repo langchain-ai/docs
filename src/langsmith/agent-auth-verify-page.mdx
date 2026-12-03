@@ -19,7 +19,7 @@ A verify page is a page in your app that checks who is finishing a connect link 
 A verify page protects end users who never sign in to LangSmith:
 
 - **Users your backend names**: Your backend calls with a service key and names the user in [`X-LangSmith-Identity`](/langsmith/tool-gateway-identity#name-the-user-from-your-backend).
-- **Users of your identity provider**: The call carries the user's access token from the [identity provider linked to the workspace](/langsmith/tool-gateway-identity#call-as-your-end-users).
+- **Users of your identity provider**: The call carries the user's access token from the [identity provider linked to the workspace](/langsmith/tool-gateway-identity#link-your-identity-provider).
 
 When one of these users calls a server they have not connected, the call returns a sign-in link, called a connect link. See [When the caller is a user](/langsmith/tool-gateway-call-tools#when-the-caller-is-a-user).
 
@@ -67,13 +67,15 @@ curl -sS -X PUT "$LANGSMITH_ENDPOINT/v1/agent-auth/settings" \
 
 A URL that breaks the rules above returns `400`. To remove the verify page, send `null` or an empty string as `connect_link_verify_url`.
 
-To read the setting, send `GET /v1/agent-auth/settings`, which requires the `workspaces:credentials:read-metadata` permission. The response omits `connect_link_verify_url` when no verify page is set:
+To read the setting, send `GET /v1/agent-auth/settings`, which requires the `workspaces:credentials:read-metadata` permission. When a verify page is set, the response is:
 
 ```json
 {
   "connect_link_verify_url": "https://app.example.com/agent-auth/verify"
 }
 ```
+
+The response omits `connect_link_verify_url` when no verify page is set.
 
 ## Build the verify page
 
@@ -84,7 +86,7 @@ After **Continue**, LangSmith redirects the browser to your verify page with a `
 1. From your backend, [confirm the user](#confirm-the-signed-in-user) with LangSmith.
 1. [Act on the response](#act-on-the-response): send the browser on to the provider sign-in, or show an error.
 
-The session expires 10 minutes after LangSmith creates it. If signing in takes longer, the confirm call returns `409`, and the user needs a new link.
+If the session expires before your page confirms it, the confirm call returns `409`, and the user needs a new link.
 
 ### Confirm the signed-in user
 
@@ -123,7 +125,7 @@ This header name differs from the `Authorization` header that carries the same t
 | Status | Meaning | What your page does |
 |--------|---------|---------------------|
 | `200` | The signed-in user is the link's user. The body is `{"url": "<url>"}`. | Redirect the browser to `url` with a `303`. |
-| `403` | Someone else is signed in to your app, or Agent Auth does not know the user you named. | Tell the user that the link belongs to someone else. See [Handle a user mismatch](#handle-a-user-mismatch). |
+| `403` | Someone else is signed in to your app, Agent Auth does not know the user you named, or the key lacks permission. | If `detail` is `the user is not the session's owner`, tell the user the link belongs to someone else. Otherwise, show a generic error. |
 | Any other status | The request is malformed, or the session cannot be confirmed. | Show a generic error. See [Troubleshoot](#troubleshoot). |
 
 The `url` works once. It starts the provider sign-in only in the browser that clicked **Continue**. Error responses are problem details JSON, with a `detail` field that says what went wrong.
@@ -151,7 +153,7 @@ The confirm call returns `403` when the person signed in to your app is not the 
 
 A failed session cannot be retried. Show a message that the link belongs to someone else, rather than a way to try again. The link's user needs a new connect link, which your app gets the same way it got the first one.
 
-Your backend can also see the failure. Read the session's status with `GET /v1/agent-auth/oauth-authorization-sessions/<auth-id>`, where `<auth-id>` is the `auth_id` from the sign-in response. A session that failed this way reports `error_code` `user_mismatch`.
+Your backend can also see the failure. Read the session's status with `GET /v1/agent-auth/oauth-authorization-sessions/<session-id>`, using the `session_id` your verify page received. A session that failed this way reports `error_code` `user_mismatch`.
 
 ## Troubleshoot
 

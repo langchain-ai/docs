@@ -16,7 +16,16 @@ OWNER = "myapp:user-123"
 PROVIDER_URL = "https://provider.example/authorize?state=docs-test"
 WAITING_SESSION = "01938f2e-7a4c-7b1d-8e2f-3a4b5c6d7e01"
 OTHER_SESSION = "01938f2e-7a4c-7b1d-8e2f-3a4b5c6d7e02"
-sessions = {WAITING_SESSION: "waiting", OTHER_SESSION: "waiting"}
+NO_PERMISSION_SESSION = "01938f2e-7a4c-7b1d-8e2f-3a4b5c6d7e03"
+NO_PERMISSION_DETAIL = (
+    "confirming a connect link requires workspaces:credentials:use or "
+    "agent-auth-credentials:use"
+)
+sessions = {
+    WAITING_SESSION: "waiting",
+    OTHER_SESSION: "waiting",
+    NO_PERMISSION_SESSION: "no-permission",
+}
 confirm_requests = []
 
 
@@ -41,6 +50,9 @@ class ConfirmFixture(BaseHTTPRequestHandler):
             return
         if session_id not in sessions:
             self.reply(404, {"detail": "OAuth authorization session not found"})
+            return
+        if sessions[session_id] == "no-permission":
+            self.reply(403, {"detail": NO_PERMISSION_DETAIL})
             return
         if sessions[session_id] != "waiting":
             detail = "OAuth authorization session is not waiting for confirmation"
@@ -129,7 +141,10 @@ async def verify(request: Request) -> Response:
 
     if response.status_code == 200:
         return RedirectResponse(response.json()["url"], status_code=303)
-    if response.status_code == 403:
+    if (
+        response.status_code == 403
+        and response.json().get("detail") == "the user is not the session's owner"
+    ):
         return HTMLResponse(
             "This link belongs to someone else. Ask for your own link to connect "
             "your account.",
@@ -194,6 +209,10 @@ assert result.status_code == 403
 assert "belongs to someone else" in result.text
 assert sessions[OTHER_SESSION] == "failed"
 
+result = owner.get(verify_url.format(NO_PERMISSION_SESSION))
+assert result.status_code == 502
+assert "Something went wrong" in result.text
+
 fixture.shutdown()
-print("✓ agent-auth-verify-page: 303 redirect, 403, and 409 handled")
+print("✓ agent-auth-verify-page: 303 redirect, both 403s, and 409 handled")
 # :remove-end:

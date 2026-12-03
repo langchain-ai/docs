@@ -19,9 +19,13 @@ const OWNER = "myapp:user-123";
 const PROVIDER_URL = "https://provider.example/authorize?state=docs-test";
 const WAITING_SESSION = "01938f2e-7a4c-7b1d-8e2f-3a4b5c6d7e01";
 const OTHER_SESSION = "01938f2e-7a4c-7b1d-8e2f-3a4b5c6d7e02";
+const NO_PERMISSION_SESSION = "01938f2e-7a4c-7b1d-8e2f-3a4b5c6d7e03";
+const NO_PERMISSION_DETAIL =
+  "confirming a connect link requires workspaces:credentials:use or agent-auth-credentials:use";
 const sessions = new Map([
   [WAITING_SESSION, "waiting"],
   [OTHER_SESSION, "waiting"],
+  [NO_PERMISSION_SESSION, "no-permission"],
 ]);
 const confirmRequests: {
   sessionId: string;
@@ -58,6 +62,9 @@ async function confirmFixture(req: IncomingMessage, res: ServerResponse) {
   const state = sessions.get(sessionId);
   if (state === undefined) {
     return reply(res, 404, { detail: "OAuth authorization session not found" });
+  }
+  if (state === "no-permission") {
+    return reply(res, 403, { detail: NO_PERMISSION_DETAIL });
   }
   if (state !== "waiting") {
     return reply(res, 409, {
@@ -133,10 +140,13 @@ app.get("/agent-auth/verify", async (c) => {
     return c.redirect(url, 303);
   }
   if (response.status === 403) {
-    return c.html(
-      "This link belongs to someone else. Ask for your own link to connect your account.",
-      403,
-    );
+    const { detail } = (await response.json()) as { detail?: string };
+    if (detail === "the user is not the session's owner") {
+      return c.html(
+        "This link belongs to someone else. Ask for your own link to connect your account.",
+        403,
+      );
+    }
   }
   return c.html("Something went wrong. Ask for a new link and try again.", 502);
 });
@@ -189,7 +199,11 @@ if (SERVE) {
     assert.match(await result.text(), /belongs to someone else/);
     assert.equal(sessions.get(OTHER_SESSION), "failed");
 
-    console.log("✓ agent-auth-verify-page: 303 redirect, 403, and 409 handled");
+    result = await app.request(verifyUrl(NO_PERMISSION_SESSION), as("user-123"));
+    assert.equal(result.status, 502);
+    assert.match(await result.text(), /Something went wrong/);
+
+    console.log("✓ agent-auth-verify-page: 303 redirect, both 403s, and 409 handled");
   } finally {
     const closed = once(fixture, "close");
     fixture.close();
