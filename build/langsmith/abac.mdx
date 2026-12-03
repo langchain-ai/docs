@@ -171,8 +171,8 @@ In the visual editor, each **rule** corresponds to a [condition group](#conditio
 
 To create an access policy:
 
-1. Go to **Settings**, and select **Organization**. Then go to **Permissions** > **Access Policies**. In some versions of the settings page, this page is listed as **ABAC** under **Access and Security**.
-2. Under **ABAC**, select the **Policies** tab, and then click **Create Policy**.
+1. Go to **Settings** > **Organization** > **Access Policies (ABAC)**.
+2. On the **Policies** tab, click **Create policy**.
 3. Enter a **Name** and, optionally, a **Description**.
 4. Set **Effect** to **Allow** or **Deny**.
 5. Click **Add rule**, and then select a **Resource Type** and **Permission**.
