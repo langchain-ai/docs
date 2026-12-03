@@ -53,13 +53,13 @@ Once the new revision is healthy, LangSmith sends a shutdown signal to the old r
 
 ### Resume drained runs from a checkpoint
 
-When the old revision shuts down, it drains its active runs instead of waiting for them to finish:
+When drained-run resumption is enabled, the old revision asks eligible runs to stop at their next superstep boundary:
 
-- **Drained runs**: Each run stops at its next superstep boundary and returns to `pending`. A worker on the new revision continues it from the run's latest checkpoint, so completed steps do not run again. A drain does not count against [`BG_JOB_MAX_RETRIES`](/langsmith/env-var-cloud#bg_job_max_retries).
-- **Runs still inside a step when the grace period ends**: The server cancels them and returns them to `pending` for retry. The retry continues from the latest checkpoint and runs only the interrupted step again.
+- **Drained runs**: Each run returns to `pending`. A worker on the new revision resumes from the run's latest checkpoint without repeating checkpointed work. A drain does not count against [`BG_JOB_MAX_RETRIES`](/langsmith/env-var-cloud#bg_job_max_retries).
+- **Runs still inside a step when the grace period ends**: The server cancels them and returns them to `pending` for retry. If a Python run wrote the thread's latest checkpoint, the worker uses it to resume without resending the original input or command.
 
 <Note>
-Drained-run resumption requires `langgraph>=1.2.15` in your application's dependencies. Agent Server v0.17.0 added it behind the [`FF_RESUME_DRAINED_RUNS`](/langsmith/env-var-cloud#ff_resume_drained_runs) flag. In v0.17.0 through v0.19.x, set the flag to `true` to turn it on. From Agent Server v0.20.0, it is on by default.
+Drained-run resumption requires a Postgres-backed deployment with `langgraph>=1.2.15`. Agent Server v0.17.0 added it behind the [`FF_RESUME_DRAINED_RUNS`](/langsmith/env-var-cloud#ff_resume_drained_runs) flag. In v0.17.0 through v0.19.x, set the flag to `true` to turn it on. It is on by default starting in v0.20.0rc1.
 </Note>
 
 Some runs are not drained, and wait for the grace period instead:
@@ -72,22 +72,16 @@ For how graph code can react to a drain request, see [Graceful shutdown](/oss/la
 
 ### Retry runs without drained-run resumption
 
-On earlier versions, the old workers wait for active runs to finish within the grace period:
+When drained-run resumption is disabled, the old workers wait for active runs to finish within the grace period:
 
 - **Runs that finish within the grace period**: Complete on the old revision.
-- **Runs that exceed the grace period**: The server cancels them and returns them to `pending` for retry. A worker on the new revision starts the run again from its original input, repeating model and tool calls already made. Retrying is subject to [`BG_JOB_MAX_RETRIES`](/langsmith/env-var-cloud#bg_job_max_retries), which defaults to `3`.
+- **Runs that exceed the grace period**: The server cancels them and returns them to `pending` for retry. The worker sends the original input or command again, but a Python graph can still resume if it loads a checkpoint from the same run. Without a resumable checkpoint, the retry can repeat earlier work. Retrying is subject to `BG_JOB_MAX_RETRIES`, which defaults to `3`.
 
-### Plan a rollout
+### Best practices for rollout
 
-To prepare an update for long-running agents:
-
-1. Test the new revision before updating production.
-1. Keep graph and state changes compatible with checkpoints from the previous revision. A resumed or retried run can execute on the new code.
-1. Make external side effects idempotent. Work after the last checkpoint can execute again.
-1. Set the shutdown grace period on the currently running revision before a later code rollout needs it. Changing the value only on the incoming revision does not extend the old workers' grace period.
-1. Create the revision, then [monitor the Agent Server](/langsmith/monitor-agent-server) for retries and failures.
-
-For changes that cannot resume existing checkpoints safely, pause new run submissions and let active runs finish before updating the Agent Server.
+- **Keep checkpoints compatible with new code.** A resumed run can execute on the new revision. Keep node names and state fields that existing checkpoints still reference. See [LangGraph backward compatibility](/oss/langgraph/backward-compatibility) for patterns for changing graphs and state safely.
+- **Make external side effects idempotent.** Work after the last checkpoint can run again. For example, use [stable idempotency keys](/oss/langgraph/fault-tolerance#protect-side-effects-with-an-idempotency-key) to avoid duplicate external writes.
+- **Size the shutdown grace period for your workload.** With draining enabled, give the longest expected [superstep](/oss/langgraph/graph-api#graphs) time to finish, including node retries. Split long nodes into shorter steps if they frequently exceed the grace period. Set the grace period on the running revision ahead of the code rollout. Changing it only on the incoming revision does not extend the old workers' grace period.
 
 ## Interrupt a revision
 
