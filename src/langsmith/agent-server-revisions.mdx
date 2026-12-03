@@ -49,7 +49,7 @@ When you [create an Agent Server](/langsmith/deploy-to-cloud), LangSmith creates
 
 An update gives active background runs time to stop before the old revision shuts down. You do not need to wait for every run to finish before creating a revision.
 
-Once the new revision is healthy, LangSmith sends a shutdown signal to the old revision. The shutdown grace period defaults to `180` seconds. Configure [`BG_JOB_SHUTDOWN_GRACE_PERIOD_SECS`](/langsmith/env-var-cloud#bg_job_shutdown_grace_period_secs) to give longer runs more time. Cloud pod termination imposes an upper bound of approximately one hour, including shutdown cleanup. Do not rely on a longer value to keep old workers running indefinitely.
+Once the new revision is healthy, LangSmith sends a shutdown signal to the old revision. The shutdown grace period defaults to `180` seconds. Configure [`BG_JOB_SHUTDOWN_GRACE_PERIOD_SECS`](/langsmith/env-var-cloud#bg_job_shutdown_grace_period_secs) to give longer runs more time. On LangSmith Cloud, the pod termination grace period is capped at one hour. LangSmith reserves part of that time for shutdown cleanup, so workers have less than an hour to drain.
 
 ### Resume drained runs from a checkpoint
 
@@ -59,13 +59,10 @@ When drained-run resumption is enabled, the old revision asks eligible runs to s
 - **Runs still inside a step when the grace period ends**: The server cancels them and returns them to `pending` for retry. If a Python run wrote the thread's latest checkpoint, the worker uses it to resume without resending the original input or command.
 
 <Note>
-Drained-run resumption requires a Postgres-backed deployment with `langgraph>=1.2.15`. Agent Server v0.17.0 added it behind the [`FF_RESUME_DRAINED_RUNS`](/langsmith/env-var-cloud#ff_resume_drained_runs) flag. In v0.17.0 through v0.19.x, set the flag to `true` to turn it on. It is on by default starting in v0.20.0rc1.
+Drained-run resumption requires a Postgres-backed deployment with `langgraph>=1.2.15`. The first stable release to support it was Agent Server v0.17.0, behind the [`FF_RESUME_DRAINED_RUNS`](/langsmith/env-var-cloud#ff_resume_drained_runs) flag. In v0.17.0 through v0.19.x, set the flag to `true` to turn it on. It is on by default starting in v0.20.0rc1.
 </Note>
 
-Some runs are not drained, and wait for the grace period instead:
-
-- Runs on JavaScript graphs.
-- Stateless runs, which have no checkpoint to resume from.
+On shutdown, the server gives JavaScript and stateless runs the grace period to finish instead of requesting a drain. Stateless runs have no checkpoint to resume from.
 
 For how graph code can react to a drain request, see [Graceful shutdown](/oss/langgraph/fault-tolerance#graceful-shutdown).
 
