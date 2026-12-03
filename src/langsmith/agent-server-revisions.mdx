@@ -53,9 +53,9 @@ Once the new revision is healthy, LangSmith sends a shutdown signal to the old r
 
 ### Resume drained runs from a checkpoint
 
-When drained-run resumption is enabled, the old revision asks eligible runs to stop at their next superstep boundary:
+When drained-run resumption is enabled, the old revision asks eligible runs to stop at their next superstep boundary. A run must finish its first step before it can drain, so a run whose first step outlasts the grace period is canceled instead:
 
-- **Drained runs**: Each run returns to `pending`. Another worker resumes from the run's latest checkpoint without repeating checkpointed work. A drain counts toward the per-run limit set by [`BG_JOB_MAX_DRAINS`](/langsmith/env-var-cloud#bg_job_max_drains), which defaults to `50`. It does not count toward [`BG_JOB_MAX_RETRIES`](/langsmith/env-var-cloud#bg_job_max_retries).
+- **Drained runs**: Each run returns to `pending`. The next available worker resumes from the run's latest checkpoint without repeating checkpointed work. A drain counts toward the per-run limit set by [`BG_JOB_MAX_DRAINS`](/langsmith/env-var-cloud#bg_job_max_drains), which defaults to `50`. It does not count toward [`BG_JOB_MAX_RETRIES`](/langsmith/env-var-cloud#bg_job_max_retries).
 - **Runs still inside a step when the grace period ends**: The server cancels them and returns them to `pending` for retry. If a Python run wrote the thread's latest checkpoint, the worker uses it to resume without resending the original input or command.
 
 <Note>
@@ -74,7 +74,7 @@ For how graph code can react to a drain request, see [Graceful shutdown](/oss/la
 When drained-run resumption is disabled, the old workers wait for active runs to finish within the grace period:
 
 - **Runs that finish within the grace period**: Complete on the old revision.
-- **Runs that exceed the grace period**: The server cancels them and returns them to `pending` for retry. The worker sends the original input or command again, but a Python graph can still resume if it loads a checkpoint from the same run. Without a resumable checkpoint, the retry can repeat earlier work. Retrying is subject to `BG_JOB_MAX_RETRIES`, which defaults to `3`.
+- **Runs that exceed the grace period**: The server cancels them and returns them to `pending` for retry. The worker sends the original input or command again, but a Python graph can still resume if it loads a checkpoint from the same run. Without a resumable checkpoint, the retry can repeat earlier work. `BG_JOB_MAX_RETRIES` limits the total number of attempts, including the first, and defaults to `3`.
 
 ### Best practices for rollout
 
