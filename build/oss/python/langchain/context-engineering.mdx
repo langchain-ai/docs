@@ -103,6 +103,11 @@ Control what goes into each model call - instructions, available tools, which mo
 
 All of these types of model context can draw from **state** (short-term memory), **store** (long-term memory), or **runtime context** (static configuration).
 
+<Note>
+`ModelRequest[Context]` requires `langchain>=1.2.9`.
+</Note>
+
+
 ### System Prompt
 
 The system prompt sets the LLM's behavior and capabilities. Different users, contexts, or conversation stages need different instructions. Successful agents draw on memories, preferences, and configuration to provide the right instructions for the current state of the conversation.
@@ -194,7 +199,7 @@ The system prompt sets the LLM's behavior and capabilities. Different users, con
         deployment_env: str
 
     @dynamic_prompt
-    def context_aware_prompt(request: ModelRequest) -> str:
+    def context_aware_prompt(request: ModelRequest[Context]) -> str:
         # Read from Runtime Context: user role and environment
         user_role = request.runtime.context.user_role
         env = request.runtime.context.deployment_env
@@ -216,6 +221,12 @@ The system prompt sets the LLM's behavior and capabilities. Different users, con
         tools=[...],
         middleware=[context_aware_prompt],
         context_schema=Context
+    )
+
+    # Invoke with runtime context
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": "What can I do?"}]},
+        context=Context(user_role="viewer", deployment_env="production")
     )
     ```
 
@@ -356,8 +367,8 @@ Reference these files when answering questions."""
 
     @wrap_model_call
     def inject_compliance_rules(
-        request: ModelRequest,
-        handler: Callable[[ModelRequest], ModelResponse]
+        request: ModelRequest[Context],
+        handler: Callable[[ModelRequest[Context]], ModelResponse]
     ) -> ModelResponse:
         """Inject compliance constraints from Runtime Context."""
         # Read from Runtime Context: get compliance requirements
@@ -394,6 +405,16 @@ Reference these files when answering questions."""
         tools=[...],
         middleware=[inject_compliance_rules],
         context_schema=Context
+    )
+
+    # Invoke with runtime context
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": "Summarize this customer record"}]},
+        context=Context(
+            user_jurisdiction="EU",
+            industry="healthcare",
+            compliance_frameworks=["GDPR", "HIPAA"],
+        )
     )
     ```
 
@@ -561,8 +582,8 @@ Not every tool is appropriate for every situation. Too many tools may overwhelm 
 
     @wrap_model_call
     def context_based_tools(
-        request: ModelRequest,
-        handler: Callable[[ModelRequest], ModelResponse]
+        request: ModelRequest[Context],
+        handler: Callable[[ModelRequest[Context]], ModelResponse]
     ) -> ModelResponse:
         """Filter tools based on Runtime Context permissions."""
         # Read from Runtime Context: get user role
@@ -587,6 +608,12 @@ Not every tool is appropriate for every situation. Too many tools may overwhelm 
         tools=[read_data, write_data, delete_data],
         middleware=[context_based_tools],
         context_schema=Context
+    )
+
+    # Invoke with runtime context
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": "Delete the records"}]},
+        context=Context(user_role="viewer")
     )
     ```
 
@@ -727,8 +754,8 @@ might change during an agent run.
 
     @wrap_model_call
     def context_based_model(
-        request: ModelRequest,
-        handler: Callable[[ModelRequest], ModelResponse]
+        request: ModelRequest[Context],
+        handler: Callable[[ModelRequest[Context]], ModelResponse]
     ) -> ModelResponse:
         """Select model based on Runtime Context."""
         # Read from Runtime Context: cost tier and environment
@@ -754,6 +781,12 @@ might change during an agent run.
         tools=[...],
         middleware=[context_based_model],
         context_schema=Context
+    )
+
+    # Invoke with runtime context
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": "Write a summary"}]},
+        context=Context(cost_tier="budget", environment="production")
     )
     ```
 
@@ -935,8 +968,8 @@ Dynamic response format selection adapts schemas based on user preferences, conv
 
     @wrap_model_call
     def context_based_output(
-        request: ModelRequest,
-        handler: Callable[[ModelRequest], ModelResponse]
+        request: ModelRequest[Context],
+        handler: Callable[[ModelRequest[Context]], ModelResponse]
     ) -> ModelResponse:
         """Select output format based on Runtime Context."""
         # Read from Runtime Context: user role and environment
@@ -957,6 +990,12 @@ Dynamic response format selection adapts schemas based on user preferences, conv
         tools=[...],
         middleware=[context_based_output],
         context_schema=Context
+    )
+
+    # Invoke with runtime context
+    result = agent.invoke(
+        {"messages": [{"role": "user", "content": "What is the system status?"}]},
+        context=Context(user_role="admin", environment="production")
     )
     ```
 
