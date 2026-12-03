@@ -1,0 +1,203 @@
+---
+title: Run an evaluation locally or upload only some runs
+sidebarTitle: Run an evaluation locally
+description: Choose which evaluation runs the LangSmith SDK uploads, from none for a local-only run to a sample of runs whose summary scores still cover every run.
+---
+
+The `upload_runs` parameter of `evaluate()` and `aevaluate()` (`uploadRuns` in TypeScript) controls which runs the LangSmith SDK uploads during an evaluation. Use it to smoke test a target and its evaluators without recording anything, or to keep an experiment and its summary scores in LangSmith while uploading only a sample of the run traces.
+
+`upload_runs` accepts three kinds of values (`true` and `false` in TypeScript):
+
+- **`True`** (default): Uploads every run, its trace, and its feedback.
+- **`False`**: Uploads nothing. The SDK runs your target and evaluators as usual and returns the results locally, including summary scores.
+- **A function**: Receives each example and returns whether to upload that run. The SDK creates the experiment and uploads summary scores computed over every run, including the runs you did not upload. See [Upload only some runs](#upload-only-some-runs).
+
+<Note>
+In Python, `upload_runs` requires `langsmith>=0.15.1`. Earlier versions accept only `upload_results`, which takes `True` or `False`. `upload_results` still works as an alias for `upload_runs`, but pass only one of the two. In TypeScript, `uploadRuns` requires `langsmith>=0.11.2`.
+</Note>
+
+## Run an evaluation without uploading results
+
+Set `upload_runs` to `False` (`uploadRuns: false` in TypeScript) to run an evaluation without recording anything to LangSmith. The SDK uploads nothing: no experiment, no target or evaluator traces, and no feedback. Use this to smoke test a prompt on a few examples, or to check that your target and evaluator functions are defined correctly.
+
+In Python, `upload_runs=False` emits a `LangSmithBetaWarning` because the SDK labels this setting as beta. Passing a function or `True` does not emit the warning, and the TypeScript SDK does not warn.
+
+The following example also uses `pandas`:
+
+```python
+from langsmith import Client
+
+# 1. Create and/or select your dataset
+ls_client = Client()
+dataset = ls_client.clone_public_dataset(
+    "https://smith.langchain.com/public/a63525f9-bdf2-4512-83e3-077dc9417f96/d"
+)
+
+# 2. Define an evaluator
+def is_concise(outputs: dict, reference_outputs: dict) -> bool:
+    return len(outputs["answer"]) < (3 * len(reference_outputs["answer"]))
+
+# 3. Define the interface to your app
+def chatbot(inputs: dict) -> dict:
+    return {"answer": inputs["question"] + " is a good question. I don't know the answer."}
+
+# 4. Run an evaluation without uploading anything
+experiment = ls_client.evaluate(
+    chatbot,
+    data=dataset,
+    evaluators=[is_concise],
+    experiment_prefix="my-first-experiment",
+    upload_runs=False,
+)
+
+# 5. Analyze results locally
+results = list(experiment)
+
+# Check if 'is_concise' returned False.
+failed = [r for r in results if not r["evaluation_results"]["results"][0].score]
+
+# Explore the failed inputs and outputs.
+for r in failed:
+    print(r["example"].inputs)
+    print(r["run"].outputs)
+
+# Explore the results as a Pandas DataFrame.
+# Must have 'pandas' installed.
+df = experiment.to_pandas()
+df[["inputs.question", "outputs.answer", "reference.answer", "feedback.is_concise"]]
+```
+
+```python
+{'question': 'What is the largest mammal?'}
+{'answer': "What is the largest mammal? is a good question. I don't know the answer."}
+{'question': 'What do mammals and birds have in common?'}
+{'answer': "What do mammals and birds have in common? is a good question. I don't know the answer."}
+```
+
+|   | inputs.question                           | outputs.answer                                                                         | reference.answer           | feedback.is\_concise |
+| - | ----------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------- | -------------------- |
+| 0 | What is the largest mammal?               | What is the largest mammal? is a good question. I don't know the answer.               | The blue whale             | False                |
+| 1 | What do mammals and birds have in common? | What do mammals and birds have in common? is a good question. I don't know the answer. | They are both warm-blooded | False                |
+
+## Upload only some runs
+
+Pass a function to `upload_runs` to upload only some of an evaluation's runs. The experiment still appears in LangSmith next to its dataset, so you can compare it with other experiments without uploading traces you rarely open. Use it for large experiments, such as many [repetitions](/langsmith/repetition) across a dataset.
+
+The SDK calls the function once per run, before the target runs. With repetitions, each repetition counts as a separate run. When the function returns `False` (`false` in TypeScript), the SDK still runs the target and evaluators for that run, but does not upload the run's trace or its row-level feedback.
+
+What reaches LangSmith depends on the type of evaluator:
+
+- **[Summary evaluators](/langsmith/summary)**: Score every run, including runs that were not uploaded. The SDK uploads the score to the experiment. Use a summary evaluator for any experiment-level score that must reflect the whole evaluation.
+- **Row-level evaluators**: The SDK uploads their feedback only for uploaded runs, so the feedback averages LangSmith shows for the experiment cover only the uploaded sample.
+
+To compare a sampled experiment with a fully uploaded one, compare summary scores rather than feedback averages.
+
+The following example runs each example five times, uploads about 10% of the runs, and records a pass rate computed over every run:
+
+<CodeGroup>
+
+```python Python
+import random
+
+from langsmith import Client
+
+ls_client = Client()
+dataset = ls_client.clone_public_dataset(
+    "https://smith.langchain.com/public/a63525f9-bdf2-4512-83e3-077dc9417f96/d"
+)
+
+def is_concise(outputs: dict, reference_outputs: dict) -> bool:
+    return len(outputs["answer"]) < (3 * len(reference_outputs["answer"]))
+
+# Summary evaluators score every run, including runs that were not uploaded.
+def concise_rate(outputs: list[dict], reference_outputs: list[dict]) -> dict:
+    passed = [
+        len(output["answer"]) < (3 * len(reference["answer"]))
+        for output, reference in zip(outputs, reference_outputs)
+    ]
+    return {"key": "concise_rate", "score": sum(passed) / len(passed)}
+
+def chatbot(inputs: dict) -> dict:
+    return {"answer": inputs["question"] + " is a good question. I don't know the answer."}
+
+results = ls_client.evaluate(
+    chatbot,
+    data=dataset,
+    evaluators=[is_concise],
+    summary_evaluators=[concise_rate],
+    experiment_prefix="sampled-uploads",
+    num_repetitions=5,
+    # Upload about 10% of runs.
+    upload_runs=lambda example: random.random() < 0.1,
+)
+```
+
+```typescript TypeScript
+import { Client } from "langsmith";
+import { evaluate } from "langsmith/evaluation";
+import type { EvaluationResult } from "langsmith/evaluation";
+
+const client = new Client();
+const datasetName = "Mammal questions";
+await client.clonePublicDataset(
+  "https://smith.langchain.com/public/a63525f9-bdf2-4512-83e3-077dc9417f96/d",
+  { datasetName }
+);
+
+function isConcise({ outputs, referenceOutputs }: {
+  outputs: Record<string, any>;
+  referenceOutputs?: Record<string, any>;
+}): EvaluationResult {
+  const score = outputs.answer.length < 3 * referenceOutputs?.answer.length;
+  return { key: "is_concise", score };
+}
+
+// Summary evaluators score every run, including runs that were not uploaded.
+function conciseRate({ outputs, referenceOutputs }: {
+  outputs: Record<string, any>[];
+  referenceOutputs?: Record<string, any>[];
+}): EvaluationResult {
+  const passed = outputs.filter(
+    (output, i) => output.answer.length < 3 * referenceOutputs?.[i].answer.length
+  ).length;
+  return { key: "concise_rate", score: passed / outputs.length };
+}
+
+function chatbot(inputs: Record<string, any>): { answer: string } {
+  return { answer: `${inputs.question} is a good question. I don't know the answer.` };
+}
+
+await evaluate(chatbot, {
+  data: datasetName,
+  evaluators: [isConcise],
+  summaryEvaluators: [conciseRate],
+  experimentPrefix: "sampled-uploads",
+  numRepetitions: 5,
+  // Upload about 10% of runs.
+  uploadRuns: () => Math.random() < 0.1,
+});
+```
+
+</CodeGroup>
+
+The function receives the example, so you can also select runs by the example's content or metadata, such as uploading only runs for one dataset split. The function runs before the target, so it cannot select runs by their output or score.
+
+A function works only when you evaluate a new target. To [evaluate an existing experiment](/langsmith/evaluate-existing-experiment) or compare two experiments, leave `upload_runs` at its default of `True`. The SDK raises an error for any other value, including `False`.
+
+## See also
+
+- [Read experiment results locally](/langsmith/read-local-experiment-results)
+- [Summary evaluators](/langsmith/summary)
+- [Run an evaluation with repetitions](/langsmith/repetition)
+- [Analyze an experiment](/langsmith/analyze-an-experiment)
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/local.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
