@@ -156,6 +156,7 @@ over RSS:
 |------|--------------|
 | `src/langsmith/changelog.mdx` and `src/snippets/langsmith/fleet-changelog.mdx` | the `changelog-weekly.yml` workflow (`scripts/changelog_pipeline.py weekly`), from merged langchainplus PRs |
 | `src/langsmith/self-hosted-changelog.mdx` | the helm changelog bot |
+| `src/langsmith/agent-server-changelog.mdx` | automated PRs from `langtions-bot[bot]` on the `changelog/agent-server` branch |
 | `src/langsmith/langsmith-platform-openapi.json` | `.github/workflows/refresh-langsmith-openapi.yml` |
 | `src/langsmith/agent-server-openapi.json` | PRs from the `langgraph-api-sync-openapi.yml` workflow in `langchainplus` |
 | `src/snippets/deepagents-eval-category-matrix.mdx` | `scripts/refresh_deepagents_category_matrix.py` |
