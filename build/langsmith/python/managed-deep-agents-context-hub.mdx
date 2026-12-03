@@ -16,7 +16,7 @@ Managed Deep Agents stores deploy-owned instructions and skills, and optional du
 | --- | --- | --- | --- |
 | System prompt | [`instructions.md`](/langsmith/python/managed-deep-agents-instructions) | Yes | No |
 | Skills | [`skills/`](/langsmith/python/managed-deep-agents-skills) | Yes | No |
-| Durable memory | Optional [`memory`](/langsmith/python/managed-deep-agents-memory) declaration | Enables the tree; does not overwrite existing memory | Yes, under `/memories/agent/` |
+| Durable memory | Optional [`memory`](/langsmith/python/managed-deep-agents-memory) declaration | Enables declared layers; does not overwrite existing memory | Yes, under the enabled `/memories/` mounts |
 
 Tools, middleware, MCP connectors, channels, schedules, sandboxes, and the agent definition ship with the compiled deployment. They are not synced to Context Hub.
 
@@ -28,14 +28,14 @@ The project and Context Hub both hold copies of `instructions.md` and `skills/`.
 
 - **Project files**: Treat `instructions.md` and `skills/` in the project as the source of truth for lasting changes. Each `mda deploy` syncs those files into the agent's Context Hub repo.
 - **Context Hub edits**: Edit files in Context Hub when you need a quick change that should apply without a code redeploy. Those Hub edits stay live until a later deploy overwrites them, or until you choose to keep the Hub copy when a conflict prompt appears.
-- **Durable memory**: Memory under `/memories/agent/` is agent-owned. Deploys enable the tree but do not overwrite content already stored there.
+- **Durable memory**: Enabled memory layers are writable by the agent. Agent memory is deployment-shared, assistant memory is shared by one assistant's callers, and user memory belongs to one authenticated person. Deploys do not overwrite existing memory.
 
 ## How deploy syncs context
 
 `mda deploy` syncs deploy-owned context as part of the deploy pipeline:
 
 - **Instructions and skills**: Each deploy updates the agent's Context Hub repo from the project files. Later deploys sync the project copies again. For skills, deploys also remove deployed skill files that no longer exist locally.
-- **Durable memory**: When memory is enabled, the deployment mounts one Context Hub tree at `/memories/agent/`. Deploys do not overwrite content already stored there.
+- **Durable memory**: The runtime mounts enabled layers at `/memories/agent/`, `/memories/assistant/`, or `/memories/user/`, subject to each layer's access rules. See [Memory](/langsmith/python/managed-deep-agents-memory) for configuration and access defaults. Deploys do not overwrite content already stored there.
 - **Conflicts**: If `instructions.md` or `skills/` changed in Context Hub since the last `mda deploy`, the CLI stops before syncing and asks whether to overwrite the Context Hub copy with the project copy. The default answer keeps the Context Hub version and skips syncing that section. In a non-interactive shell there is no prompt. The deploy exits with an error, and you must re-run with `--context-strategy overwrite` or `--context-strategy keep-hub`. Re-running `mda deploy` on its own reports the same conflict again.
 - **Concurrent edits**: If the repo changes during the sync itself, the deploy fails with a commit conflict. Re-run `mda deploy`.
 

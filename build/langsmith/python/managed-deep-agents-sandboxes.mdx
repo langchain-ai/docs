@@ -10,7 +10,7 @@ A sandbox gives a managed deep agent an isolated filesystem and shell for workin
 
 <ManagedDeepAgentsPublicBetaNote />
 
-Put the sandbox declaration under `sandbox/`. Add `sandbox/setup.sh` only if you want to provision a snapshot:
+Put the sandbox declaration under `sandbox/`. To provision a snapshot, add `sandbox/setup.sh` or [build from `sandbox/Dockerfile`](#build-from-a-dockerfile). Use only one of these files.
 
 ```text
 my-agent/
@@ -33,7 +33,7 @@ Use a sandbox when the agent needs to write files, run code, or execute shell co
 
 `mda init` does not create `setup.sh`. Add that file yourself if the snapshot should install packages, clone a tree, or otherwise change the image.
 
-Managed Deep Agents uses [LangSmith Sandboxes](/langsmith/sandboxes) for this backend. Reuse is always one sandbox per durable thread.
+Managed Deep Agents uses [LangSmith Sandboxes](/langsmith/sandboxes) for this backend. Reuse is thread-scoped. Once a thread binds to a sandbox, Managed Deep Agents does not replace it. If that sandbox is deleted or replaced externally, later sandbox operations fail with `SandboxMissingError`. Start a new thread for a new workspace.
 
 Declare the sandbox with `define_sandbox`:
 
@@ -53,6 +53,53 @@ sandbox = define_sandbox(
 
 
 
+
+## Resolve options for each run
+
+A sandbox resolver selects creation options and a proxy configuration from the current run's runtime. Use it when runs share a compiled graph but need different sandbox resources.
+
+<Note>
+Sandbox `resolve` requires `managed-deepagents>=0.10.7`.
+</Note>
+
+Managed Deep Agents calls `resolve` on the run's first sandbox use, including its first model call to determine whether to offer `execute`. It caches the result for that run, not in the compiled graph. Schema and state inspection do not call the resolver. The sandbox itself opens only when an operation needs it.
+
+This example adds resources when the run context sets `large`. Otherwise, it keeps the declared options. Declare `large` in the agent's [context schema](/langsmith/python/managed-deep-agents-agent-definition#select-configuration-per-run).
+
+```python sandbox/__init__.py
+from managed_deepagents import ManagedServerRuntime, define_sandbox
+
+
+def resolve_sandbox(runtime: ManagedServerRuntime):
+    execution = runtime.execution_runtime
+    context = execution.context if execution is not None else None
+    if context is not None and context.get("large"):
+        return define_sandbox(vcpus=8, mem_bytes=16 * 1024**3)
+    return define_sandbox()
+
+
+sandbox = define_sandbox(
+    idle_ttl_seconds=600,
+    default_timeout=600,
+    resolve=resolve_sandbox,
+)
+```
+
+
+
+
+The resolver receives the same runtime as an [agent factory](/langsmith/python/managed-deep-agents-agent-definition#select-configuration-per-run), including the current run context and channel. It must be synchronous. Return a sandbox definition, not a plain options object.
+
+Return `None` to disable the sandbox for that run. Set `default_timeout` and `api_key` on the declaring `define_sandbox`, not the returned definition. A returned `proxy_config` replaces the declared proxy configuration rather than merging its rules.
+
+
+
+
+Other returned options override declared options by key. A returned definition cannot declare another `resolve` or add user-owned connection references to its proxy. Keep those references on the outer declaration. When the resolver disables the sandbox, the model has no `execute` tool, and filesystem operations use run state instead.
+
+Creation options do not resize or replace a thread's existing sandbox. When later runs select different resources, Managed Deep Agents reuses the existing sandbox and logs a warning. Start a new thread to use new creation options. Changing mounts selects a separate sandbox binding.
+
+When a project has `sandbox/setup.sh`, a returned bake base must match the declared base. Omit the bake base to use the baked recipe snapshot. A different base fails the run instead of skipping the setup script.
 
 ## Configure the sandbox proxy
 
@@ -134,6 +181,63 @@ mkdir -p /workspace
 Project `.env` values that deploy forwards are available as environment variables when `setup.sh` runs, for example a token used to clone a private repo. Thread sandboxes that clone the snapshot do not inherit those variables. Do not write secrets onto the filesystem while `setup.sh` runs; anything on disk is part of every thread's image.
 
 Editing `setup.sh` and redeploying does not wipe `/workspace` on live threads. Those boxes keep the files they already have. A new thread clones the new snapshot.
+
+## Build from a Dockerfile
+
+`sandbox/Dockerfile` builds the snapshot used by new thread sandboxes. Use it instead of `setup.sh` when you need Docker build steps or files copied into the image.
+
+<Note>
+Sandbox Dockerfile builds and private `FROM` images require Managed Deep Agents CLI v0.10.7 or later. Use `managed-deepagents>=0.10.7` for the declarations below.
+</Note>
+
+Keep the sandbox declaration and add a Dockerfile:
+
+```dockerfile sandbox/Dockerfile
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y jq
+RUN mkdir -p /workspace
+```
+
+Run `mda deploy` or `mda dev` to build the recipe. Managed Deep Agents uploads the `sandbox/` build context to a temporary LangSmith builder, builds the image, and captures a snapshot. You do not need a local Docker daemon or a registry to publish the built image.
+
+The Dockerfile is the whole recipe. It cannot coexist with `sandbox/setup.sh` or an explicit snapshot or Docker image bake base. Put setup commands in `RUN` instructions and select the base with `FROM`.
+
+### Prepare the build context
+
+`COPY` and `ADD` paths are relative to `sandbox/`, not the project root. Put any required files under that directory.
+
+- **Ignore files**: Use `sandbox/.dockerignore` to exclude files from the upload and recipe digest. If present, `sandbox/Dockerfile.dockerignore` takes precedence.
+- **Environment files**: Managed Deep Agents excludes `.env` files and the selected environment file from the upload. Do not put other secrets in the build context or Dockerfile.
+- **Upload size**: The default limit is 200 MiB of context file contents. Set `MDA_SANDBOX_MAX_UPLOAD_MB` to change the limit in whole MiB.
+- **Filesystem capacity**: If you set `fs_capacity_bytes` in Python or `fsCapacityBytes` in TypeScript, use an integer literal or a top-level constant. This sizes the built snapshot.
+
+Changing an included file's contents, path, or executable bit changes the recipe digest and triggers a rebuild. An unchanged recipe reuses its snapshot. Redeploying does not replace sandboxes already bound to existing threads.
+
+### Pull a private base image
+
+A `registry` declaration authenticates pulls for private `FROM` images. Set the base in the Dockerfile, not in the sandbox declaration:
+
+```dockerfile sandbox/Dockerfile
+FROM ghcr.io/acme/agent-base:1
+RUN mkdir -p /workspace
+```
+
+```python sandbox/__init__.py
+from managed_deepagents import define_sandbox
+
+sandbox = define_sandbox(
+    registry={
+        "url": "ghcr.io",
+        "username": "octocat",
+        "password_env": "GHCR_TOKEN",
+    },
+)
+```
+
+
+
+
+Put `GHCR_TOKEN` in the project `.env` or process environment. Managed Deep Agents sends the credential to the temporary builder's Docker configuration, not as a build argument or command-line value. It deletes the builder after the build. The credential is not part of the exported image or forwarded to the running Agent Server. Dockerfile builds do not create a deployment-owned Host registry.
 
 ## Choose a bake base
 
