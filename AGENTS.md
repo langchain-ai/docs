@@ -684,6 +684,8 @@ Also run `make broken-links-with-anchors` when adding or renaming links, pages, 
 
 When extracting data from PRs or changelogs, use the "Release Note:" section in PR bodies, not PR titles. Always verify the data source format before processing.
 
+Do not add or rewrite changelog entries unless the request asks for one. Changelogs are written by automation or by the team that ships the release, so an entry added alongside a feature page duplicates or contradicts theirs. A docs PR for a new feature does not need a changelog entry. Fixing a link or anchor inside a changelog after a page rename is fine.
+
 ## Pull requests
 
 - Explain the "why" of changes

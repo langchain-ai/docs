@@ -1,11 +1,11 @@
 ---
 type: operations reference
-title: CLI Tools and Make Targets
-description: Command-level contract for the Python documentation CLI, Mintlify development and validation, Make targets, migration and page moves, builds, previews, links, snippets, and failure handling.
+title: Documentation CLI Tools
+description: Command-level reference for the Python documentation CLI, the separate Mintlify binary, Make wrappers, runtime setup, code-sample dependencies, previews, builds, and validation boundaries.
 tags: [cli, make, documentation, code-samples, operations]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
@@ -49,7 +49,7 @@ sources:
     resource: repo://src/code-samples/package-lock.json
   - id: openwiki-source-e0401fc6d5f2a13d30455bd9
     resource: repo://src/code-samples/package.json
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
 # CLI Tools and Make Targets
@@ -167,7 +167,7 @@ flowchart TD
 
 The generator appends a trace card only for a manifest entry. For eligible Python and TypeScript generic agent model values, it can render configured Deep Agents provider tabs. `KEEP MODEL`, provider-specific calls, and embedding model IDs prevent a value from becoming a tab target.
 
-`make test-code-samples` installs the separate `src/code-samples/package.json` dependency set (tracked by its committed npm lockfile, version 3) and invokes the runner. The runner discovers or accepts `FILES` for `.py`, `.ts`, `.java`, `.kt`, `.go`, and `.sh` files; it preserves the caller environment for credentials and services. Python uses the root uv project, TypeScript runs `npx tsx` from `src/code-samples/`, Go resolves that directory’s `go.mod`, shell uses Bash, and Java/Kotlin use JBang with Java 21.
+`make test-code-samples` installs the separate `src/code-samples/package.json` dependency set (tracked by its committed npm lockfile, version 3) and invokes the runner. That manifest owns the JavaScript/TypeScript sample dependencies, including the LangChain packages, `deepagents`, `langsmith`, and the `tsx` dev dependency; it is not the root `package.json`, whose site build dependency is `@langchain/docs-sandbox`. The runner discovers or accepts `FILES` for `.py`, `.ts`, `.java`, `.kt`, `.go`, and `.sh` files; it preserves the caller environment for credentials and services. Python uses the root uv project, TypeScript runs `npx tsx` from `src/code-samples/`, Go resolves that directory’s `go.mod`, shell uses Bash, and Java/Kotlin use JBang with Java 21.
 
 Set `CODE_SAMPLE_PATHS` to directories below `src/code-samples/` to constrain discovery or explicit `FILES`; invalid out-of-tree prefixes are ignored with a warning and an empty selection succeeds. The default is four workers, overrideable by `CODE_SAMPLE_JOBS`; each sample has a 1,200-second timeout by default, overrideable with `CODE_SAMPLE_TIMEOUT_SECONDS`. Configured groups sharing a LangSmith dataset or experiment fixture are serialized. Normal failures, missing tools, and timeouts fail. Detected LangSmith rate limits retry up to five times with configurable backoff; override attempts and delay with `CODE_SAMPLE_RATE_LIMIT_ATTEMPTS` and `CODE_SAMPLE_RATE_LIMIT_DELAY_SECONDS`. A sample still rate-limited afterward is skipped rather than failed.
 
