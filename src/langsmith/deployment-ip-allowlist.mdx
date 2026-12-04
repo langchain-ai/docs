@@ -1,0 +1,75 @@
+---
+title: Restrict inbound access to an Agent Server
+sidebarTitle: Inbound IP allowlist
+description: Limit which IP addresses and CIDR ranges can reach an Agent Server on LangSmith Cloud.
+---
+
+An inbound IP allowlist limits which IP addresses and CIDR ranges can reach an Agent Server. Requests from any other address receive `403 Forbidden` from the gateway in front of the Agent Server and never reach it.
+
+## What the allowlist covers
+
+The allowlist applies to every request to the Agent Server's URL, including its custom domain if it has one. It matches the address of the connection that reaches LangSmith. LangSmith ignores the `X-Forwarded-For` header, so clients behind a proxy, VPN, or NAT gateway must be allowed by their public egress address.
+
+LangSmith's own services, such as the control plane, can always reach the Agent Server.
+
+<Warning>
+[Studio](/langsmith/studio) connects to the Agent Server from your browser. To use Studio with an Agent Server that has an allowlist, allow the address your browser connects from. Requests from other addresses fail in Studio with a network or CORS error.
+</Warning>
+
+## Prerequisites
+
+- You need the `workspaces:security-policy:manage` permission to change the allowlist. The [Workspace Admin](/langsmith/rbac#workspace-admin) role includes it. Members without it can view the allowlist but cannot edit it.
+- The Agent Server must run on LangSmith Cloud. Self-hosted, hybrid, and BYOC Agent Servers do not support inbound IP allowlists.
+
+## Set the allowlist
+
+1. From the **Agent Servers** view, select an Agent Server.
+1. In the top-right corner, select the gear icon (**Agent Server Settings**).
+1. Under **Network Access**, enter an IP address or CIDR range, then press **Enter**. Repeat for each entry.
+1. Select **Save**.
+
+Saving creates a new [revision](/langsmith/agent-server-revisions) from the latest image, which restarts the Agent Server. The allowlist takes effect when the revision is deployed, typically within a minute.
+
+To remove the allowlist and allow every address, delete all entries and save.
+
+### Entry format
+
+Each entry is a single IPv4 or IPv6 address or a CIDR range without host bits, such as `203.0.113.10` or `198.51.100.0/24`. The list can hold up to 200 entries.
+
+LangSmith rejects the update if any entry:
+
+- Is not a valid IP address or CIDR range, or has host bits set, such as `198.51.100.1/24`.
+- Is a bare IPv4 address ending in `.0` or `.255`. Use CIDR notation instead, such as `198.51.100.0/24` or `198.51.100.255/32`.
+- Falls within or overlaps a multicast range.
+
+### Set the allowlist with the API
+
+Send the full list in the `allowed_ip_ranges` field of a `PATCH /v2/deployments/{deployment_id}` request to the [control plane API](/langsmith/api-ref-control-plane). Each request replaces the existing list. Send an empty list to remove it.
+
+```bash
+curl -X PATCH "https://api.host.langchain.com/v2/deployments/$DEPLOYMENT_ID" \
+  -H "X-Api-Key: $LANGSMITH_API_KEY" \
+  -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID" \
+  -H "Content-Type: application/json" \
+  -d '{"allowed_ip_ranges": ["203.0.113.10", "198.51.100.0/24"]}'
+```
+
+For other regions, use the regional control plane host listed in the [control plane API reference](/langsmith/api-ref-control-plane#host).
+
+## Check the allowlist status
+
+**Network Access** shows the allowlist's status while it is set:
+
+| Status | Meaning |
+| --- | --- |
+| Waiting for deploy | The list is saved and applies when the current revision finishes deploying. |
+| Applying | The revision is deployed and the gateway is applying the list. |
+| Active | The gateway enforces the list. |
+| Not applied | The list is saved but not applied, for example because the last revision failed. Redeploy the Agent Server to apply it. |
+| Not enforced | The list could not be applied. Contact support. |
+
+## See also
+
+- [Manage an Agent Server](/langsmith/manage-agent-server)
+- [Restrict access to your LangSmith organization with an IP allowlist](/langsmith/ip-allowlist)
+- [Agent Server egress IP addresses](/langsmith/cloud-platform-features#allowlist-ip-addresses)
