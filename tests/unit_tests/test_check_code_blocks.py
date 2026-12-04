@@ -41,13 +41,28 @@ def test_python_reports_bad_indentation_with_page_line() -> None:
     [
         "client = get_client(url=<DEPLOYMENT_URL>)",
         "%pip install -qU langchain\n!pip install x\npip install y\nuv add z",
-        "loader = BoxLoader(\n    box_auth=auth,\n    ...",
+        "loader = BoxLoader(\n    box_auth=auth,\n    ...\n)",
+        "from langchain.retrievers import ...",
+        "def f(): ...",
         "await graph.ainvoke(inputs)",
     ],
 )
 def test_python_accepts_doc_conventions(code: str) -> None:
     """Placeholders, install lines, elisions, and top-level await are accepted."""
     assert failures("python", code) == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        'x: str = Field(..., description="d")\n\ndef f(:\n    pass',
+        "def g(): ...\n\ndef f(:\n    pass",
+        'print("Thinking...")\ndef f(:\n    pass',
+    ],
+)
+def test_python_ellipsis_elsewhere_does_not_hide_errors(code: str) -> None:
+    """A valid `...` in one place does not excuse a syntax error in another."""
+    assert len(failures("python", code)) == 1
 
 
 def typescript_available() -> bool:
@@ -76,10 +91,11 @@ needs_typescript = pytest.mark.skipif(
         "await graph.invoke(inputs, config);# [!code highlight]",
         'new SystemMessage(content: "You are a helpful assistant.");',
         "const s = { ...state };\nfoo(;",
+        'const status = "Thinking... please wait";\nfoo(;',
     ],
 )
 def test_js_reports_broken_blocks(code: str) -> None:
-    """Typos that #8384 fixed are reported, and spread syntax is not an elision."""
+    """Typos that #8384 fixed are reported, and other `...` does not hide errors."""
     assert len(failures("typescript", code)) == 1
 
 

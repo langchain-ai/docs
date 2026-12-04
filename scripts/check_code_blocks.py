@@ -14,8 +14,9 @@ Accepted on purpose:
 
 - `<UPPER_CASE>` placeholders, such as `get_client(url=<DEPLOYMENT_URL>)`.
 - Install lines in Python blocks: `%pip`, `!pip`, `pip`, and `uv`.
-- Blocks that elide code with `...`, such as `evaluate(..., {`. Spread syntax
-  and `...` inside a comment do not count.
+- Code elided with `...`, such as `evaluate(..., {`. A block that fails is parsed
+  again with each `...` replaced by a name, then with each `...` removed, and
+  passes if either parse succeeds. Spread syntax is left alone.
 
 Check the current branch against `origin/main`, or another base::
 
@@ -47,8 +48,7 @@ GENERATED = "src/snippets/code-samples/"
 FENCE = re.compile(r"^(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 PLACEHOLDER = re.compile(r"<([A-Z][A-Z0-9_]+)>")
 INSTALL_LINE = re.compile(r"^(\s*)(?=[%!]|pip |uv )", re.MULTILINE)
-COMMENT = re.compile(r"(#|//).*")
-ELISION = re.compile(r"\.\.\.(?![\w$\[({\"'`])")
+ELISION = re.compile(r"\.\.\.(?![\w$\[({])(,?)")
 
 # Prints [line, message] for the first syntax error in each block, or null. A
 # block passes if it parses as either .ts or .tsx, since docs mix JSX and types.
@@ -146,17 +146,27 @@ def js_errors(codes: list[str]) -> list[tuple[int, str] | None]:
     return json.loads(result.stdout)
 
 
-def check_blocks(blocks: list[Block]) -> list[Failure]:
-    """Return a failure for every block that does not parse."""
-    codes = [PLACEHOLDER.sub(r"_\1_", b.code) for b in blocks]
+def parse(blocks: list[Block], codes: list[str]) -> list[tuple[int, str] | None]:
+    """Return the first syntax error in each block's code, if any."""
+    errors = [None if b.lang in JS else python_error(c) for b, c in zip(blocks, codes, strict=True)]
     js = [i for i, b in enumerate(blocks) if b.lang in JS]
-    errors = dict(zip(js, js_errors([codes[i] for i in js]), strict=True))
-    failures = []
-    for i, block in enumerate(blocks):
-        error = errors[i] if i in errors else python_error(codes[i])
-        if error and not ELISION.search(COMMENT.sub("", block.code)):
-            failures.append(Failure(block.path, block.line + error[0], block.lang, error[1]))
-    return failures
+    for i, error in zip(js, js_errors([codes[i] for i in js]), strict=True):
+        errors[i] = error
+    return errors
+
+
+def check_blocks(blocks: list[Block]) -> list[Failure]:
+    """Return a failure for every block that does not parse, even with elisions filled in."""
+    codes = [PLACEHOLDER.sub(r"_\1_", b.code) for b in blocks]
+    errors = parse(blocks, codes)
+    for replacement in (r"_\1", ""):
+        retry = [i for i, error in enumerate(errors) if error]
+        codes_retry = [ELISION.sub(replacement, codes[i]) for i in retry]
+        for i, error in zip(retry, parse([blocks[i] for i in retry], codes_retry), strict=True):
+            if not error:
+                errors[i] = None
+    pairs = zip(blocks, errors, strict=True)
+    return [Failure(b.path, b.line + e[0], b.lang, e[1]) for b, e in pairs if e]
 
 
 def git(*args: str) -> str:
