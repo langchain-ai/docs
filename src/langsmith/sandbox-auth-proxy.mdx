@@ -999,7 +999,16 @@ The proxy injects every header in the response into the sandbox's outbound reque
 
 ### Verify callback requests
 
-`request_headers` let your endpoint check a shared secret you chose. To verify that a request came from LangSmith and was not altered in transit, check the `X-LangSmith-Signature-JWT` header. It is a JWT signed with an Ed25519 key (`alg: EdDSA`) whose public half is published at `<LANGSMITH_ENDPOINT>/.well-known/jwks.json`, selected by the token's `kid`.
+`request_headers` let your endpoint check a shared secret you chose. To verify that a request came from LangSmith and was not altered in transit, check the `X-LangSmith-Signature-JWT` header. It is a JWT signed with an Ed25519 key (`alg: EdDSA`) whose public half is published in the sandbox callback JWKS, selected by the token's `kid`. LangSmith serves the sandbox callback JWKS without authentication at `/api/v2/sandboxes/jwks.json` on your LangSmith API host, for example `https://api.smith.langchain.com/api/v2/sandboxes/jwks.json`. It lists only the keys that sign sandbox callbacks.
+
+<Warning>
+Sandbox callback keys are leaving the platform JWKS at `/.well-known/jwks.json`, which lists the keys that sign LangSmith logins and user tokens:
+
+- **Cloud**: The platform JWKS stops listing sandbox callback keys starting December 10, 2026 at 16:00 UTC. From then, callback signatures checked against the platform JWKS fail.
+- **Self-hosted**: Starting with LangSmith v0.19, the platform JWKS does not list sandbox callback keys. See [Update callback verifiers for v0.19](/langsmith/enable-self-hosted-sandboxes#update-callback-verifiers-for-v0-19).
+
+Before that change reaches you, read callback keys from the sandbox callback JWKS, or upgrade to an SDK version whose `SandboxTokenVerifier` does. Never accept a key from the sandbox callback JWKS when you verify a LangSmith login or user token.
+</Warning>
 
 | Claim | Expected value |
 |-------|----------------|
@@ -1009,7 +1018,13 @@ The proxy injects every header in the response into the sandbox's outbound reque
 | `exp` | Five minutes after issue; reject expired tokens |
 | `body_sha256` | Hex SHA-256 of the raw request body |
 
-Verify the signature against the JWKS, check every claim above, hash the body you received, and compare it to `body_sha256`. Then trust `identity` in the body.
+Verify the signature against the sandbox callback JWKS, check every claim above, hash the body you received, and compare it to `body_sha256`. Then trust `identity` in the body.
+
+The LangSmith SDKs run these checks with `SandboxTokenVerifier`: `verify_callback` in Python (install `langsmith[sandbox-auth]`), `verifyCallback` in JavaScript, and `VerifyCallback` in Go. Python SDK `langsmith` 0.16.8 or later, JavaScript SDK `langsmith` 0.14.5 or later, and Go SDK `langsmith-go` v0.35.0 or later read callback keys from the sandbox callback JWKS:
+
+- **URL**: Derived from your API URL (`LANGSMITH_ENDPOINT` by default). If you pass only a platform JWKS URL whose path is `/.well-known/jwks.json`, the verifier uses the same origin. To set the URL yourself, pass `callback_jwks_url` in Python, `callbackJwksUrl` in JavaScript, or `CallbackJWKSURL` in Go.
+- **Older LangSmith versions**: On a LangSmith version that does not serve the sandbox callback JWKS, the verifier reads callback keys from the platform JWKS instead.
+- **User tokens**: `verify_user_token`, `verifyUserToken`, and `VerifyUserToken` refuse a token whose `kid` is listed in the sandbox callback JWKS.
 
 ### Example
 
