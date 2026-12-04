@@ -2,7 +2,7 @@
 title: LangSmith CLI
 sidebarTitle: CLI
 icon: terminal-2
-description: Query and manage agent traces, runs, datasets, evaluators, experiments, insights, and threads from the terminal
+description: Query and manage agent traces, runs, datasets, evaluators, experiments, insights, and threads from the terminal or a coding agent
 ---
 
 The LangSmith CLI is a command-line tool for querying and managing your LangSmith data. It's designed for both developers and AI coding agents and outputs human-readable tables by default, with a `--format json` option for scripting. Use it when you need scriptable access to your LangSmith data, such as bulk exports, automation, or giving a coding agent direct access to your [traces, runs, and datasets](/langsmith/observability-concepts).
@@ -80,7 +80,7 @@ Querying a [SmithDB](/langsmith/smithdb-sdk-migration)-backed deployment require
 
 ## Authenticate
 
-The CLI selects an agent environment through `--project` or `LANGSMITH_PROJECT`. [Retrieve that environment's `tracer_session_name`](/langsmith/create-an-agent#use-an-environment-project) and use it for these options. Commands named `project` operate on the [backing trace storage](/langsmith/observability-concepts#agents-and-environments).
+The CLI selects an agent environment through `--project` or `LANGSMITH_PROJECT`. [Retrieve that environment's `tracer_session_name`](/langsmith/create-an-agent#use-an-environment-project) and use it for these options. Commands named `project`, such as `project list`, work with the [trace storage](/langsmith/observability-concepts#agents-and-environments) behind each agent environment, not with agents.
 
 `langsmith auth login` requires LangSmith CLI `v0.2.30` or later. `langsmith profile` commands require LangSmith CLI `v0.2.26` or later.
 
@@ -190,6 +190,29 @@ LANGSMITH_API_KEY="lsv2_..." langsmith profile create self-hosted \
 `LANGSMITH_ENDPOINT` takes precedence over a profile's `api_url`. If it is set in your shell, every profile you select resolves to that endpoint — a common cause of commands unexpectedly reaching LangSmith Cloud while a self-hosted profile is active. Unset it when working with profiles, or pass `--api-url` explicitly.
 </Warning>
 
+## Set up coding agents
+
+`langsmith setup` gives Claude Code, Cursor, and Codex the LangSmith [skills](/langsmith/skills) and the hosted [LangSmith MCP server](/langsmith/langsmith-remote-mcp). It detects the agents installed on your machine, shows what it will change, and asks before writing. Running it again changes nothing that is already set up.
+
+<Note>
+`langsmith setup` requires LangSmith CLI `v0.5.0` or later. From `v0.6.0`, it installs the [`langchain-skills`](https://github.com/langchain-ai/langchain-skills) plugin and replaces skills it installed earlier from the deprecated `langsmith-skills` package.
+</Note>
+
+```bash
+langsmith setup                        # detect agents, preview, confirm
+langsmith setup --dry-run              # show the plan only
+langsmith setup --agent cursor --yes   # one agent, no prompt
+langsmith setup --no-skills            # MCP server only (or --no-mcp for skills only)
+```
+
+| Agent | Skills | MCP server |
+| --- | --- | --- |
+| Claude Code | `langchain-skills` plugin | `langsmith`, user scope |
+| Cursor | `~/.cursor/skills/<skill>` | `langsmith` in `~/.cursor/mcp.json` |
+| Codex | `~/.codex/skills/<skill>` | `[mcp_servers.langsmith]` in `~/.codex/config.toml` |
+
+No API key is written: each agent signs in to the MCP server with OAuth. `setup` never replaces an MCP entry named `langsmith` or a skill directory it didn't write unless you pass `--force`.
+
 ## Quickstart
 
 The following commands cover the core resource types:
@@ -213,6 +236,15 @@ langsmith experiment list --dataset my-eval-set
 
 # Conversation threads
 langsmith thread list --project "<environment-tracer-session-name>"
+
+# Find what broke, then check that a fix worked
+langsmith investigate --project "<environment-tracer-session-name>"
+langsmith verify --project "<environment-tracer-session-name>" --since 2026-11-30T14:00:00Z
+
+# Turn a failing run into an example, run an experiment, and compare it with a baseline
+langsmith example create --dataset regressions --from-run <run-id>
+langsmith experiment run --dataset regressions --name candidate -- python app.py
+langsmith experiment compare baseline candidate
 
 # Sandboxes
 langsmith sandbox list
@@ -251,10 +283,17 @@ Human-readable tables:
 
 **JSON**
 
-`--format json` to pipe, script, or feed output to an agent:
+`--format json` to pipe, script, or feed output to an agent. From `v0.6.0`, `--json` is a shorthand for `--format json`:
 
   ```bash
   langsmith --format json trace list --project "<environment-tracer-session-name>"
+  langsmith trace list --project "<environment-tracer-session-name>" --json
+  ```
+
+To filter JSON output without installing `jq`, pass a jq expression with `--jq`, which implies `--format json`:
+
+  ```bash
+  langsmith trace list --project "<environment-tracer-session-name>" --jq '.[].trace_id'
   ```
 
 **Write to file**
@@ -264,6 +303,33 @@ Human-readable tables:
   ```bash
   langsmith trace list --project "<environment-tracer-session-name>" -o traces.json
   ```
+
+Stdout carries only the result. From `v0.6.0`, notes about it go to stderr: the profile and workspace in use when you have more than one profile, a list that stopped at `--limit` while more items match, and a run or trace list that searched only the default 7-day window. With `--format json` or `--jq`, each note is a JSON object with a `notice` field.
+
+<Note>
+Today, output that is piped or redirected stays human-readable, and the CLI warns on stderr. From `v1.0.0`, piped or redirected output defaults to JSON. Pass `--format` explicitly in scripts to keep the same output across the change.
+</Note>
+
+## Use the CLI from scripts and agents
+
+The CLI never waits on a prompt that a script or agent can't answer, and its errors say how to fix them.
+
+- **Destructive commands need `--yes`.** Commands that delete or overwrite data ask for confirmation in a terminal. Without a terminal, pass `--yes`. From `v0.6.0` until `v1.0.0`, a run without a terminal and without `--yes` goes ahead with a deprecation warning only if the command never prompted before or stdin supplies `y`; otherwise it refuses. From `v1.0.0`, it always refuses. An agent should confirm with the user, then rerun with `--yes`.
+- **Retry-safe creates.** From `v0.6.0`, `dataset create`, `prompt create`, and `agents create` accept `--if-not-exists`, which returns the existing resource instead of failing when it already exists.
+- **Errors name the fix.** From `v0.6.0`, unknown subcommands fail with a suggestion, and not-found, workspace, and permission errors name the command to run next, such as `langsmith workspaces list`.
+- **Exit codes.** Every failure exits `1` until `v1.0.0`. From `v0.6.0`, set `LANGSMITH_EXIT_CODES=detailed` to use the detailed codes now:
+
+| Code | Meaning |
+| --- | --- |
+| `1` | Bad input |
+| `2` | Authentication |
+| `3` | Not found |
+| `4` | Conflict or plan limit |
+| `5` | `--wait` timed out |
+| `6` | Server error or unreachable |
+| `7` | Rate limited |
+
+`langsmith docs agents` prints a task-oriented command reference for coding agents, generated from the installed version of the CLI.
 
 ## Commands
 
@@ -317,6 +383,27 @@ langsmith thread list --project "<environment-tracer-session-name>" --last-n-min
 langsmith thread get <thread-id> --project "<environment-tracer-session-name>" --full
 ```
 
+### Investigate failures and verify fixes
+
+<Note>
+Requires LangSmith CLI `v0.5.0` or later.
+</Note>
+
+`investigate` and `verify` each run a fixed set of reads and return one compact report, so an agent makes one call instead of chaining list and stats commands. With `--format json`, the suggested follow-up commands are in `.next`.
+
+`investigate` compares a window (default: the last 24 hours) with a baseline just before it (`--baseline`, default `7d`): trace count, error rate, p50 and p99 latency, and cost. It groups the newest failed runs by step and error, marks each group as new or ongoing, and lists evidence trace IDs and related open issues.
+
+```bash
+langsmith investigate --project "<environment-tracer-session-name>"
+langsmith investigate --project "<environment-tracer-session-name>" --last-n-minutes 60 --baseline 24h --format json
+```
+
+`verify` checks that failures stopped after a fix. Pass `--since` with the time the fix went live, and narrow the target failures with `--match`. Each target is reported as `fixed`, `still_failing`, `inconclusive` (too few runs to tell), or `no_traffic`, and errors that appear only after the fix are listed as `new_failures`.
+
+```bash
+langsmith verify --project "<environment-tracer-session-name>" --since 2026-11-30T14:00:00Z --match RateLimitError
+```
+
 ### Manage datasets
 
 `dataset export` exports the examples (rows) within a dataset, not the dataset metadata itself.
@@ -326,6 +413,7 @@ langsmith dataset list
 langsmith dataset list --name-contains eval
 langsmith dataset get my-dataset
 langsmith dataset create --name my-eval-set --description "QA pairs for v2"
+langsmith dataset create --name my-eval-set --if-not-exists   # v0.6.0+: returns the dataset if it exists
 langsmith dataset delete my-old-dataset --yes
 langsmith dataset export my-dataset ./data.json --limit 500
 langsmith dataset upload data.json --name new-dataset
@@ -345,22 +433,36 @@ langsmith example create --dataset my-dataset \
 langsmith example delete <example-id> --yes
 ```
 
+From `v0.6.0`, `--from-run` turns runs into examples. Each example copies the run's inputs, outputs, and attachments and keeps the run as its source. `--from-run` is repeatable, `--from-run -` reads run IDs from stdin, and `--skip-duplicates` skips runs whose inputs already match an example in the dataset. For chat and LLM datasets, the server converts each run to the dataset's format.
+
+```bash
+langsmith example create --dataset regressions --from-run <run-id> --skip-duplicates
+langsmith run list --project "<environment-tracer-session-name>" --error --jq '.[].run_id' \
+  | langsmith example create --dataset regressions --from-run - --skip-duplicates
+```
+
 ### Manage evaluators
 
 Evaluators can be offline (run against a dataset during experiments) or online (run against an agent environment). Use `--sampling-rate` to evaluate only a fraction of production runs, and `--replace` to overwrite an existing evaluator by name.
 
+From `v0.6.0`, `evaluator upload` sends the whole file unchanged, so imports and helpers are kept. The file must define `perform_eval` (Python) or `performEval` (JavaScript or TypeScript). Earlier versions require `--function`.
+
 ```bash
 langsmith evaluator list
-langsmith evaluator upload evals.py --name accuracy \
-  --function check_accuracy --dataset my-eval-set
+langsmith evaluator upload evals.py --name accuracy --dataset my-eval-set
 langsmith evaluator upload evals.py --name latency-check \
-  --function check_latency --project "<environment-tracer-session-name>" --sampling-rate 0.5
-langsmith evaluator upload evals.py --name accuracy \
-  --function check_accuracy_v2 --dataset my-eval-set --replace --yes
-langsmith evaluator delete accuracy --yes
+  --project "<environment-tracer-session-name>" --sampling-rate 0.5
+langsmith evaluator upload evals.py --name accuracy --dataset my-eval-set --replace --yes
+langsmith evaluator delete <evaluator-id> --delete-rules --yes
 ```
 
-### View experiments
+<Warning>
+From `v0.6.0`, `--function`, which uploads a single function renamed to `perform_eval`, is deprecated, and it will be removed in `v1.0.0`. Define `perform_eval` or `performEval` in the file instead.
+</Warning>
+
+<a id="view-experiments"></a>
+
+### Run and compare experiments
 
 `experiment list` shows evaluation experiments. Use [`project list`](#list-projects) for the trace-storage destinations associated with agent environments.
 
@@ -370,15 +472,38 @@ langsmith experiment list --dataset my-eval-set
 langsmith experiment get my-experiment-2024-01-15
 ```
 
+<Note>
+`experiment run` and `experiment compare` require LangSmith CLI `v0.6.0` or later.
+</Note>
+
+`experiment run` runs your app over every example in a dataset and records the results as an experiment. The command after `--` runs once per example, outside a shell. It reads the example's inputs as a JSON object on stdin, gets `LANGSMITH_EXAMPLE_ID` and `LANGSMITH_RUN_ID` in its environment, and must print its outputs as one JSON value on stdout. A non-zero exit, a timeout (`--timeout`, default 5 minutes), or output that isn't JSON records that example with an error, and the other examples still run.
+
+```bash
+langsmith experiment run --dataset my-eval-set --name baseline -- python app.py
+langsmith experiment run --dataset my-eval-set --name candidate --metadata model=gpt-5 --concurrency 8 -- python app.py
+langsmith experiment run --dataset my-eval-set --split test --evaluator correctness -- node app.js
+```
+
+The dataset's evaluators score the runs asynchronously, the same way they score experiments run with the SDK, so check scores later with `experiment get`. `--evaluator` limits scoring to the named evaluator rules. The command exits non-zero only when the experiment can't be created, recorded, or closed. Examples whose command failed are counted in `error_count`.
+
+`experiment compare` compares a candidate experiment with a baseline on the same dataset. It reports each feedback score, total cost, p50 and p99 latency, total tokens, and error rate for both experiments and the change, and lists the examples that got worse: `pass_to_fail`, `score_drop`, or `new_error`. Higher scores are treated as better. `--limit` caps the listed examples (default 20); `regression_count` is always the full count.
+
+```bash
+langsmith experiment compare baseline candidate
+langsmith experiment compare baseline candidate --jq '.feedback.correctness.delta'
+```
+
 ### Manage insights
 
-`insights` commands create, run, and read [Insights](/langsmith/insights) reports, which group an agent environment's traces into categories to surface usage patterns and failure modes. Every `insights` command needs `--project`, `--project-id`, or the `LANGSMITH_PROJECT` environment variable.
+`insights` commands create, run, and read [Insights](/langsmith/insights) configurations and their jobs, which group an agent environment's traces into categories that show usage patterns and where the agent fails. Select the environment with `--project` or `LANGSMITH_PROJECT`, set to its [`tracer_session_name`](/langsmith/create-an-agent#use-an-environment-project), or with `--project-id`, set to its [`session_id`](/langsmith/resolve-an-agent).
+
+On LangSmith Cloud, and on self-hosted installations that [run continuous Insights](/langsmith/self-host-insights-chat#check-whether-insights-runs-continuously), a configuration is an insight that categorizes new traces as they arrive. Each job builds or refreshes its categories. On other self-hosted installations, each job produces a [batch report](/langsmith/insights-batch-reports).
 
 <Note>
 `insights create`, `insights run`, and `insights config` require LangSmith CLI v0.2.60 or later.
 </Note>
 
-To create a report, define it in a JSON file:
+To create an insight or a batch report, define it in a JSON file:
 
 ```json
 {
@@ -391,21 +516,23 @@ To create a report, define it in a JSON file:
 }
 ```
 
-- **`name`** and **`summary_prompt`**: Required. The [summary prompt](/langsmith/insights#summary-prompt) is a Mustache template and must reference at least one of `{{run.inputs}}`, `{{run.outputs}}`, `{{run.error}}`, `{{run.feedback}}`, or `{{all_thread_messages}}`. The CLI does not support auto mode, so state what the report should look for in this prompt.
+- **`name`** and **`summary_prompt`**: Required. The [summary prompt](/langsmith/insights-batch-reports#summary-prompt) is a Mustache template and must reference at least one of `{{run.inputs}}`, `{{run.outputs}}`, `{{run.error}}`, `{{run.feedback}}`, or `{{all_thread_messages}}`. The CLI does not support auto mode, so state what Insights should look for in this prompt.
 - **`last_n_hours`**, or **`start_time`** and **`end_time`**: The time range to sample traces from. Use one form, not both.
 - **`model`**: `openai` (default) or `anthropic`. To pick specific models, set **`cluster_model`** and **`summary_model`** together, each to `openai`, `anthropic`, or a [model configuration](/langsmith/model-configurations) UUID. Display names are not accepted.
-- **`schedule_cron`**: A cron expression for a recurring report. The first job starts immediately, and later jobs follow the schedule. Omit it for a one-time report.
+- **`schedule_cron`**: A cron expression for a recurring batch report. The first job starts immediately, and later jobs follow the schedule. Omit it for a one-time report. With continuous Insights, scheduled jobs do not run.
 
 The file also accepts `filter`, `sample`, `hierarchy`, `partitions`, `attribute_schemas`, and `description`. Unknown fields cause an error.
 
-`insights create` saves the file as a job configuration and starts the first report. Reports run asynchronously and incur model costs. The workspace needs secrets for the selected models. Pass `--wait` to poll until the report succeeds or fails, for up to 30 minutes. Pass `--config -` to read the file from stdin.
+`insights create` saves the file as a job configuration and starts its first job. Jobs run asynchronously and incur model costs. With continuous Insights, the insight also incurs model costs for each conversation it categorizes. The workspace needs secrets for the selected models. Pass `--wait` to poll until the job succeeds or fails, for up to 30 minutes. Pass `--config -` to read the file from stdin.
+
+With continuous Insights, the insight chooses its own [sampling rate](/langsmith/insights#choose-runs). The CLI cannot set the rate or Slack updates. Use the UI instead.
 
 ```bash
 langsmith insights create --project "<environment-tracer-session-name>" --config insights.json
 langsmith insights create --project "<environment-tracer-session-name>" --config insights.json --wait
 ```
 
-`insights run` starts a new report from a saved configuration without changing the configuration or its schedule:
+`insights run` starts a new job from a saved configuration without changing the configuration. With continuous Insights, the job refreshes the insight's categories:
 
 ```bash
 langsmith insights config list --project "<environment-tracer-session-name>"
@@ -413,14 +540,14 @@ langsmith insights config list --project "<environment-tracer-session-name>" --i
 langsmith insights run <config-id> --project "<environment-tracer-session-name>" --wait
 ```
 
-`insights list` returns reports with their status and category counts. `insights get` adds the executive summary, highlighted traces, and per-category statistics:
+`insights list` returns jobs with their status and category counts. `insights get` adds the executive summary, highlighted traces, and per-category statistics:
 
 ```bash
 langsmith insights list --project "<environment-tracer-session-name>" --limit 5
 langsmith insights get <insight-id> --project "<environment-tracer-session-name>"
 ```
 
-`insights config update` replaces a configuration's name and analysis settings from a JSON file in the same format. It does not start a report. Omit `description` or `schedule_cron` to keep the current value, or set `schedule_cron` to `null` to stop the schedule. `insights config delete` removes the configuration and every report it produced.
+`insights config update` replaces a configuration's name and analysis settings from a JSON file in the same format. It does not start a job. With continuous Insights, the insight applies the new settings to conversations it analyzes from then on. Omit `description` or `schedule_cron` to keep the current value, or set `schedule_cron` to `null` to stop the schedule. `insights config delete` removes the configuration and every job it produced. With continuous Insights, it also stops categorizing new traces.
 
 ```bash
 langsmith insights config update <config-id> --project "<environment-tracer-session-name>" --config insights.json
@@ -433,11 +560,50 @@ Sandbox commands let you build snapshots, create sandboxes, execute commands, op
 
 See [Sandbox CLI](/langsmith/sandbox-cli) for the full sandbox command reference.
 
+### Trace an MCP server
+
+<Note>
+Requires LangSmith CLI `v0.6.0` or later.
+</Note>
+
+`langsmith mcp proxy` traces each tool call an MCP server handles, with no changes to the server. Register the proxy with your agent in place of the server. The agent talks to the proxy over stdio, and the proxy starts the server, or forwards to a remote server with `--url`, and passes MCP messages through unchanged. Each `tools/call` becomes a tool run with its arguments and result in `--project` (default: `LANGSMITH_PROJECT`, then `default`).
+
+```bash
+claude mcp add everything -- langsmith mcp proxy --project my-mcp -- npx -y @modelcontextprotocol/server-everything
+langsmith mcp proxy --project my-mcp --url https://mcp.example.com/mcp --header "Authorization: Bearer $TOKEN"
+```
+
+`--header` values go only to `--url`, never to LangSmith, and LangSmith credentials never go to `--url`. `--url` must use HTTPS unless the host is `localhost`, and redirects to another host are refused. Tracing never blocks the server: without LangSmith credentials, the proxy warns on stderr and runs the server untraced.
+
+<Warning>
+`--header` values are command-line arguments, so other users on a shared machine can see them in the process list while the proxy runs. Avoid passing long-lived credentials this way on shared hosts.
+</Warning>
+
 ### Manage custom apps
 
 `langsmith apps` commands scaffold, run locally, and publish [custom apps](/langsmith/custom-apps), UIs that run inside LangSmith and call the LangSmith API.
 
 See [CLI reference](/langsmith/custom-apps#cli-reference) for the full command list.
+
+### Hash a recovery password
+
+<Note>
+Requires LangSmith CLI `v0.5.1` or later.
+</Note>
+
+Generate a password hash for self-hosted [recovery admin login](/langsmith/self-host-sso-recovery), entirely offline:
+
+```bash
+langsmith auth hash-password
+```
+
+This prompts for the password and a confirmation, without echoing either to the terminal, and prints a PBKDF2-SHA256 hash in the form `pbkdf2_sha256$<iterations>$<salt>$<hash>`. No login or API key is required.
+
+For scripted use, pipe the password on stdin instead:
+
+```bash
+echo -n "$RECOVERY_PASSWORD" | langsmith auth hash-password --password-stdin
+```
 
 ### Call the LangSmith API directly
 
