@@ -619,9 +619,7 @@ def test_build_all_creates_managed_deep_agents_language_routes() -> None:
         builder.build_all()
 
         # Unversioned routes are redirects only; do not emit orphaned pages.
-        assert not (
-            fs.build_dir / "langsmith" / "managed-agents-overview.mdx"
-        ).exists()
+        assert not (fs.build_dir / "langsmith" / "managed-agents-overview.mdx").exists()
         assert not (
             fs.build_dir / "langsmith" / "managed-agents-quickstart.mdx"
         ).exists()
@@ -630,10 +628,7 @@ def test_build_all_creates_managed_deep_agents_language_routes() -> None:
             fs.build_dir / "langsmith" / "python" / "managed-agents-overview.mdx"
         ).read_text()
         js_page = (
-            fs.build_dir
-            / "langsmith"
-            / "javascript"
-            / "managed-agents-overview.mdx"
+            fs.build_dir / "langsmith" / "javascript" / "managed-agents-overview.mdx"
         ).read_text()
 
         assert "/langsmith/python/managed-agents-quickstart" in python_page

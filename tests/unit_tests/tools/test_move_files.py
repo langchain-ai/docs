@@ -126,9 +126,7 @@ class TestBuildRouteMap:
                 Path("langsmith/old.mdx"),
                 temp_dir,
             )
-        assert route_map["/langsmith/python/managed-agents-old"] == (
-            "/langsmith/old"
-        )
+        assert route_map["/langsmith/python/managed-agents-old"] == ("/langsmith/old")
 
 
 _ROUTE_MAP: dict[str, str] = {"/langsmith/old": "/langsmith/new"}
