@@ -56,7 +56,7 @@ By default, the `langsmith` release deploys the sandbox runtime alongside LangSm
   <Step title="Add KVM-capable nodes">
     Your cluster must include dedicated nodes that can run nested workloads with Linux KVM available at `/dev/kvm`.
 
-    These can be bare-metal machines or supported cloud instances with nested virtualization enabled. On AWS and GCP, use x86_64 Linux instances that expose `/dev/kvm` to the sandbox runtime.
+    These can be bare-metal machines or supported cloud instances with nested virtualization enabled. On AWS and GCP, use x86_64 Linux instances that expose `/dev/kvm` to the sandbox runtime. On AWS, Graviton bare-metal (`.metal`) instances can also run Arm64 hosts; see [Run Arm64 or mixed-architecture hosts](#optional-run-arm64-or-mixed-architecture-hosts). GCP Arm VMs cannot use nested virtualization, so they cannot run sandbox hosts.
 
     <Warning>
     On EKS, the VPC CNI addon must be **v1.21 or later**. `v1.20.0` crashes on 8th-generation
@@ -186,7 +186,7 @@ On a managed cloud cluster, the KVM-capable node pool covers these requirements.
 
 Each sandbox node needs:
 
-- **CPU architecture**: x86-64 (`amd64`). The sandbox runtime does not run on Arm nodes.
+- **CPU architecture**: x86-64 (`amd64`), or Arm64 (`arm64`) from LangSmith Helm chart version 0.19.0-rc.18. To run both in one cluster, see [Run Arm64 or mixed-architecture hosts](#optional-run-arm64-or-mixed-architecture-hosts).
 - **Hardware virtualization**: Virtualization extensions enabled in the firmware, the KVM kernel module loaded, and `/dev/kvm` present.
 - **cgroup v2**: The unified cgroup hierarchy with the `cpu` controller available. The sandbox runtime uses it to enforce per-sandbox CPU limits.
 - **TUN/TAP and FUSE**: `/dev/net/tun` for sandbox network interfaces and `/dev/fuse` for the JuiceFS mount.
@@ -482,6 +482,59 @@ sandboxes:
 ```
 
 For requirements, the bypass list, proxy authentication, CA trust for an HTTPS proxy, and security considerations, see [Route Sandbox egress through a forward proxy](/langsmith/self-host-sandbox-egress-proxy).
+
+## Optional: run Arm64 or mixed-architecture hosts
+
+<Note>
+Arm64 sandbox hosts and host pools require LangSmith Helm chart version 0.19.0-rc.18 or later.
+</Note>
+
+Sandbox hosts run on `amd64` or `arm64` nodes. Each sandbox runs on hosts of one architecture: its image or snapshot must be built for that architecture, and a memory snapshot resumes only on the architecture where it was captured.
+
+To run every host on Arm64, point the host node selector at Arm64 nodes and set the default architecture:
+
+```yaml
+sandboxes:
+  guestArchitecture: "arm64"
+  sandboxHost:
+    deployment:
+      nodeSelector:
+        kubernetes.io/arch: "arm64"
+        sandbox.langsmith.com/host: "true"
+```
+
+To run both architectures, keep the default hosts on one architecture and add a host pool for the other. Each pool is its own `sandbox-host` Deployment, named `<default name>-<pool>`, on its own nodes:
+
+```yaml
+sandboxes:
+  guestArchitecture: "amd64"
+  sandboxHost:
+    deployment:
+      nodeSelector:
+        kubernetes.io/arch: "amd64"
+        sandbox.langsmith.com/host: "true"
+    pools:
+      arm64:
+        enabled: true
+        deployment:
+          nodeSelector:
+            kubernetes.io/arch: "arm64"
+            sandbox.langsmith.com/host: "true"
+```
+
+- `sandboxes.guestArchitecture` names the default hosts' architecture. Sandboxes that do not request an architecture, and snapshot builds, run on hosts of it. The chart requires it once a pool is enabled.
+- A pool inherits the default hosts' `deployment` and `autoscaling` settings and overrides what it sets: maps merge key by key, and lists and scalars replace. Its `deployment.nodeSelector` replaces the default's. Set the pool's `cacheDirs` when its nodes keep the JuiceFS cache on other paths.
+- Taint the pool's nodes like the default's (`sandbox.langsmith.com/host=true:NoSchedule`), or set the pool's `deployment.tolerations`.
+- With autoscaling enabled, each pool scales between its own `minReplicas` and `maxReplicas`. The default hosts must keep at least one replica.
+- `sandboxes.sandboxHost.pdb` covers every pool with one budget, so node drains evict one host at a time across all pools.
+- If you mirror images, copy every platform of the `sandbox-host` image, for example with `crane copy --all-platforms`.
+
+To add a pool to an existing installation:
+
+1. Set `sandboxes.guestArchitecture` to the architecture of your current hosts, and upgrade to a chart version that supports pools. Wait until every `sandbox-host` pod runs the new release.
+2. Add the pool's nodes, then enable the pool and upgrade again.
+
+To remove a pool, set `enabled: false` and upgrade. Do not delete a pool's Deployment with `kubectl delete --cascade=orphan`: the default `sandbox-host` Deployment would adopt the orphaned ReplicaSet and scale it down.
 
 ## Verify the installation
 
