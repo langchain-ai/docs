@@ -57,10 +57,10 @@ class TestRouteForms:
 
     def test_managed_deep_agents_page(self) -> None:
         """Test a Managed Deep Agents page is reached by its language routes."""
-        assert _route_forms(Path("langsmith/managed-deep-agents-cli.mdx")) == {
-            "unversioned": "/langsmith/managed-deep-agents-cli",
-            "python": "/langsmith/python/managed-deep-agents-cli",
-            "javascript": "/langsmith/javascript/managed-deep-agents-cli",
+        assert _route_forms(Path("langsmith/managed-agents-cli.mdx")) == {
+            "unversioned": "/langsmith/managed-agents-cli",
+            "python": "/langsmith/python/managed-agents-cli",
+            "javascript": "/langsmith/javascript/managed-agents-cli",
         }
 
 
@@ -122,11 +122,11 @@ class TestBuildRouteMap:
         """Test language links collapse to the path when the destination has none."""
         with temp_directory([]) as temp_dir:
             route_map = _build_route_map(
-                Path("langsmith/managed-deep-agents-old.mdx"),
+                Path("langsmith/managed-agents-old.mdx"),
                 Path("langsmith/old.mdx"),
                 temp_dir,
             )
-        assert route_map["/langsmith/python/managed-deep-agents-old"] == (
+        assert route_map["/langsmith/python/managed-agents-old"] == (
             "/langsmith/old"
         )
 

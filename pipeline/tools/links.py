@@ -121,9 +121,8 @@ def _route_forms(rel_path: Path) -> dict[str, str]:
             "unversioned": f"/{route}",
             **{lang: f"/oss/{lang}/{rest}" for lang in _LANGUAGES},
         }
-    if rel_path.parent.as_posix() == "langsmith" and (
-        rel_path.name.startswith("managed-agents")
-        or rel_path.name.startswith("managed-deep-agents")
+    if rel_path.parent.as_posix() == "langsmith" and rel_path.name.startswith(
+        ("managed-agents", "managed-deep-agents")
     ):
         sub = route.removeprefix("langsmith/")
         return {

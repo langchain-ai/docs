@@ -591,10 +591,7 @@ class DocumentationBuilder:
         name = relative_path.name
         return (
             relative_path.parent == Path("langsmith")
-            and (
-                name.startswith("managed-agents")
-                or name.startswith("managed-deep-agents")
-            )
+            and name.startswith(("managed-agents", "managed-deep-agents"))
             and relative_path.suffix.lower() in {".md", ".mdx"}
         )
 
