@@ -1,28 +1,30 @@
 ---
-title: Dreaming and memory
+title: Dreaming
 sidebarTitle: Dreaming
-description: Use native user memory on its own, or schedule an agent to consolidate notes or review traces.
+description: Schedule an agent to consolidate conversation notes or review recent traces.
 ---
 
 import ManagedDeepAgentsPublicBetaNote from '/snippets/langsmith/managed-agents-public-beta-note.mdx';
 
-Dreaming is an optional, scheduled workflow for maintaining [user memory](/langsmith/managed-deep-agents-memory). You can use native memory without dreaming: the agent can save and read durable notes during conversations. When the user memory layer is mounted, Managed Deep Agents loads `/memories/user/AGENTS.md` automatically. The agent reads other memory files on demand. Enabling memory does not create a schedule or review traces.
+Dreaming is an optional workflow that revisits an agent's past work on a schedule. It builds on [user memory](/langsmith/managed-deep-agents-memory), which doesn't require a dreaming schedule.
 
 <ManagedDeepAgentsPublicBetaNote />
 
-## Choose a dreaming pattern
+## Dreaming patterns
 
-Both patterns use the same native memory layer. Choose a pattern based on what the scheduled run should read:
+Use either pattern on its own, or combine them:
 
 - **Consolidate notes**: Capture preferences, corrections, and decisions during conversations. Consolidate those notes on a schedule without replaying traces. Use this pattern when the agent can capture the information as it works.
 - **Review traces**: Read recent traces on a schedule to find durable information the agent did not capture during conversations. Use this pattern when you already collect per-user traces and can control which data the model sees.
+
+If you use both, consolidate captured notes first, then use trace review to fill gaps. Check existing memory before saving anything from a trace.
 
 ## Consolidate notes overnight
 
 The [Persistent Agent sample](https://github.com/langchain-samples/Persistent-Agent/blob/main/skills/dreaming/SKILL.md) uses a per-user buffer and a nightly consolidation schedule. To adapt the pattern:
 
 1. In private conversations, have the agent append short notes to `/memories/user/buffer.md`. Record the source and date, and distinguish what the user said from what the agent inferred.
-2. Run a consolidation prompt on a schedule owned by that user, with their user memory mounted. Deduplicate the buffered notes, keep essential preferences and topic pointers in `/memories/user/AGENTS.md`, and put details in topic files under `/memories/user/`.
+2. Run a consolidation prompt on a schedule owned by that user, with their user memory mounted. Deduplicate the buffered notes and merge what is worth keeping into user memory.
 3. Verify that the notes were saved before removing processed entries from the buffer. Preserve new or unresolved entries for a later run.
 
 The buffer filename is a choice in the sample, not a Managed Deep Agents requirement.
@@ -55,25 +57,7 @@ DREAM_TRACE_PROJECTS='{"<principal-id>": "<project-id>"}'
 
 ### Add personal memory
 
-Declare [user memory](/langsmith/managed-agents-memory) at the project root:
-
-:::python
-```python memory.py
-from managed_deepagents import MemoryLayer, define_memory
-
-memory = define_memory(user=MemoryLayer())
-```
-:::
-
-:::js
-```ts memory.ts
-import { defineMemory, memoryLayer } from "managed-deepagents";
-
-export const memory = defineMemory({ user: memoryLayer() });
-```
-:::
-
-Scheduled runs have no channel event, so select user memory in the agent factory when a run has no channel origin (such as scheduled runs and Studio). When you omit `memory` on channel runs, the default access rules mount user memory in Slack direct messages but not in shared channels. Requiring an interrupt on `schedule_dreaming` prompts for approval before creating a schedule:
+[Enable user memory](/langsmith/managed-agents-memory#enable-memory) at the project root. Scheduled runs have no channel origin, so the factory below explicitly mounts user memory for those runs without overriding channel access rules. The `schedule_dreaming` interrupt asks for approval before creating a schedule:
 
 :::python
 ```python agent.py
@@ -120,8 +104,6 @@ export function agent(runtime: ManagedServerRuntime) {
 }
 ```
 :::
-
-LangSmith Managed Agents always mounts the signed-in person's memory, so a prompt cannot read someone else's.
 
 ### Add the tools
 
@@ -300,7 +282,7 @@ To read the proposals, ask the agent to show the file in a signed-in Studio conv
 
 Deployed instructions and skills are read-only at runtime. To apply a proposal, edit `instructions.md` or the skill in your project. Test the change with [evals](/langsmith/managed-deep-agents-evals), then redeploy.
 
-## Extend the pattern
+### Extend the pattern
 
 - Review a week of traces instead of a day by changing the cron and the query window.
 - Add a [skill](/langsmith/managed-agents-skills) defining what is worth remembering so reviews stay consistent.
