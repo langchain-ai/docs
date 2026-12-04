@@ -96,8 +96,9 @@ def _route_forms(rel_path: Path) -> dict[str, str]:
       explicit `/oss/python/langchain/x` and `/oss/javascript/langchain/x`.
     - Language-specific OSS pages (`oss/python/x`) are reached by
       `/oss/python/x` and, in the Python build, by the unversioned `/oss/x`.
-    - Managed Deep Agents pages are reached by `/langsmith/managed-deep-agents*`
-      and by their `/langsmith/{python,javascript}/...` routes.
+    - Managed Agents pages are reached by `/langsmith/managed-agents*` (and the
+      legacy `/langsmith/managed-deep-agents*` prefix while those files still
+      exist) and by their `/langsmith/{python,javascript}/...` routes.
     - Everything else, including Deep Agents Code and OpenWiki, is reached by
       its path alone.
 
@@ -120,8 +121,9 @@ def _route_forms(rel_path: Path) -> dict[str, str]:
             "unversioned": f"/{route}",
             **{lang: f"/oss/{lang}/{rest}" for lang in _LANGUAGES},
         }
-    if rel_path.parent.as_posix() == "langsmith" and rel_path.name.startswith(
-        "managed-deep-agents"
+    if rel_path.parent.as_posix() == "langsmith" and (
+        rel_path.name.startswith("managed-agents")
+        or rel_path.name.startswith("managed-deep-agents")
     ):
         sub = route.removeprefix("langsmith/")
         return {

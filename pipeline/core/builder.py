@@ -226,7 +226,7 @@ class DocumentationBuilder:
 
         pattern = (
             r'(\[.*?\]\(|\bhref="|")'
-            r'(/langsmith/managed-deep-agents[^"\)\s]*)'
+            r'(/langsmith/(?:managed-agents|managed-deep-agents)[^"\)\s]*)'
             r'(["\)\s])'
         )
         return re.sub(pattern, rewrite_link, content)
@@ -579,19 +579,27 @@ class DocumentationBuilder:
             logger.debug("Built JavaScript version: oss/javascript/%s", oss_relative)
 
     def is_managed_deep_agents_file(self, file_path: Path) -> bool:
-        """Return whether a source file is a Managed Deep Agents page."""
+        """Return whether a source file is a Managed Agents page.
+
+        Pages use the ``managed-agents*`` filename prefix. The method name keeps
+        the historical ``managed_deep_agents`` spelling for call-site stability.
+        """
         try:
             relative_path = file_path.absolute().relative_to(self.src_dir.absolute())
         except ValueError:
             return False
+        name = relative_path.name
         return (
             relative_path.parent == Path("langsmith")
-            and relative_path.name.startswith("managed-deep-agents")
+            and (
+                name.startswith("managed-agents")
+                or name.startswith("managed-deep-agents")
+            )
             and relative_path.suffix.lower() in {".md", ".mdx"}
         )
 
     def _build_managed_deep_agents_variants(self, file_path: Path) -> None:
-        """Build Python and JavaScript routes for a Managed Deep Agents page."""
+        """Build Python and JavaScript routes for a Managed Agents page."""
         relative_path = file_path.absolute().relative_to(self.src_dir.absolute())
         langsmith_relative = relative_path.relative_to("langsmith")
         for language, output_name in self.language_url_names.items():
@@ -600,27 +608,28 @@ class DocumentationBuilder:
             )
             if self._build_single_file_to_path(file_path, output_path, language):
                 logger.debug(
-                    "Built Managed Deep Agents %s version: %s",
+                    "Built Managed Agents %s version: %s",
                     output_name,
                     langsmith_relative,
                 )
 
     def _build_managed_deep_agents_versions(self) -> None:
-        """Build language-specific routes for all Managed Deep Agents pages."""
+        """Build language-specific routes for all Managed Agents pages."""
         langsmith_dir = self.src_dir / "langsmith"
         if not langsmith_dir.exists():
             return
-        for file_path in langsmith_dir.glob("managed-deep-agents*.mdx"):
-            self._build_managed_deep_agents_variants(file_path)
+        for pattern in ("managed-agents*.mdx", "managed-deep-agents*.mdx"):
+            for file_path in langsmith_dir.glob(pattern):
+                self._build_managed_deep_agents_variants(file_path)
 
     def _build_unversioned_file(self, file_path: Path, relative_path: Path) -> None:
         """Build an unversioned file (langsmith).
 
-        Managed Deep Agents pages only emit language-prefixed routes
+        Managed Agents pages only emit language-prefixed routes
         (``langsmith/python/...`` and ``langsmith/javascript/...``). The
-        unversioned ``/langsmith/managed-deep-agents*`` URLs redirect to the
+        unversioned ``/langsmith/managed-agents*`` URLs redirect to the
         Python routes via ``docs.json`` so Mintlify does not serve orphaned
-        pages outside the Managed Deep Agents nav.
+        pages outside the Managed Agents nav.
 
         Args:
             file_path: Path to the source file.
@@ -1016,7 +1025,7 @@ class DocumentationBuilder:
             file_path
             for file_path in self._safe_source_files(src_path)
             if not self.is_shared_file(file_path)
-            # Managed Deep Agents emit language-prefixed routes only
+            # Managed Agents emit language-prefixed routes only
             # (see `_build_managed_deep_agents_versions`).
             and not self.is_managed_deep_agents_file(file_path)
         ]
