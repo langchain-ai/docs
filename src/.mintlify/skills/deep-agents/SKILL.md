@@ -12,7 +12,7 @@ metadata:
 
 Deep Agents is the agent harness for complex, multi-step work: planning, a virtual filesystem for context, subagent delegation, and long-term memory. It is built on [LangChain](https://docs.langchain.com/oss/langchain/overview) and the [LangGraph](https://docs.langchain.com/oss/langgraph/overview) runtime.
 
-Start with [Managed Agents](/langsmith/managed-deep-agents-overview): a managed open-source harness for agents that plan, use tools, delegate to subagents, and work over long horizons. Alternatively, for maximum flexibility while using the same Deep Agents harness, use the [Deep Agents SDK](/oss/deepagents/overview#self-host-with-the-sdk) and host agents yourself, or run a custom [Agent Server](/langsmith/agent-server).
+Start with [Managed Agents](/langsmith/managed-agents-overview): a managed open-source harness for agents that plan, use tools, delegate to subagents, and work over long horizons. Alternatively, for maximum flexibility while using the same Deep Agents harness, use the [Deep Agents SDK](/oss/deepagents/overview#self-host-with-the-sdk) and host agents yourself, or run a custom [Agent Server](/langsmith/agent-server).
 
 ## When to use
 
@@ -87,7 +87,7 @@ deepagents
 
 ## Key documentation
 
-- [Managed Agents](https://docs.langchain.com/langsmith/managed-deep-agents-overview)—Build deep agents with managed deployment infrastructure
+- [Managed Agents](https://docs.langchain.com/langsmith/managed-agents-overview)—Build deep agents with managed deployment infrastructure
 - [Overview](https://docs.langchain.com/oss/python/deepagents/overview)—Harness overview and Managed vs self-host decision
 - [SDK quickstart](https://docs.langchain.com/oss/python/deepagents/quickstart)—The same deep agents harness, self-hosted
 - [Customization](https://docs.langchain.com/oss/python/deepagents/customization)—Configure models, tools, and behavior
