@@ -11,9 +11,9 @@ import pytest
 from scripts import check_code_blocks as checker
 
 
-def block(lang: str, code: str) -> checker.Block:
-    """Build a block that starts on line 10 of a page."""
-    return checker.Block("page.mdx", 10, lang, code)
+def failures(lang: str, code: str) -> list[checker.Failure]:
+    """Check one block that starts on line 10 of a page."""
+    return checker.check_blocks([checker.Block("page.mdx", 10, lang, code)])
 
 
 def test_extract_blocks_dedents_and_keeps_line_numbers() -> None:
@@ -32,9 +32,8 @@ def test_extract_blocks_skips_fences_nested_in_longer_fences() -> None:
 
 def test_python_reports_bad_indentation_with_page_line() -> None:
     """An unindented function body fails, reported at its line in the page."""
-    failure = checker.check_python(block("python", "def f():\npass\n"))
-    assert failure is not None
-    assert failure.line == 11
+    [failure] = failures("python", "def f():\n# Your code here...\npass\n")
+    assert failure.line == 12
 
 
 @pytest.mark.parametrize(
@@ -42,19 +41,13 @@ def test_python_reports_bad_indentation_with_page_line() -> None:
     [
         "client = get_client(url=<DEPLOYMENT_URL>)",
         "%pip install -qU langchain\n!pip install x\npip install y\nuv add z",
-        "evaluate(target, data=d, ...,)\nf(a=1, ...)",
+        "loader = BoxLoader(\n    box_auth=auth,\n    ...",
         "await graph.ainvoke(inputs)",
     ],
 )
 def test_python_accepts_doc_conventions(code: str) -> None:
     """Placeholders, install lines, elisions, and top-level await are accepted."""
-    assert checker.check_python(block("python", code)) is None
-
-
-def test_python_ellipsis_in_comment_does_not_hide_errors() -> None:
-    """`# Your code here...` is a comment, not an elision."""
-    code = "def f():\n# Your code here...\npass\n"
-    assert checker.check_python(block("python", code)) is not None
+    assert failures("python", code) == []
 
 
 def typescript_available() -> bool:
@@ -82,11 +75,12 @@ needs_typescript = pytest.mark.skipif(
         "awwait dbOwnTable.addDocuments(moreDocs);",
         "await graph.invoke(inputs, config);# [!code highlight]",
         'new SystemMessage(content: "You are a helpful assistant.");',
+        "const s = { ...state };\nfoo(;",
     ],
 )
 def test_js_reports_broken_blocks(code: str) -> None:
-    """Typos that #8384 fixed are reported."""
-    assert len(checker.check_js([block("typescript", code)])) == 1
+    """Typos that #8384 fixed are reported, and spread syntax is not an elision."""
+    assert len(failures("typescript", code)) == 1
 
 
 @needs_typescript
@@ -102,4 +96,4 @@ def test_js_reports_broken_blocks(code: str) -> None:
 )
 def test_js_accepts_doc_conventions(code: str) -> None:
     """Spread, JSX in a TypeScript fence, placeholders, and elisions are accepted."""
-    assert checker.check_js([block("typescript", code)]) == []
+    assert failures("typescript", code) == []

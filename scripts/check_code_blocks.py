@@ -14,7 +14,8 @@ Accepted on purpose:
 
 - `<UPPER_CASE>` placeholders, such as `get_client(url=<DEPLOYMENT_URL>)`.
 - Install lines in Python blocks: `%pip`, `!pip`, `pip`, and `uv`.
-- Blocks that elide code with `...`, such as `evaluate(..., {`.
+- Blocks that elide code with `...`, such as `evaluate(..., {`. Spread syntax
+  and `...` inside a comment do not count.
 
 Check the current branch against `origin/main`, or another base::
 
@@ -42,17 +43,17 @@ from dataclasses import dataclass
 
 PYTHON = {"python", "py"}
 JS = {"typescript", "ts", "tsx", "javascript", "js", "jsx"}
-FENCE = re.compile(r"^(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 GENERATED = "src/snippets/code-samples/"
+FENCE = re.compile(r"^(?P<indent>[ \t]*)(?P<fence>`{3,}|~{3,})(?P<info>.*)$")
 PLACEHOLDER = re.compile(r"<([A-Z][A-Z0-9_]+)>")
-JS_ELISION = re.compile(r"\.\.\.(?![\w$\[({\"'`])")
-JS_COMMENT = re.compile(r"//.*|/\*[\s\S]*?\*/")
-PY_COMMENT = re.compile(r"#.*")
-PY_SHELL = re.compile(r"^(\s*)(?=[%!]|pip |uv )", re.MULTILINE)
+INSTALL_LINE = re.compile(r"^(\s*)(?=[%!]|pip |uv )", re.MULTILINE)
+COMMENT = re.compile(r"(#|//).*")
+ELISION = re.compile(r"\.\.\.(?![\w$\[({\"'`])")
 
+# Prints [line, message] for the first syntax error in each block, or null. A
+# block passes if it parses as either .ts or .tsx, since docs mix JSX and types.
 TS_PARSE = """
 const ts = require("typescript");
-const blocks = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const firstError = (code, ext) => {
   const { diagnostics } = ts.transpileModule(code, {
     fileName: "block." + ext,
@@ -62,18 +63,17 @@ const firstError = (code, ext) => {
   const d = diagnostics.find((x) => x.file && x.start !== undefined);
   if (!d) return null;
   const { line } = d.file.getLineAndCharacterOfPosition(d.start);
-  return { line, message: ts.flattenDiagnosticMessageText(d.messageText, " ") };
+  return [line, ts.flattenDiagnosticMessageText(d.messageText, " ")];
 };
-// Blocks often mix JSX and type annotations, so a block passes if it parses as
-// either .ts or .tsx.
-const out = blocks.map((code) => firstError(code, "ts") && firstError(code, "tsx"));
-process.stdout.write(JSON.stringify(out));
+const blocks = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const errors = blocks.map((code) => firstError(code, "ts") && firstError(code, "tsx"));
+process.stdout.write(JSON.stringify(errors));
 """
 
 
 @dataclass(frozen=True)
 class Block:
-    """A fenced code block in an MDX file."""
+    """A fenced code block in an MDX file. `line` is its first line of code."""
 
     path: str
     line: int
@@ -83,7 +83,7 @@ class Block:
 
 @dataclass(frozen=True)
 class Failure:
-    """A block that does not parse."""
+    """A syntax error, at its line in the MDX file."""
 
     path: str
     line: int
@@ -106,39 +106,33 @@ def extract_blocks(text: str, path: str = "") -> list[Block]:
         end = i + 1
         while end < len(lines) and not close.match(lines[end]):
             end += 1
-        info = match["info"].split()
-        lang = info[0].lower() if info else ""
+        lang = (match["info"].split() or [""])[0].lower()
         if lang in PYTHON or lang in JS:
             code = textwrap.dedent("\n".join(lines[i + 1 : end]))
-            code = "\n".join(line.rstrip() for line in code.splitlines())
             blocks.append(Block(path, i + 2, lang, code))
         i = end + 1
     return blocks
 
 
-def check_python(block: Block) -> Failure | None:
-    """Parse a Python block and return its first syntax error."""
-    code = PY_SHELL.sub(r"\1# ", PLACEHOLDER.sub(r"_\1_", block.code))
-    code = "\n" * (block.line - 1) + code
+def python_error(code: str) -> tuple[int, str] | None:
+    """Return the 0-based line and message of the first syntax error, if any."""
+    code = INSTALL_LINE.sub(r"\1# ", code)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", SyntaxWarning)
-            compile(code, block.path, "exec", ast.PyCF_ONLY_AST | ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+            compile(code, "<block>", "exec", ast.PyCF_ONLY_AST | ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
     except SyntaxError as err:
-        if "..." in PY_COMMENT.sub("", block.code):
-            return None
-        return Failure(block.path, err.lineno or block.line, block.lang, err.msg)
+        return (err.lineno or 1) - 1, err.msg
     return None
 
 
-def check_js(blocks: list[Block]) -> list[Failure]:
-    """Parse JavaScript and TypeScript blocks with the TypeScript parser."""
-    if not blocks:
+def js_errors(codes: list[str]) -> list[tuple[int, str] | None]:
+    """Return the first syntax error in each block, parsed by TypeScript."""
+    if not codes:
         return []
-    payload = [PLACEHOLDER.sub(r"_\1_", b.code) for b in blocks]
     result = subprocess.run(
         ["node", "-e", TS_PARSE],
-        input=json.dumps(payload),
+        input=json.dumps(codes),
         capture_output=True,
         text=True,
         check=False,
@@ -149,20 +143,20 @@ def check_js(blocks: list[Block]) -> list[Failure]:
             "  npm install --no-save --prefix /tmp/ts typescript@5.9.3\n"
             "  export NODE_PATH=/tmp/ts/node_modules\n\n" + result.stderr
         )
-    failures = []
-    for block, diag in zip(blocks, json.loads(result.stdout), strict=True):
-        if diag and not JS_ELISION.search(JS_COMMENT.sub("", block.code)):
-            failures.append(
-                Failure(block.path, block.line + diag["line"], block.lang, diag["message"])
-            )
-    return failures
+    return json.loads(result.stdout)
 
 
 def check_blocks(blocks: list[Block]) -> list[Failure]:
     """Return a failure for every block that does not parse."""
-    failures = [f for b in blocks if b.lang in PYTHON and (f := check_python(b))]
-    failures += check_js([b for b in blocks if b.lang in JS])
-    return sorted(failures, key=lambda f: (f.path, f.line))
+    codes = [PLACEHOLDER.sub(r"_\1_", b.code) for b in blocks]
+    js = [i for i, b in enumerate(blocks) if b.lang in JS]
+    errors = dict(zip(js, js_errors([codes[i] for i in js]), strict=True))
+    failures = []
+    for i, block in enumerate(blocks):
+        error = errors[i] if i in errors else python_error(codes[i])
+        if error and not ELISION.search(COMMENT.sub("", block.code)):
+            failures.append(Failure(block.path, block.line + error[0], block.lang, error[1]))
+    return failures
 
 
 def git(*args: str) -> str:
@@ -183,8 +177,7 @@ def changed_blocks(base: str) -> list[Block]:
         show = subprocess.run(
             ["git", "show", f"{merge_base}:{path}"], capture_output=True, text=True, check=False
         )
-        if show.returncode == 0:
-            old_code.update(b.code for b in extract_blocks(show.stdout))
+        old_code.update(b.code for b in extract_blocks(show.stdout))
     blocks = []
     for path in paths:
         if os.path.exists(path):
