@@ -1,0 +1,41 @@
+---
+title: Benchmarks
+sidebarTitle: Benchmarks
+mode: "wide"
+description: Compare Deep Agents with Claude Code, Codex, and Pi on coding and professional-work benchmarks, using frontier models from Anthropic and OpenAI and the open-weight Kimi K3.1 Pro.
+---
+
+import { DeepAgentsBenchmarkChart } from '/snippets/deepagents-benchmark-chart.jsx';
+
+This page compares Deep Agents with other agent harnesses on two terminal-based coding benchmarks and two professional-work benchmarks. Each frontier model, Claude Opus 5.5 (med) and GPT-6.1 Sol (med), runs in its provider's native harness, in Deep Agents, and in [Pi](https://github.com/badlogic/pi-mono), another provider-agnostic harness. The open-weight Kimi K3.1 Pro (med) runs in all four harnesses: Claude Code, Codex, Deep Agents, and Pi.
+
+Deep Agents is competitive with provider-native harnesses on frontier models, often at a lower cost for a comparable score. It is inference provider and model-agnostic, delivering strong performance on open-weight models with no extra configuration. Deep Agents is also general-purpose, performing well on coding and non-coding tasks with no custom system prompt or benchmark-specific tuning.
+
+## Results
+
+Color shows the model and shape shows the harness. Deep Agents is the filled circle, and competing harnesses are outlined. Compare harnesses within a color: scores and costs are not comparable across models. Hover over a point for exact values.
+
+<DeepAgentsBenchmarkChart />
+
+<Note>
+Some harnesses exhibit substantial variation in relative performance across benchmarks. This often reflects differences in the thoroughness with which they verify their work. Harnesses that take a more economical approach may perform well when success criteria are explicit but underperform on benchmarks that reward more exhaustive self-verification.
+</Note>
+
+## Methodology
+
+- **Harness configuration**: Deep Agents runs `create_deep_agent` with a local shell [backend](/oss/deepagents/backends) rooted at the task's working directory and a web search tool. It sets no custom system prompt. Beyond the defaults, we add [model retries](/oss/deepagents/fault-tolerance#retries) and prompt-cache keep-alive pings. See [Going to production](/oss/deepagents/going-to-production) for additional middleware that are useful in a production context.
+- **Benchmarks**: Terminal-Bench 4.0 (CPU-only dataset) and a 41-task subset of Terminal-Bench Science 0.1 for coding, and, for professional work, 48 tasks of APEX-Agents 1.1 (16 each in investment banking, law, and management consulting) and 40 legal tasks of [Harvey LAB](https://github.com/harveyai/harvey-labs) (16 analysis, 14 drafting, and 10 review tasks, spread across practice areas)[^harvey-tasks]. All run through [Harbor](https://github.com/harbor-framework/harbor) from the [Deep Agents eval workflow](https://github.com/langchain-ai/deepagents/actions/workflows/harbor.yml). Every run uses medium reasoning effort and three trials per task. On APEX-Agents, every harness gets the benchmark's MCP tools for documents, files, calendar, chat, and code execution; Harvey LAB provides documents as local files.
+- **Score**: The fraction of a task's trials that pass, averaged across tasks. Trials that error before the verifier runs are dropped. On APEX-Agents, a GLM 5.3 judge grades each answer against the task's rubric, and a trial passes only if it meets every criterion. On Harvey LAB, Harvey's default Claude Sonnet 4.6 judge grades each deliverable against a rubric of 23 to 55 criteria, and the score is the fraction of criteria met, because almost no trial meets all of them. Trials that error partway through are dropped even if the grader ran.
+- **Cost**: Estimated from each model call's token usage at the provider's list prices (Fireworks for Kimi K3.1 Pro). Each task's cost is the mean over its trials, and the plots show the median task.
+- **Task sets**: A task is kept only if every harness for that model has a scored trial on it. On Terminal-Bench 4.0 that leaves 57 tasks for Opus 5.5, 58 for Sol, and 56 for Kimi K3.1 Pro. On a 41-task subset of Terminal-Bench Science[^tbs-subset], 39 tasks for Opus 5.5, 40 for Sol, and 38 for Kimi K3.1 Pro. On APEX-Agents, 38 tasks for Opus 5.5, and 39 each for Sol and Kimi K3.1 Pro. On Harvey LAB, 36 tasks for Opus 5.5 and Sol and 33 for Kimi K3.1 Pro. Four tasks were not supported due to a sandbox snapshot failure in our evaluation environment.
+- **Error bars**: One standard error, with the task set held fixed. Score differences under about five points are within run-to-run noise.
+
+## See also
+
+- [Models](/oss/deepagents/models): supported models and the Deep Agents eval suite
+- [Harness profiles](/oss/deepagents/profiles): per-provider and per-model tuning
+- [Comparison with Claude Agent SDK](/oss/deepagents/comparison)
+
+[^harvey-tasks]: We sampled the 40 tasks from Harvey LAB's 1,251 tasks with a fixed random seed. We kept tasks with a single deliverable, at most 10 source documents, and at most 45 rubric criteria (55 for drafting tasks), then filled quotas of 16 analysis, 14 drafting, and 10 review tasks, taking no more than two tasks from any practice area.
+
+[^tbs-subset]: The subset leaves out tasks that could not run in our evaluation environment and tasks that every Opus 5.5 and Sol harness passed or failed alike in full-benchmark runs, since they do not separate harnesses.
