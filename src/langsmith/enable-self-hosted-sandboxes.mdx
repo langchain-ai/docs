@@ -540,6 +540,26 @@ To add a pool to an existing installation:
 
 To remove a pool, set `enabled: false` and upgrade. Do not delete a pool's Deployment with `kubectl delete --cascade=orphan`: the default `sandbox-host` Deployment would adopt the orphaned ReplicaSet and scale it down.
 
+### Move the default hosts to new nodes
+
+A pool cannot replace the default hosts. They report every pool's hosts to LangSmith, so the chart always runs them and requires at least one replica while any pool is enabled. To move them to new nodes, such as a newer CPU generation of the same architecture, change their own node selector:
+
+```yaml
+sandboxes:
+  sandboxHost:
+    deployment:
+      nodeSelector:
+        kubernetes.io/arch: "amd64"
+        sandbox.langsmith.com/host: "true"
+        node.kubernetes.io/instance-type: "<new instance type>"
+```
+
+The `sandbox-host` Deployment then replaces hosts one at a time, and each stopping host attempts to save its sandboxes' memory first. Memory saved on the old CPU resumes only while a host of that CPU model is ready; after the last one stops, those sandboxes boot from their disks without their memory state. Validate the move first, as described in [Validate a transition before rollout](/langsmith/self-host-sandbox-operations#validate-a-transition-before-rollout).
+
+To run the new nodes beside the old ones first, add them as a temporary pool. When you are ready, point the default hosts' node selector at the new nodes, for example at the `sandbox.langsmith.com/host-pool: <pool>` label they already carry, and disable the pool in the same upgrade. Disabling a pool deletes its Deployment, which stops all of its hosts at once rather than one at a time, outside `sandboxes.sandboxHost.pdb`; each host still attempts to save its sandboxes' memory before it exits.
+
+Keep the default hosts on the same architecture. To bring in another architecture, add a pool for it, as described in [Plan machine changes](/langsmith/self-host-sandbox-operations#plan-machine-changes).
+
 ## Verify the installation
 
 After the upgrade completes, verify that the sandbox runtime pods and JuiceFS volumes are ready:
