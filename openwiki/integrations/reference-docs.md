@@ -1,11 +1,11 @@
 ---
 type: integration boundary
 title: Reference Documentation Integration
-description: Explains which API reference surfaces are external, which OpenAPI inputs are committed or fetched, how semantic link-map references resolve, and which workflows validate or refresh them.
-tags: [api-reference, openapi, cross-references, mintlify, langsmith, package-metadata]
+description: Maps ownership and lifecycle for the Agent Server, LangSmith REST, Tool Gateway, and Control Plane OpenAPI inputs. It also explains Mintlify navigation, deployment-generated pages, refresh entrypoints, and the limits of local validation.
+tags: [api-reference, openapi, mintlify, langsmith, documentation-operations]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-759309714d08144a07e1b2e0
     resource: repo://.github/ISSUE_TEMPLATE/04-reference-docs.yml
@@ -49,14 +49,14 @@ sources:
     resource: repo://tests/unit_tests/test_check_cross_refs.py
   - id: openwiki-source-38d325b9c51f3c8dfd528917
     resource: repo://tests/unit_tests/test_filter_mint_broken_links.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
 ---
 
 # Reference Documentation Integration
 
 This repository builds the authored `docs.langchain.com` site. It does **not** build [reference.langchain.com](https://reference.langchain.com/python/): generated API reference for LangChain, LangGraph, LangSmith, and integrations is built and deployed elsewhere as separate [Python](https://reference.langchain.com/python/) and [JavaScript/TypeScript](https://reference.langchain.com/javascript/) sites.
 
-There are three related boundaries:
+The repository has three distinct reference boundaries:
 
 1. Authored Markdown and MDX use semantic `@[symbol]` markers that preprocess into links to the external SDK reference site.
 2. `src/docs.json` declares OpenAPI inputs that Mintlify turns into endpoint pages at deployment.
@@ -76,7 +76,7 @@ flowchart TD
 
 *This separates SDK links, package destination selection, and deployment-time OpenAPI publication.*
 
-## Semantic links to the external SDK reference
+## Semantic links and package destinations
 
 Use semantic markers rather than hard-coded SDK-reference URLs:
 
@@ -86,34 +86,24 @@ Use semantic markers rather than hard-coded SDK-reference URLs:
 @[`StateGraph`]
 ```
 
-The preprocessor resolves these forms through `SCOPE_LINK_MAPS`, assembled from scoped `LINK_MAPS` entries in `pipeline/preprocessors/link_map.py`. Python and JavaScript maps associate symbol names with `reference.langchain.com` URLs; some LangSmith entries instead resolve to local `docs.langchain.com` routes for this repository's OpenAPI-generated surface. Add or correct a map entry when a symbol must be linkable; do not duplicate the destination in authored pages.
+The preprocessor resolves these forms through `SCOPE_LINK_MAPS`, assembled from scoped `LINK_MAPS` entries in `pipeline/preprocessors/link_map.py`. Python and JavaScript maps associate symbol names with `reference.langchain.com` URLs; some LangSmith entries resolve to local `docs.langchain.com` routes for this repository's OpenAPI-generated surface. Add or correct a map entry when a symbol must be linkable; do not duplicate the destination in authored pages.
 
 Autolinking starts in the page's default scope, switches inside `:::python` or `:::js` fences, and resets at a bare `:::`. Ordinary fenced code is unchanged. An escaped marker such as `\\@[StateGraph]` is emitted as literal text after the escape is removed. An unknown name logs an informational warning and remains unchanged; the `global` scope logs an error and falls back to Python.
 
-Run the source-level validator:
+`make check-cross-refs` scans Markdown and MDX under `src/`, ignoring ordinary code fences, escaped markers, `snippets/code-samples/`, and `node_modules`. `oss/python/` defaults to Python, `oss/javascript/` to JavaScript, shared `oss/` files to both, and non-OSS content to Python. This establishes local map membership; it does not prove that a rendered route, redirect, anchor, or external destination is reachable.
 
-```bash
-make check-cross-refs
-```
+`packages.yml` describes package identity and publication metadata, including `repo`, optional `path`, integration visibility, JavaScript package names, download data, provider-page overrides, and `has_reference_docs`. The latter opts eligible third-party packages into hosted reference documentation; without it, the package URL falls back to PyPI. `pipeline/tools/partner_pkg_table.py` generates the provider overview: monorepo and `langchain-ai` packages use `reference.langchain.com`, eligible third-party packages require `has_reference_docs`, and integration links use the canonical top-level `/python/<package>` path. Change `packages.yml` or table policy, then regenerate; do not hand-edit generated output.
 
-It scans Markdown and MDX under `src/` with the shared reference and fence patterns, ignoring ordinary code fences, escaped markers, `snippets/code-samples/`, and `node_modules`. `oss/python/` defaults to Python, `oss/javascript/` to JavaScript, shared `oss/` files to both, and non-OSS content to Python. A language fence narrows validation, so an unfenced shared reference must resolve in every applicable map. This check establishes local map membership; it does not prove that a rendered route, redirect, anchor, or external destination is reachable.
-
-## Package metadata chooses destinations
-
-`packages.yml` describes package identity and publication metadata, including `repo`, optional `path`, display-name overrides, integration visibility, JavaScript package names, download data, provider-page overrides, and `has_reference_docs`. The latter opts eligible third-party packages into hosted reference documentation; without it, the package URL falls back to PyPI.
-
-`pipeline/tools/partner_pkg_table.py` enriches this metadata and generates the provider overview. Monorepo and `langchain-ai` packages use `reference.langchain.com`; eligible third-party packages require `has_reference_docs`; otherwise `package_url` uses PyPI. Integration links use the canonical top-level `/python/<package>` path. The generated provider overview is refreshed by `uv run python pipeline/tools/partner_pkg_table.py` and must not be hand-edited: change `packages.yml` or table policy, then regenerate and review the result.
-
-## OpenAPI inputs versus generated endpoint pages
+## OpenAPI ownership and lifecycle matrix
 
 Mintlify generates endpoint pages at deployment from declarations in `src/docs.json`. Those pages are not repository-authored Markdown or MDX and are absent from the local `build/` output. Do not create placeholder endpoint pages or patch generated routes locally.
 
-| API section | Input ownership and lifecycle | Generated route |
-| --- | --- | --- |
-| Agent Server API | Committed `src/langsmith/agent-server-openapi.json`; copied into update PRs by the private `langchainplus` monorepo's `langgraph-api-sync-openapi.yml` workflow. The standalone `langgraph-api` repository is archived. | `/langsmith/agent-server-api/` |
-| Control Plane API | Remote `https://api.host.langchain.com/openapi.json`, fetched by Mintlify at deployment; no local specification file. | `/api-reference/` |
-| LangSmith REST API | Committed `src/langsmith/langsmith-platform-openapi.json`, refreshed by scheduled automation. | `/langsmith/smith-api/` |
-| Tool Gateway API | Committed `src/langsmith/tool-gateway-openapi.json`. | `/langsmith/tool-gateway-api/` |
+| API section | Repository input | Ownership and lifecycle | Navigation and generated route |
+| --- | --- | --- | --- |
+| Agent Server API | `src/langsmith/agent-server-openapi.json` | Committed here, but synchronized by the private `langchainplus` monorepo's `langgraph-api-sync-openapi.yml`, which copies `langgraph-api/api/openapi.json` into update PRs. The standalone `langgraph-api` repository is archived. | Deploy → Get started → Reference; `langsmith/agent-server-api/` |
+| Control Plane API | No local file; `https://api.host.langchain.com/openapi.json` | Fetched by Mintlify at deployment. Correct the service-owned remote source rather than committing a copy. | Deploy → Get started → Reference; `/api-reference/` |
+| LangSmith REST API | `src/langsmith/langsmith-platform-openapi.json` | Committed derived input, refreshed by `.github/workflows/refresh-langsmith-openapi.yml` from `https://api.smith.langchain.com/openapi.json` after repository policy processing. Do not edit by hand. | Monitor → Reference; `langsmith/smith-api/` |
+| Tool Gateway API | `src/langsmith/tool-gateway-openapi.json` | Committed specification with its own source and update path; it is outside the scheduled LangSmith REST refresh workflow. | Agent Governance → Tool Gateway → Reference; `langsmith/tool-gateway-api/` |
 
 ```mermaid
 flowchart LR
@@ -127,47 +117,47 @@ flowchart LR
 
 *The repository owns declarations and selected inputs; Mintlify owns the endpoint-page generation step.*
 
-The navigation keeps authored overview pages beside their generated sections: Agent Server and Control Plane are in the LangSmith deployment **Reference** group, the LangSmith REST overview is in the product **Reference** tab, and Tool Gateway has its own product setup Reference section. The overview pages provide context; the OpenAPI declarations produce endpoint reference pages.
+The committed overview pages sit beside their generated sections: `langsmith/server-api-ref.mdx`, `langsmith/api-ref-control-plane.mdx`, `langsmith/smith-api-ref.mdx`, and `langsmith/tool-gateway-api-ref.mdx` provide authored context, while the OpenAPI declarations produce endpoint reference pages. Current `docs.json` entries pair the first two in the Deploy → Get started → Reference group, place LangSmith REST under Monitor → Reference, and place Tool Gateway under Agent Governance → Tool Gateway → Reference.
 
-## Update and validate each input through its owner
+## Update and validate each input
 
 ### Agent Server
 
-`src/langsmith/agent-server-openapi.json` is updated by PRs opened by the private `langchainplus` workflow, titled `Update Agent ServerOpenAPI spec for API version X.Y.Z`; that workflow copies `langgraph-api/api/openapi.json`. Do not edit it by hand.
+The external synchronization PR is titled `Update Agent ServerOpenAPI spec for API version X.Y.Z` and copies `langgraph-api/api/openapi.json`. Do not edit `src/langsmith/agent-server-openapi.json` by hand.
 
-`make check-openapi` builds the docs and runs `mint openapi-check langsmith/agent-server-openapi.json` from `build/`. Despite its name, the Make target currently checks the Agent Server specification only. The CI link-check workflow invokes this target after the rendered link check. It does not validate the deployment-fetched Control Plane API, LangSmith REST API, or Tool Gateway API.
+`make check-openapi` builds the docs and runs `mint openapi-check langsmith/agent-server-openapi.json` from `build/`. Despite its name, the target currently checks the Agent Server specification only. CI invokes it through the link-check workflow; it does not validate the deployment-fetched Control Plane API, LangSmith REST API, or Tool Gateway API.
 
 ### LangSmith REST
 
-Do **not** hand-edit `src/langsmith/langsmith-platform-openapi.json`. The workflow runs daily at 10:00 UTC and on demand:
+The scheduled workflow runs daily at 10:00 UTC and on demand:
 
 ```bash
 uv run python scripts/process_langsmith_openapi.py --write
 ```
 
-By default the processor fetches `https://api.smith.langchain.com/openapi.json`, allows only that host, and uses a 30-second timeout. `--input` supplies controlled local JSON; `--output` selects a destination, but writing occurs only with `--write`. Without `--write`, transformed JSON is printed to standard output.
+By default the processor fetches `https://api.smith.langchain.com/openapi.json`, rejects other hosts, and uses a 30-second timeout. `--input` supplies controlled local JSON; `--output` selects a destination, but writing occurs only with `--write`. Without `--write`, transformed JSON is printed to standard output.
 
-The processor shapes the public document by hiding configured Fleet, feedback, internal, infrastructure, metrics, health, and selected system operations; grouping and ordering tags; and normalizing operation titles. Visible non-sandbox v2 operations receive `(v2)` labels. Existing Beta and v2 markers are removed before normalized markers are reapplied, making repeated processing idempotent.
+The processor hides configured Fleet, feedback, internal, infrastructure, metrics, health, and selected system operations; groups and orders tags; and normalizes operation titles. Visible non-sandbox v2 operations receive `(v2)` labels. Existing Beta and v2 markers are removed before normalized markers are reapplied, making repeated processing idempotent. Policy belongs in `scripts/process_langsmith_openapi.py`, not in the generated JSON.
 
-The refresh workflow stages only the committed platform specification, reuses an open `chore/refresh-langsmith-openapi` PR or creates it, and makes no commit when the generated file is unchanged. Review the PR as the publication boundary for externally sourced reference changes. Change upstream API content or explicit processor policy, not the generated JSON, when exposure, titles, or groups are wrong.
+The workflow uses a GitHub App token, stages only `src/langsmith/langsmith-platform-openapi.json`, reuses an open `chore/refresh-langsmith-openapi` PR when available, and makes no commit when the generated file is unchanged. A changed file is committed to the standing branch for human review; the workflow never merges. Treat that PR as the publication boundary for externally sourced reference changes.
 
-## Rendered link checks and known boundaries
+## Validation limits and failure boundaries
 
 `make broken-links` and `make broken-links-with-anchors` build first, run Mintlify from `build/` with redirect validation, filter through `scripts/filter_mint_broken_links.py`, and fail when filtered output still contains an indented link report. The anchor-aware command additionally checks anchors and is used by CI.
 
-The filter excludes reports for all four deployment-generated destinations—`/langsmith/agent-server-api/`, `/langsmith/smith-api`, `/langsmith/tool-gateway-api/`, and `/api-reference/`—because those routes are absent locally. It also removes complete standalone `snippets/` sections and selected legacy relative paths. Anchor mode additionally removes only the named SmithDB migration anchors, two feedback annotation-queue anchors, and three `env-var-cloud` anchors. Other broken links and anchors remain failures. A passing local check therefore does not prove a hosted OpenAPI route or an excluded anchor; inspect a Mintlify preview or deployment for those surfaces.
+The filter excludes reports for the four deployment-generated destinations—`/langsmith/agent-server-api/`, `/langsmith/smith-api`, `/langsmith/tool-gateway-api/`, and `/api-reference/`—because those routes are absent locally. It also removes complete standalone `snippets/` sections and selected legacy false positives. Anchor mode removes only the named SmithDB migration, feedback annotation-queue, and `env-var-cloud` exemptions; other broken links and anchors remain failures. A passing local check therefore does not prove a hosted OpenAPI route or excluded anchor.
 
-Focused tests cover Python and JavaScript scope selection, shared-file validation, unresolved/custom-title/backtick/multiple references, and code-block, escaped-reference, and code-sample exclusions. Filter tests preserve genuine failures and non-exempt anchors while checking the OpenAPI and snippet exclusions.
+Focused tests cover Python and JavaScript scope selection, shared-file validation, unresolved/custom-title/backtick/multiple references, and code-block, escaped-reference, and code-sample exclusions. Filter tests preserve genuine failures and non-exempt anchors while checking the OpenAPI and snippet exclusions. The processor tests protect exact-path hiding behavior, including keeping `/v2/sql/query/stats` and `/v2/runs/query` visible when `/v2/sql/query` is hidden; they do not render endpoint pages or exercise network fetching, CLI writes, GitHub automation, or deployment.
 
 ## Route issues to the owning system
 
 For missing pages, broken links, or incorrect signatures on `reference.langchain.com`, open the [Reference Documentation issue](https://github.com/langchain-ai/docs/issues/new?template=04-reference-docs.yml). The template requires an issue type, language, and detailed description and collects a product plus an optional reference-page URL. Fixes belong in external reference-generation tooling, not this repository.
 
-Change this repository for authored markers and map entries, preprocessing or source-check behavior, package metadata or listing policy, `docs.json` declarations, Agent Server input updates through their owning workflow, or a reviewed LangSmith REST refresh. Preserve the boundary: external SDK reference is owned elsewhere, committed OpenAPI inputs retain their own update policy, remote inputs stay remote, and Mintlify—not hand-authored endpoint MDX—creates endpoint documentation.
+Change this repository for authored markers and map entries, preprocessing or source-check behavior, package metadata or listing policy, `docs.json` declarations, Agent Server synchronization inputs through their owning workflow, or a reviewed LangSmith REST refresh. Preserve the boundary: external SDK reference is owned elsewhere, committed OpenAPI inputs retain their own update policy, remote inputs stay remote, and Mintlify—not hand-authored endpoint MDX—creates endpoint documentation.
 
 ## Related documentation
 
 - [Repository Source Map](/openwiki/architecture/source-map.md) — ownership and generated-artifact boundaries.
 - [Mintlify Integration](/openwiki/integrations/mintlify.md) — deployment, previews, hosted artifacts, and rendered-site checks.
-- [Cross-References and Link Resolution](/openwiki/operations/cross-references.md) — semantic markers and scoped validation.
+- [Testing overview](/openwiki/testing/test-overview.md) — repository validation patterns.
 - [LangSmith OpenAPI Refresh](/openwiki/workflows/langsmith-openapi-refresh.md) — processor policy and refresh-PR lifecycle.

@@ -3,88 +3,59 @@ type: concept
 title: Repository Source Map
 description: Maps the ownership boundaries for authored MDX, navigation, preprocessing, generated documentation, package metadata, release automation, code samples, and external API references. Use it to find the durable source before editing or regenerating an artifact.
 tags: [documentation, build, automation, repository]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
 sources:
-  - id: openwiki-source-9361c44d74c0e18006d0d76f
-    resource: repo://.agents/skills/README.md
-  - id: openwiki-source-21617d8a6b2b570989a7c900
-    resource: repo://.github/workflows/check-version-claims.yml
-  - id: openwiki-source-f2608d0d515da097485b6ec5
-    resource: repo://.github/workflows/publish.yml
-  - id: openwiki-source-0976291f8216a4c7151f20a7
-    resource: repo://.github/workflows/refresh-external-versions.yml
   - id: openwiki-source-5153f86e64d6ee0b305f72b3
     resource: repo://.github/workflows/refresh-langsmith-openapi.yml
-  - id: openwiki-source-4de47c60d7e3210385c34d35
-    resource: repo://.github/workflows/update-package-downloads.yml
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
-  - id: openwiki-source-15059b0f9cd678e06d6faff0
-    resource: repo://docs-release-watch/agent.py
-  - id: openwiki-source-12c8fb32a02de9dce773720f
-    resource: repo://docs-release-watch/README.md
-  - id: openwiki-source-2b522af6f26794f2e71ccb4e
-    resource: repo://docs-release-watch/tools/products.py
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
-  - id: openwiki-source-e52f38a56cc76188818237f7
-    resource: repo://packages.yml
   - id: openwiki-source-d0cdf44431684bdedf34705a
     resource: repo://pipeline/core/builder.py
-  - id: openwiki-source-17f3856bce97f37118963062
-    resource: repo://pipeline/preprocessors/handle_auto_links.py
   - id: openwiki-source-dca59d03b9433eea9242c2e4
     resource: repo://pipeline/preprocessors/link_map.py
-  - id: openwiki-source-0539c4d1a36abb10d1ed2fa9
-    resource: repo://pipeline/tools/partner_pkg_table.py
-  - id: openwiki-source-05ccef8d4cf1698187f20464
-    resource: repo://pyproject.toml
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
   - id: openwiki-source-0a0a6c8d7a88288e6b6b9b5b
     resource: repo://scripts/check_cross_refs.py
-  - id: openwiki-source-99b53585619b83f258314f8b
-    resource: repo://scripts/check_version_claims.py
+  - id: openwiki-source-0d19fa2f26e6485d05a6b929
+    resource: repo://scripts/data/integration_external_docs.yaml
   - id: openwiki-source-fd0cb9d6fca56bf4963559e9
     resource: repo://scripts/extract_code_snippets.py
   - id: openwiki-source-560bf24db9566b97ee19e383
     resource: repo://scripts/generate_code_snippet_mdx.py
-  - id: openwiki-source-d22c99c9d9abf854bbf1a047
-    resource: repo://scripts/generate_egress_ip_tables.py
-  - id: openwiki-source-2b15ecffacad911ef9db112f
-    resource: repo://scripts/test_code_samples.py
+  - id: openwiki-source-63d8ba810a7c0181c548a307
+    resource: repo://scripts/refresh_integration_downloads.py
   - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
     resource: repo://src/docs.json
-  - id: openwiki-source-b376e653ac97bac12d5a0385
-    resource: repo://src/langsmith/egress-ip-addresses.json
-  - id: openwiki-source-607673c5c40214b511f9e0a7
-    resource: repo://tests/unit_tests/test_check_version_claims.py
-  - id: openwiki-source-30a490be0964e690a58135e7
-    resource: repo://tests/unit_tests/test_egress_ip_inventory.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+  - id: openwiki-source-25202de657334ecb6b8e69ec
+    resource: repo://src/langsmith/agent-server-openapi.json
+generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-11-30T08:08:22.575Z
 ---
 
-This repository owns the source and build pipeline for `docs.langchain.com`, hosted by Mintlify. It does **not** build `reference.langchain.com`: that API reference site is generated and deployed outside this repository. The safe-change rule is to identify the durable owner first. `src/`, configuration, metadata, and committed inputs are sources; `build/` and explicitly generated documentation are outputs.
+This repository owns the authored source and build pipeline for `docs.langchain.com`, hosted by Mintlify. It does **not** build `reference.langchain.com`: that API reference site is generated and deployed outside this repository. The safe-change rule is to identify the durable owner first: `src/`, configuration, metadata, and committed inputs are sources; `build/` and explicitly generated documentation are outputs or publication views.
 
 ## Source-to-build control flow
 
 ```mermaid
 flowchart TD
     Authored["Authored MDX and assets in src"] --> Builder["DocumentationBuilder build_all"]
-    Navigation["src/docs.json site settings and navigation"] --> Builder
+    Navigation["src/docs.json settings and navigation"] --> Builder
     Preprocess["pipeline preprocessors"] --> Builder
-    Builder --> Build["Disposable build output"]
-    Build --> Mintlify["Mintlify deployment to docs.langchain.com"]
     RefMap["link_map.py reference mappings"] --> Preprocess
     CrossCheck["check_cross_refs.py"] --> RefMap
     CrossCheck --> Authored
+    Builder --> Build["Disposable build output"]
+    Build --> Mintlify["Mintlify deployment to docs.langchain.com"]
+    ExternalRef["External reference generation service"] -.-> Reference["reference.langchain.com"]
 ```
 
-This diagram shows how authored content, navigation, preprocessing, and cross-reference validation converge in the local deployment artifact.
+This flow distinguishes the local deployment artifact from the separately owned API-reference site. The builder deletes and recreates `build/`, creates versioned Python and JavaScript OSS routes, emits unversioned Deep Agents Code and OpenWiki content, builds LangSmith and Managed Deep Agents variants, and copies shared files. The root `pyproject.toml` provides the `docs` console entrypoint and requires Python 3.13 or newer.
 
-The builder deletes and recreates `build/`, creates versioned Python and JavaScript OSS routes, emits unversioned Deep Agents Code and OpenWiki content, builds LangSmith and Managed Deep Agents variants, and copies shared files. The root `pyproject.toml` provides the `docs` console entrypoint and requires Python 3.13 or newer. Use repository entrypoints rather than editing or invoking a generated route directly:
+Use repository entrypoints rather than editing a generated route directly:
 
 ```bash
 make build
@@ -94,7 +65,7 @@ make broken-links-with-anchors
 make check-cross-refs
 ```
 
-The Makefile runs link validation from `build/` with redirect and anchor checks, and runs the Python suite with network sockets disabled except Unix sockets. The publication workflow builds on `main`, verifies that `build/` exists, stages it below `public/build`, and publishes that directory to the `prod` branch. `build/` is therefore a reproducible deployment artifact, not an editing surface.
+The Makefile runs link validation from `build/` with redirect and anchor checks, and runs the Python suite with network sockets disabled except Unix sockets. The publication workflow builds on `main`, verifies that `build/` exists, stages it below `public/build`, and publishes that directory to the `prod` branch. `build/` is a reproducible deployment artifact, not an editing surface.
 
 ## Durable ownership boundaries
 
@@ -102,7 +73,7 @@ The Makefile runs link validation from `build/` with redirect and anchor checks,
 | --- | --- | --- |
 | Documentation prose, frontmatter, reusable MDX, assets, and executable examples | `src/` | Edit the owning source. `src/langsmith/` owns LangSmith material, `src/oss/` owns open-source material, `src/snippets/` owns reusable MDX, and `src/code-samples/` owns executable examples. |
 | Site settings, navigation, and redirects | `src/docs.json` | Add or move a page deliberately in the reader-facing navigation; directory layout alone does not make a page discoverable. |
-| Package registry and integration presentation inputs | `packages.yml` plus its consumers | Change metadata at the registry, then regenerate download, partner-package, and integration outputs. |
+| Package registry and integration presentation inputs | `packages.yml`, `scripts/data/integration_external_docs.yaml`, plus their consumers | Change metadata at the owning registry, then regenerate download, partner-package, and integration outputs. External integration rows link to partner or repository documentation rather than claiming a hosted guide. |
 | Route shaping, language variants, preprocessing, and copied build content | `pipeline/` | Change implementation and focused tests together, then rebuild. |
 | Deployment output | `build/` | Regenerate with `make build` or `make dev`; never patch it. |
 | Always-applicable authoring rules | `AGENTS.md` | Keep the instruction copies named there synchronized when their mirrored sections change. |
@@ -111,7 +82,7 @@ The Makefile runs link validation from `build/` with redirect and anchor checks,
 | Release-watch service | `docs-release-watch/` | Deploy independently with `uv run mda deploy`; it is not a Mintlify build input. |
 | External API reference | Upstream reference generation service | Report defects through the repository's reference-docs issue template; there is no local reference build output to edit. |
 
-`src/docs.json` independently owns Mintlify settings and reader-facing product/menu navigation. Its product labels do not mirror source directories: lifecycle menus can combine `src/oss/` and `src/langsmith/`. `src/index.mdx` is the home page, while `navigation.products` determines placement. Adding an MDX file without registering it in `docs.json` does not make it discoverable.
+`src/docs.json` independently owns Mintlify settings and reader-facing product/menu navigation. Its product labels do not mirror source directories: lifecycle menus can combine `src/oss/` and `src/langsmith/`. `src/index.mdx` is the home page, while `navigation.products` determines placement. Adding an MDX file without registering it in `docs.json` does not make it discoverable. This is an authoring rule in `AGENTS.md`, not an automatic consequence of the directory tree.
 
 ## Preprocessing and cross-references
 
@@ -130,11 +101,13 @@ flowchart TD
     Inventory["src/langsmith/egress-ip-addresses.json"] --> Egress["generate_egress_ip_tables.py"]
     Egress --> Tables["Marked generated blocks in cloud.mdx and cloud-platform-features.mdx"]
     Packages["packages.yml"] --> Downloads["download and partner-table generators"]
+    ExternalRows["integration_external_docs.yaml"] --> Downloads
     Downloads --> PackageMDX["Committed integration and provider MDX"]
-    OpenAPI["langsmith-platform-openapi.json"] --> MintAPI["Mintlify deployment endpoint pages"]
+    AgentSpec["src/langsmith/agent-server-openapi.json"] --> OpenAPICheck["mint openapi-check after build"]
+    PlatformSpec["langsmith-platform-openapi.json"] --> MintAPI["Mintlify deployment endpoint pages"]
 ```
 
-This diagram shows which committed files are generated views and which inputs must be changed instead.
+This flow shows which committed files are generated views and which inputs must be changed instead. It also separates the locally checked Agent Server specification from the platform OpenAPI input that is refreshed by automation and consumed by Mintlify.
 
 ### Runnable examples and snippets
 
@@ -155,15 +128,17 @@ Change the JSON inventory and regenerate both pages together. Do not hand-edit t
 
 ### Package metadata and integration tables
 
-`packages.yml` is a package metadata registry, not an API-reference source. Rows carry package identity, repositories, provider-page and JavaScript mappings, integration/highlighting/reference-doc policy, and machine-maintained download timestamps. The scheduled download workflow refreshes stale counts, generates the partner package table and integration download snippets, flags qualifying external integrations, and uploads the changed YAML and MDX as an artifact before creating a PR. The partner table applies its own exclusions and a 100,000-download inclusion threshold, bypassed for highlighted packages. Change the registry or generator policy, then review regenerated MDX.
+`packages.yml` is a package metadata registry, not an API-reference source. Rows carry package identity, repositories, provider-page and JavaScript mappings, integration/highlighting/reference-doc policy, and machine-maintained download timestamps. `scripts/data/integration_external_docs.yaml` supplies third-party rows that do not yet qualify for hosted guides; the integration refresh script keeps them in the same component tables but links their names to `docs_url` (partner docs, then GitHub, then PyPI/npm). Validate those URLs with `uv run python scripts/refresh_integration_downloads.py --check-docs-urls`.
 
-### OpenAPI-generated endpoint pages
+The scheduled download workflow refreshes stale counts, generates the partner package table and integration download snippets, flags qualifying external integrations, and uploads the changed YAML and MDX as an artifact before creating a PR. The partner table applies its own exclusions and a 100,000-download inclusion threshold, bypassed for highlighted packages. Change the registry or generator policy, then review regenerated MDX.
 
-Mintlify generates endpoint pages from OpenAPI declarations at deployment time. Those pages are neither authored MDX nor local pipeline output. The committed `src/langsmith/langsmith-platform-openapi.json` is refreshed daily by a workflow running `process_langsmith_openapi.py`; it fetches the platform specification, filters fleet/internal endpoints, applies public-documentation processing, and opens or updates a refresh PR. Change the refreshed input or processing policy; never edit generated endpoint pages. `make check-openapi` validates the Agent Server specification after a build.
+### OpenAPI specifications and endpoint pages
+
+There are two different OpenAPI boundaries. The committed `src/langsmith/agent-server-openapi.json` is the Agent Server specification copied into `build/langsmith/` and checked with `mint openapi-check` by `make check-openapi`. The committed LangSmith platform specification, `src/langsmith/langsmith-platform-openapi.json`, is refreshed daily by a workflow running `process_langsmith_openapi.py`; it fetches the platform specification, filters fleet/internal endpoints, applies public-documentation processing, and opens or updates a refresh PR. Mintlify generates endpoint pages from OpenAPI declarations at deployment time. Change the relevant input or processing policy; never edit generated endpoint pages.
 
 ## Agent instructions and release watch
 
-`AGENTS.md` owns always-applicable rules: do not edit `build/`, update `src/docs.json` for new pages, use valid frontmatter and supported icons, and test examples. It also identifies instruction files that must be synchronized. `.agents/skills/` supplies opt-in task procedures; most agents read it directly, while Claude Code uses the symlinks created by `make skills`. Skills should link to `AGENTS.md` rather than duplicate global invariants.
+`AGENTS.md` owns always-applicable rules: do not edit `build/`, update `src/docs.json` for new pages, use valid frontmatter and supported icons, and test examples. It also identifies instruction files that must be synchronized. `.agents/skills/` supplies opt-in task procedures; most agents read it directly, while Claude Code uses the symlinks created by `make skills`. Skills should link to `AGENTS.md` rather than duplicate global invariants. The `verify-against-source` skill adds a verification procedure and repository-ownership map; it does not replace the global authoring rules.
 
 `docs-release-watch/` is a separately deployed Managed Deep Agent. Its product registry scopes OpenWiki, Deep Agents Python, Deep Agents Code, and Deep Agents JS by upstream repository, release tag prefix, source path, documentation path, language scope, and memory file. For releases 7–30 days old, the read-only Sonnet research phase uses release diffs, tagged source files, and docs coverage checks. The Opus shipping agent can then create one Linear DOC issue and one draft documentation PR per evidenced feature. Write tools re-verify citations and surgical edits; humans review draft PRs. Extending coverage means changing the product registry, matching product skill, and schedule prompt, then redeploying.
 
@@ -181,9 +156,10 @@ Focused tests under `tests/unit_tests/` protect builder transformations and main
 4. **Code sample:** modify and test `src/code-samples/`, run `make code-snippets`, and commit generated MDX.
 5. **Egress:** edit the JSON inventory, regenerate, and run `--check`.
 6. **Package metadata:** edit `packages.yml` or its generator and review generated MDX.
-7. **OpenAPI:** update the specification or processor/workflow boundary, not generated endpoint pages.
-8. **Agent procedure:** choose `AGENTS.md` for a global rule or `.agents/skills/` for an opt-in procedure, then maintain mirrors.
-9. **Release watch:** update registry, skill, and schedule, then run `uv run mda deploy`.
+7. **External integration:** edit `scripts/data/integration_external_docs.yaml` only for third-party rows, validate `docs_url`, and regenerate tables.
+8. **OpenAPI:** update the specification or processor/workflow boundary, not generated endpoint pages.
+9. **Agent procedure:** choose `AGENTS.md` for a global rule or `.agents/skills/` for an opt-in procedure, then maintain mirrors.
+10. **Release watch:** update registry, skill, and schedule, then run `uv run mda deploy`.
 
 ## Related pages
 
