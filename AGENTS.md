@@ -179,7 +179,7 @@ Two Build tabs are not language-versioned in the usual way:
 
 #### Deploy
 
-Six tabs, all files flat in `src/langsmith/`:
+Seven tabs, all files flat in `src/langsmith/`:
 
 | Tab | Groups |
 |-----|--------|
@@ -187,6 +187,7 @@ Six tabs, all files flat in `src/langsmith/`:
 | Agent Server | Develop your application (Set up dependencies, Persistence), Capabilities (Assistants, Runs, Double-texting), How to build, Auth & access control (Custom auth tutorial), Server customization (Replace built-in backends, Extend the HTTP server, Headers and logging) |
 | Deploy to Cloud | Deployment guide, Reference |
 | Deploy to Self-hosted | Configure, Reference |
+| Deploy to BYOC | No groups |
 | Prompt & Context Hub | Prompts (Create and manage prompts, Connect to models), Context Hub, Tutorials |
 | Sandboxes | No groups |
 
