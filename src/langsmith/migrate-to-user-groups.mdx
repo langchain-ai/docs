@@ -1,0 +1,140 @@
+---
+title: Migrate from group naming conventions to user groups
+sidebarTitle: Migrate to user groups
+description: Move workspace access from SCIM or SSO Groups Sync groups that follow the naming convention to user groups synced from your identity provider.
+---
+
+import MigrateToUserGroupsPy from '/snippets/code-samples/migrate-to-user-groups-py.mdx';
+import VerifyAccessPy from '/snippets/code-samples/verify-access-py.mdx';
+
+[SCIM](/langsmith/user-management#set-up-scim-for-your-organization) and [SSO Groups Sync](/langsmith/user-management#sso-groups-sync-alternative) read a user's roles from group names that follow the [group naming convention](/langsmith/user-management#group-naming-convention), such as `LS:Organization User:Production:Editor`. A [synced user group](/langsmith/user-groups#sync-user-group-members-from-your-identity-provider) matches one IdP group by its exact name instead, and holds the workspace role itself. Once a user group is in place, the IdP group can have any name.
+
+This guide creates one user group per legacy workspace group with a script, then renames the IdP groups at your own pace. Nobody's access changes until you rename a group.
+
+<Note>
+User groups do not set organization roles. Groups that only set an organization role, such as `LS:Organization Admins`, are not part of this migration. Keep them. For the organization role a synced member receives when no `LS:` group sets one, refer to [Sync behavior](/langsmith/user-groups#sync-behavior).
+</Note>
+
+<Note>
+On [self-hosted](/langsmith/self-hosted) deployments, user groups require LangSmith 0.18 or later and must be [enabled for the organization](/langsmith/user-groups#enable-user-groups-for-self-hosted-deployments).
+</Note>
+
+## How the migration works
+
+The migration script creates one user group for each legacy group that grants a workspace role. The user group gets the same name, the same workspace and role, a link to the IdP group of that name, and sync turned on. It gets no members. The next sync fills it from the IdP: SCIM at the next change to a member's groups, SSO Groups Sync at each member's next login.
+
+While both the legacy name and the user group exist, the user holds the role twice: directly from the group name, and through the user group. Access is the same from both. When you rename the IdP group, the next sync removes the direct role and the user group's role is what remains.
+
+### SCIM
+
+Group names come from each member's stored SCIM groups, so the script knows the exact names. Nothing to configure.
+
+### SSO Groups Sync
+
+LangSmith reads the groups claim at login and does not store it. The script rebuilds each name from members' current workspace roles as `LS:<organization role>:<workspace>:<workspace role>`, using the organization's [separator](/langsmith/user-management#configure-custom-separator). Two consequences:
+
+- A workspace role that did not come from a group, such as a manual add or the JIT default, still produces a user group. Its IdP group matches nothing, so it stays empty and grants nobody anything. Delete it or leave it.
+- Groups spelled differently from the rebuilt name never match. If your groups use a prefix other than `LS`, pass `--prefix`. Check the dry run against your IdP before running.
+
+## Prerequisites
+
+- [User Groups](/langsmith/user-groups) enabled for your organization.
+- An API key for an [Organization Admin](/langsmith/rbac#organization-admin), and your organization ID from **Settings** > **Organization**.
+- Python 3. The scripts use no additional packages.
+
+Save the two scripts from [Scripts](#scripts) as `migrate_to_user_groups.py` and `verify_access.py`, then set:
+
+```bash
+export LANGSMITH_ENDPOINT="https://api.smith.langchain.com"  # or your self-hosted or regional URL
+export LANGSMITH_API_KEY="<api-key>"
+export LANGSMITH_ORGANIZATION_ID="<organization-id>"
+```
+
+## Migrate
+
+<Steps>
+<Step title="Snapshot current access">
+
+```bash
+python3 verify_access.py > access-before.json
+```
+
+</Step>
+<Step title="Dry-run the migration">
+
+```bash
+python3 migrate_to_user_groups.py --dry-run > plan.json
+```
+
+`plan.json` lists each user group to create, its workspace and role, and the members its IdP group holds today. `affected_members` lists the same per person.
+
+</Step>
+<Step title="Run the migration">
+
+```bash
+python3 migrate_to_user_groups.py > migration-report.json
+```
+
+Safe to rerun. A user group that already exists is reported as `exists` and left alone.
+
+</Step>
+<Step title="Confirm nothing changed">
+
+```bash
+python3 verify_access.py --before access-before.json
+```
+
+Expect `access unchanged` and exit code 0.
+
+</Step>
+<Step title="Wait for a sync">
+
+SCIM fills each user group when a member's groups next change. SSO Groups Sync fills it at each member's next login.
+
+<Warning>
+Do not add members by hand to a synced user group. The next sync resets its members to the IdP group.
+</Warning>
+
+</Step>
+<Step title="Cut over the groups">
+
+For each user group, in this order:
+
+1. In LangSmith, set the user group's **IdP group** to the new name.
+2. In your IdP, rename the group to that name.
+
+SCIM cannot rename a group. Create a group with the new name and the same members, then delete the old one.
+
+You can cut over every group at once, or one group first as a pilot.
+
+</Step>
+<Step title="Verify">
+
+```bash
+python3 verify_access.py --before access-before.json
+```
+
+Expect `access unchanged` and exit code 0. A non-zero exit prints each member whose access changed.
+
+</Step>
+</Steps>
+
+The check compares the access model, not enforcement. To confirm enforcement, have a pilot user sign in and do something their role allows in a migrated workspace. For example, an Editor creates a tracing project.
+
+## Scripts
+
+### migrate_to_user_groups.py
+
+<MigrateToUserGroupsPy />
+
+### verify_access.py
+
+Effective access in a workspace is the member's own role plus the role of every user group they belong to that has access there. A membership that exists only because of a user group contributes no role of its own. The output is therefore the same before and after cutover when nothing changed.
+
+<VerifyAccessPy />
+
+## See also
+
+- [User Groups](/langsmith/user-groups)
+- [Group naming convention](/langsmith/user-management#group-naming-convention)
+- [SSO Groups Sync](/langsmith/user-management#sso-groups-sync-alternative)

@@ -1,0 +1,340 @@
+# :remove-start:
+import json as _json
+import os as _os
+import sys as _sys
+import threading as _threading
+from http.server import (
+    BaseHTTPRequestHandler as _Handler,
+)
+from http.server import (
+    ThreadingHTTPServer as _Server,
+)
+
+_ROLES = [
+    {
+        "id": "r-org-user",
+        "display_name": "Organization User",
+        "access_scope": "organization",
+    },
+    {
+        "id": "r-org-admin",
+        "display_name": "Organization Admin",
+        "access_scope": "organization",
+    },
+    {"id": "r-editor", "display_name": "Editor", "access_scope": "workspace"},
+    {"id": "r-viewer", "display_name": "Viewer", "access_scope": "workspace"},
+]
+_TENANTS = [
+    {"id": "w-prod", "display_name": "Prod"},
+    {"id": "w-staging", "display_name": "Staging"},
+]
+_MEMBERS = [
+    {
+        "id": "i-a",
+        "email": "a@example.com",
+        "role_name": "Organization User",
+        "workspace_memberships": [
+            {
+                "workspace_id": "w-prod",
+                "workspace_name": "Prod",
+                "role_id": "r-editor",
+                "role_name": "Editor",
+            }
+        ],
+        "scim_groups": [
+            {"name": "LS:Organization User:Prod:Editor"},
+            {"name": "LS:Organization Admins"},
+        ],
+    },
+    {
+        "id": "i-b",
+        "email": "b@example.com",
+        "role_name": "Organization User",
+        "workspace_memberships": [
+            {
+                "workspace_id": "w-prod",
+                "workspace_name": "Prod",
+                "role_id": "r-editor",
+                "role_name": "Editor",
+            }
+        ],
+        "scim_groups": [{"name": "LS:Organization User:Prod:Editor"}],
+    },
+]
+_CALLS = []
+
+
+class _Stub(_Handler):
+    def _send(self, body, headers=()):
+        data = _json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        for k, v in headers:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path.endswith("/orgs/current/info"):
+            return self._send({"scim_group_name_separator": ":"})
+        if path.endswith("/orgs/current/roles"):
+            return self._send(_ROLES)
+        if path.endswith("/workspaces"):
+            return self._send(_TENANTS)
+        if path.endswith("/members"):
+            return self._send(_MEMBERS, [("X-Members-List-All-Workspaces", "true")])
+        if path.endswith("/user-groups"):
+            return self._send({"items": []})
+        self.send_response(404)
+        self.end_headers()
+
+    def _record(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = _json.loads(self.rfile.read(length) or b"{}")
+        _CALLS.append((self.command, self.path, body))
+        self._send({"id": "ug-1", **body})
+
+    do_POST = _record
+    do_PATCH = _record
+
+    def log_message(self, *args):
+        pass
+
+
+_server = _Server(("127.0.0.1", 0), _Stub)
+_threading.Thread(target=_server.serve_forever, daemon=True).start()
+_os.environ["LANGSMITH_ENDPOINT"] = f"http://127.0.0.1:{_server.server_address[1]}"
+_os.environ["LANGSMITH_API_KEY"] = "docs-test-key"
+_os.environ["LANGSMITH_ORGANIZATION_ID"] = "00000000-0000-4000-8000-000000000000"
+_real_stdout, _sys.stdout = _sys.stdout, open(_os.devnull, "w")
+# :remove-end:
+# :snippet-start: migrate-to-user-groups-py
+#!/usr/bin/env python3
+"""Create one IdP-synced user group per legacy workspace-role group.
+
+SCIM: group names come from each member's stored SCIM groups.
+SSO Groups Sync: names are rebuilt from each member's current workspace roles.
+Org-role-only groups are not part of the migration. No members are added;
+the next SCIM change or SSO login fills each user group.
+"""
+
+import argparse
+import json
+import os
+import sys
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+PAGE_SIZE = 500
+TIMEOUT = 30
+BASE_URL = os.environ["LANGSMITH_ENDPOINT"].rstrip("/")
+HEADERS = {
+    "X-API-Key": os.environ["LANGSMITH_API_KEY"],
+    "X-Organization-Id": os.environ["LANGSMITH_ORGANIZATION_ID"],
+    "Content-Type": "application/json",
+}
+USER_GROUPS = "/api/v1/platform/orgs/current/user-groups"
+
+
+def request(method, path, body=None, query=None):
+    url = BASE_URL + path + ("?" + urlencode(query) if query else "")
+    data = json.dumps(body).encode() if body is not None else None
+    with urlopen(
+        Request(url, data=data, headers=HEADERS, method=method), timeout=TIMEOUT
+    ) as response:
+        return json.load(response), response.headers
+
+
+def get_members():
+    members, offset = [], 0
+    while True:
+        page, headers = request(
+            "GET",
+            "/api/v1/platform/orgs/current/members",
+            query={"active_is": "true", "limit": PAGE_SIZE, "offset": offset},
+        )
+        if headers.get("X-Members-List-All-Workspaces") != "true":
+            raise RuntimeError(
+                "Partial member list. Use an API key with organization:members:manage."
+            )
+        members.extend(page)
+        if len(page) < PAGE_SIZE:
+            return members
+        offset += len(page)
+
+
+def normalize(name):
+    return "".join(name.lower().split())
+
+
+def parse_scim_name(name, sep, org_roles, workspaces, ws_roles):
+    """Return (workspace_id, role_id) for a workspace-bearing group name, else None."""
+    parts = name.split(sep)
+    for k in range(1, len(parts) - 1):
+        head = normalize(sep.join(parts[:k]))
+        if not any(head.endswith(role) for role in org_roles):
+            continue
+        workspace = sep.join(parts[k:-1])
+        role = normalize(parts[-1])
+        if workspace in workspaces and role in ws_roles:
+            return workspaces[workspace], ws_roles[role]
+    return None
+
+
+def desired_groups(mode, prefix, sep, members, org_roles, workspaces, ws_roles):
+    desired, skipped = {}, []
+    if mode == "scim":
+        names = sorted({g["name"] for m in members for g in m.get("scim_groups") or []})
+        for name in names:
+            target = parse_scim_name(name, sep, org_roles, workspaces, ws_roles)
+            if target:
+                emails = sorted(
+                    m["email"]
+                    for m in members
+                    if name in {g["name"] for g in m.get("scim_groups") or []}
+                )
+                desired[name] = (*target, emails)
+            elif len(name.split(sep)) > 2:
+                skipped.append(name)
+    else:
+        for m in members:
+            for w in m.get("workspace_memberships", []):
+                name = sep.join(
+                    [prefix, m["role_name"], w["workspace_name"], w["role_name"]]
+                )
+                entry = desired.setdefault(name, (w["workspace_id"], w["role_id"], []))
+                entry[2].append(m["email"])
+        for entry in desired.values():
+            entry[2].sort()
+    return desired, skipped
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", choices=["scim", "sso", "auto"], default="auto")
+    parser.add_argument("--prefix", default="LS")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args()
+
+    info, _ = request("GET", "/api/v1/orgs/current/info")
+    sep = info.get("scim_group_name_separator") or ":"
+    roles, _ = request("GET", "/api/v1/orgs/current/roles")
+    org_roles = {
+        normalize(r["display_name"])
+        for r in roles
+        if r["access_scope"] == "organization"
+    }
+    ws_roles = {
+        normalize(r["display_name"]): r["id"]
+        for r in roles
+        if r["access_scope"] == "workspace"
+    }
+    tenants, _ = request("GET", "/api/v1/workspaces")
+    workspaces = {t["display_name"]: t["id"] for t in tenants}
+    members = get_members()
+
+    mode = args.mode
+    if mode == "auto":
+        mode = "scim" if any(m.get("scim_groups") for m in members) else "sso"
+    desired, skipped = desired_groups(
+        mode, args.prefix, sep, members, org_roles, workspaces, ws_roles
+    )
+
+    existing_page, _ = request("GET", USER_GROUPS)
+    existing = {g["name"]: g for g in existing_page.get("items", existing_page)}
+
+    workspace_names = {v: k for k, v in workspaces.items()}
+    role_names = {
+        r["id"]: r["display_name"] for r in roles if r["access_scope"] == "workspace"
+    }
+    report = {
+        "mode": mode,
+        "separator": sep,
+        "dry_run": args.dry_run,
+        "user_groups": [],
+        "skipped": skipped,
+        "affected_members": {},
+    }
+    for name, (workspace_id, role_id, emails) in sorted(desired.items()):
+        entry = {
+            "name": name,
+            "idp_group_name": name,
+            "workspace": workspace_names[workspace_id],
+            "role": role_names[role_id],
+            "members_from_idp_group": emails,
+            "status": "exists"
+            if name in existing
+            else ("planned" if args.dry_run else "created"),
+        }
+        for email in emails:
+            report["affected_members"].setdefault(email, []).append(
+                {
+                    "user_group": name,
+                    "workspace": entry["workspace"],
+                    "role": entry["role"],
+                }
+            )
+        report["user_groups"].append(entry)
+        if entry["status"] != "created":
+            print(
+                f"{entry['status']}: {name} -> {entry['workspace']} / {entry['role']} ({len(emails)} members)",
+                file=sys.stderr,
+            )
+            continue
+        print(
+            f"creating {name} -> {entry['workspace']} / {entry['role']} ({len(emails)} members)",
+            file=sys.stderr,
+        )
+        group, _ = request(
+            "POST",
+            USER_GROUPS,
+            {"name": name, "description": f"Migrated from IdP group {name}"},
+        )
+        request(
+            "POST",
+            f"{USER_GROUPS}/{group['id']}/workspaces",
+            {"workspace_id": workspace_id, "role_id": role_id},
+        )
+        request(
+            "PATCH",
+            f"{USER_GROUPS}/{group['id']}",
+            {"idp_group_name": name, "idp_sync_enabled": True},
+        )
+        entry["user_group_id"] = group["id"]
+
+    json.dump(report, sys.stdout, indent=2)
+    print()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (HTTPError, URLError, ValueError, RuntimeError, KeyError) as error:
+        detail = (
+            error.read().decode(errors="replace")[:500]
+            if isinstance(error, HTTPError)
+            else ""
+        )
+        print(f"Error: {error} {detail}", file=sys.stderr)
+        sys.exit(1)
+# :snippet-end:
+# :remove-start:
+_sys.stdout = _real_stdout
+_server.shutdown()
+assert [c[0] + " " + c[1].rsplit("/user-groups", 1)[1] for c in _CALLS] == [
+    "POST ",
+    "POST /ug-1/workspaces",
+    "PATCH /ug-1",
+], _CALLS
+assert _CALLS[0][2]["name"] == "LS:Organization User:Prod:Editor"
+assert _CALLS[1][2] == {"workspace_id": "w-prod", "role_id": "r-editor"}
+assert _CALLS[2][2] == {
+    "idp_group_name": "LS:Organization User:Prod:Editor",
+    "idp_sync_enabled": True,
+}
+print(
+    "✓ migrate-to-user-groups validated: one user group for the workspace group, none for the org-only group"
+)
+# :remove-end:
