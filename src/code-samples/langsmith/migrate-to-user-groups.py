@@ -234,7 +234,7 @@ def org_roles_without_own_group(members, sep, org_roles):
         if role is None:
             continue
         (covered if len(parts) <= 2 else granted).add(role)
-    return sorted(granted - covered)
+    return sorted(org_roles[r] for r in granted - covered)
 
 
 def legacy_groups(mode, prefix, sep, members, org_roles, workspaces, ws_roles):
@@ -396,7 +396,7 @@ def main():
     sep = info.get("scim_group_name_separator") or ":"
     roles, _ = request("GET", "/api/v1/orgs/current/roles")
     org_roles = {
-        normalize(r["display_name"])
+        normalize(r["display_name"]): r["display_name"]
         for r in roles
         if r["access_scope"] == "organization"
     }
