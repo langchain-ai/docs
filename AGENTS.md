@@ -722,7 +722,7 @@ Also run the checks that match your change. CI runs the same ones.
 - `make broken-links-with-anchors`: when links, pages, anchors, or nav entries change.
 - `make test-code-samples`: when files under `src/code-samples/` change.
 - `make check-openapi`: when an OpenAPI spec changes.
-- `make check-cross-refs`: catches broken `@[ClassName]` API links.
+- `make check-cross-refs`: when `@[ClassName]` API links or `pipeline/preprocessors/link_map.py` change.
 - `uv run python scripts/check_removed_pages_redirects.py`: when a page moves or is deleted.
 - `make build`: confirms the pipeline still builds.
 
