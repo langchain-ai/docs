@@ -38,15 +38,7 @@ Most alerts have a warning and a critical threshold. The severity applies to the
 
 Collect the SmithDB, LangSmith ingestion, and infrastructure metrics, and the SmithDB logs. See [Configure SmithDB observability](/langsmith/self-host-smithdb-observability).
 
-This page uses the metric and label names that SmithDB and LangSmith expose. Your monitoring platform can change them:
-
-- **Prefix**: Your collection configuration can add a prefix, such as `smithdb.`, to the SmithDB metrics. Only the SmithDB metrics get this prefix. Metrics that start with `langsmith_` keep their names.
-- **Suffix**: The request count of a histogram can end with `_count` or `.count`. A counter that ends with `_total` can end with `.count` instead, for example `langsmith_ingest_task_failures.count`.
-- **Label values**: Your platform can change label values to lowercase, for example `/query.QueryService/` to `/query.queryservice/`. Use the values that your platform shows.
-
-In each condition, select only the pods of your installation, for example by Kubernetes namespace. If the same namespace name exists in more than one cluster, also select the cluster.
-
-Some conditions apply to each SmithDB Deployment or pod. To select them, match names that contain `smithdb`, not names that start with it. The Helm chart adds the release name before `smithdb`, for example `langsmith-smithdb-query`.
+This page uses the metric and label names that SmithDB and LangSmith expose. Your monitoring platform can add a prefix or a suffix to them, or change label values to lowercase. In each condition, select only the pods of your installation. To select a SmithDB Deployment or pod, match names that contain `smithdb`, not names that start with it. For details, see [Metric and label names](/langsmith/self-host-smithdb-metrics#metric-and-label-names).
 
 Each condition has a window. For a count, or a percentage calculated from counts, use the total in the window. For other values, the condition tells you which value in the window to use, such as the maximum or the average. Some conditions must be true for every value in the window.
 
@@ -68,7 +60,7 @@ The LangSmith platform backend puts each new run in Redis. Ingest queue workers 
 **Condition**: This alert has two conditions. Create one alert for each. The failure count exists only after the first failure, so do not alert when the metrics are missing.
 
 - Failed last attempts: Critical when [`langsmith_ingest_task_failures_total`](/langsmith/self-host-smithdb-metrics#langsmith_ingest_task_failures_total) for the run tasks, with `attempt="12"`, increases in 15 minutes. The run tasks have the `task` label `persist_run_or_parent`, `persist_batched_runs`, `upgrade_batched_runs`, or `otel_rootless_topology`. LangSmith tries these tasks again 12 times. The first attempt has `attempt="0"`, so `attempt="12"` is the last attempt.
-- Evictions: Critical when the Redis evicted keys (`evicted_keys` in `INFO stats`) increase in 5 minutes.
+- Evictions: Critical when the [Redis evicted keys](/langsmith/self-host-smithdb-metrics#redis-evicted-keys) (`evicted_keys` in `INFO stats`) increase in 5 minutes.
 
 If Redis evicts keys, increase its memory. If run tasks fail their last attempt, writes to SmithDB failed for approximately 2.5 hours. To find the cause, see [Writes to SmithDB fail or are slow](/langsmith/self-host-smithdb-common-issues#writes-to-smithdb-fail-or-are-slow).
 
@@ -110,7 +102,7 @@ To find the cause, see [LangSmith ingestion falls behind](/langsmith/self-host-s
 
 **Detects**: Redis memory is near `maxmemory`. Redis holds the ingestion queues and 6 hours of run data, so a backlog fills it. What happens at the limit depends on `maxmemory-policy`. With `volatile-lru`, Redis evicts keys that have an expiry time, such as run data, and runs can be lost (Alert [1](#1-runs-are-lost)). With `noeviction`, Redis refuses new writes instead, and ingestion fails without increasing `evicted_keys`. This alert fires while there is still time to add memory.
 
-**Condition**: Redis memory used as a percentage of `maxmemory`, for each node. Managed Redis services usually report this percentage directly. Warning: more than 80%. Critical: more than 90%. Window: 10 minutes. Use the maximum value in the window.
+**Condition**: [Redis memory](/langsmith/self-host-smithdb-metrics#redis-memory) used as a percentage of `maxmemory`, for each node. Managed Redis services usually report this percentage directly. Warning: more than 80%. Critical: more than 90%. Window: 10 minutes. Use the maximum value in the window.
 
 To find the cause, see [LangSmith ingestion falls behind](/langsmith/self-host-smithdb-common-issues#find-the-cause-of-the-backlog). If there is no backlog, increase the memory of Redis.
 
@@ -151,7 +143,7 @@ To find the cause, see [Slow or failed queries](/langsmith/self-host-smithdb-com
 
 **Detects**: The SmithDB metastore (PostgreSQL) does not have sufficient connections, CPU, or storage. A slow metastore makes ingestion, queries, and compaction slow at the same time. When there are no more connections or no more storage, writes fail.
 
-**Condition**: This alert has three conditions. Create one alert for each, from your database monitoring or your cloud provider:
+**Condition**: This alert has three conditions. Create one alert for each, from your database monitoring or your cloud provider ([metastore metrics](/langsmith/self-host-smithdb-metrics#metastore-connections-cpu-and-storage)):
 
 - Connections in use, as a percentage of `max_connections`. Warning: more than 80%. Critical: more than 90%. Window: 5 minutes. Use the maximum value in the window.
 - CPU use. Warning: more than 60%. Critical: more than 80%. Window: 15 minutes. Use the average in the window.
@@ -218,7 +210,7 @@ Each SmithDB component, such as ingestion or query, runs as its own Deployment. 
 
 **Detects**: A SmithDB Deployment has no available pods. Possible causes: its pods crash, Kubernetes cannot schedule them, they fail their readiness checks, or the Deployment has 0 replicas. A component without pods sends no metrics, so the alerts that use its metrics do not fire. For example, without query pods, Alerts 6 and 9 get no data. Without the compaction scheduler, Alerts 10 and 11 get no data.
 
-**Condition**: The available replicas of each SmithDB Deployment, from Kubernetes. Critical: fewer than 1. Window: 10 minutes. Every value in the window must be below the threshold. Also alert when the metric is missing. Exclude each Deployment that you scale to 0 replicas on purpose. For example, if you run the SmithDB migration as a Deployment instead of a Job, exclude the Deployments with names that contain `smithdb-migration`.
+**Condition**: The [available replicas](/langsmith/self-host-smithdb-metrics#available-replicas) of each SmithDB Deployment, from Kubernetes. Critical: fewer than 1. Window: 10 minutes. Every value in the window must be below the threshold. Also alert when the metric is missing. Exclude each Deployment that you scale to 0 replicas on purpose. For example, if you run the SmithDB migration as a Deployment instead of a Job, exclude the Deployments with names that contain `smithdb-migration`.
 
 To find the cause, see [SmithDB pods are not healthy](/langsmith/self-host-smithdb-common-issues#smithdb-pods-are-not-healthy).
 
@@ -228,7 +220,7 @@ To find the cause, see [SmithDB pods are not healthy](/langsmith/self-host-smith
 
 **Detects**: A SmithDB pod or an ingest queue pod restarts many times. Usually, the pod used more memory than its limit (OOM kill). A restart stops the work in progress: writes, queries, and compaction jobs. Restarts are often the first sign that a component is too small.
 
-**Condition**: The increase of the container restart count of each SmithDB pod and each ingest queue pod, from Kubernetes. Select the ingest queue pods by Deployment names that contain `ingest-queue`. Count only increases, so that pods that Kubernetes replaces do not hide new restarts. Exclude the same Deployments as in Alert [12](#12-a-component-has-no-pods). Warning: 1 restart. Critical: 3 or more restarts. Window: 30 minutes.
+**Condition**: The increase of the [container restart count](/langsmith/self-host-smithdb-metrics#container-restarts) of each SmithDB pod and each ingest queue pod, from Kubernetes. Select the ingest queue pods by Deployment names that contain `ingest-queue`. Count only increases, so that pods that Kubernetes replaces do not hide new restarts. Exclude the same Deployments as in Alert [12](#12-a-component-has-no-pods). Warning: 1 restart. Critical: 3 or more restarts. Window: 30 minutes.
 
 To find the cause, see [SmithDB pods are not healthy](/langsmith/self-host-smithdb-common-issues#smithdb-pods-are-not-healthy).
 
