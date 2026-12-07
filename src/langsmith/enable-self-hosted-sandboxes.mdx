@@ -525,13 +525,13 @@ sandboxes:
 ```
 
 - Give each pool nodes that no other pool's node selector matches, the default's included. A pool without a `deployment.nodeSelector` selects `sandbox.langsmith.com/host-pool: <pool>`, so label the `amd64-next` nodes `sandbox.langsmith.com/host-pool=amd64-next`, and not `sandbox.langsmith.com/host=true`, which the default hosts select.
-- `sandboxes.guestArchitecture` names the default hosts' architecture. Sandboxes that do not request an architecture, and snapshot builds, run on hosts of it. The chart requires it once a pool is enabled.
+- `sandboxes.guestArchitecture` names the default hosts' architecture. A sandbox created without an architecture starts from the default snapshot for it, and a snapshot build that names no architecture runs on hosts of it. A sandbox from an existing snapshot still runs only on hosts of that snapshot's architecture. The chart requires the setting once a pool is enabled.
 - A pool inherits the default hosts' `deployment` and `autoscaling` settings and overrides what it sets: maps merge key by key, and lists and scalars replace. Its `deployment.nodeSelector` replaces the default's. Set the pool's `cacheDirs` when its nodes keep the JuiceFS cache on other paths.
 - Taint the pool's nodes like the default's (`sandbox.langsmith.com/host=true:NoSchedule`), or set the pool's `deployment.tolerations`.
-- A sandbox's saved memory resumes only on a host with the same CPU model. When such a sandbox starts, LangSmith places it on a ready host of the CPU that saved its memory. If none is ready, the sandbox boots from its disks without its memory state, or the request fails if it requires that memory. A pool per CPU generation scales each generation's hosts on its own, so hosts of each stay ready.
+- When a sandbox with saved memory starts, LangSmith prefers a ready host with the CPU model that saved that memory. A matching host does not guarantee the restore. If the memory cannot be restored, the sandbox boots from its disks without its memory state, or the request fails if it requires that memory. A pool per CPU generation lets each generation's hosts scale on their own.
 - With autoscaling enabled, each pool scales between its own `minReplicas` and `maxReplicas`. The default hosts must keep at least one replica.
-- `sandboxes.sandboxHost.pdb` covers every pool with one budget, so node drains evict one host at a time across all pools.
-- If you mirror images, copy every platform of the `sandbox-host` image, for example with `crane copy --all-platforms`.
+- `sandboxes.sandboxHost.pdb` is disabled by default. When you set `pdb.enabled: true`, one budget covers every pool, so node drains evict one host at a time across all pools by default. The budget does not limit a Deployment's rolling update or the deletion of a Deployment.
+- If you mirror images, copy every platform of the `sandbox-host` image. For example, `crane copy` copies every platform unless you pass `--platform`.
 
 To add a pool to an existing installation:
 
@@ -554,9 +554,9 @@ sandboxes:
         node.kubernetes.io/instance-type: "<new instance type>"
 ```
 
-The `sandbox-host` Deployment then replaces hosts one at a time, and each stopping host attempts to save its sandboxes' memory first. Memory saved on the old CPU resumes only while a host of that CPU model is ready; after the last one stops, those sandboxes boot from their disks without their memory state. Validate the move first, as described in [Validate a transition before rollout](/langsmith/self-host-sandbox-operations#validate-a-transition-before-rollout).
+The `sandbox-host` Deployment then replaces hosts one at a time. Each stopping host tries to live-migrate its sandboxes to other ready hosts, and suspends the ones it cannot move, attempting to save their memory first. Saved memory restores only on a compatible host, so after the last host of the old CPU model stops, those sandboxes can boot from their disks without their memory state. Validate the move first, as described in [Validate a transition before rollout](/langsmith/self-host-sandbox-operations#validate-a-transition-before-rollout).
 
-To run the new nodes beside the old ones first, add them as a temporary pool. When you are ready, point the default hosts' node selector at the new nodes, for example at the `sandbox.langsmith.com/host-pool: <pool>` label they already carry, and disable the pool in the same upgrade. Disabling a pool deletes its Deployment, which stops all of its hosts at once rather than one at a time, outside `sandboxes.sandboxHost.pdb`; each host still attempts to save its sandboxes' memory before it exits.
+To run the new nodes beside the old ones first, add them as a temporary pool. When you are ready, point the default hosts' node selector at the new nodes, for example at the `sandbox.langsmith.com/host-pool: <pool>` label they already carry, and disable the pool in the same upgrade. Each node runs at most one sandbox host, so a replacement default host cannot schedule on a node until the temporary pool's host leaves it. Make sure enough eligible nodes are free for the replacements, or the move stalls. Disabling a pool deletes its Deployment, which stops all of its hosts at once rather than one at a time, outside `sandboxes.sandboxHost.pdb`. Each host still tries to migrate or suspend its sandboxes before it exits. Rehearse this handoff, and the rollback, in a staging cluster.
 
 Keep the default hosts on the same architecture. To bring in another architecture, add a pool for it, as described in [Plan machine changes](/langsmith/self-host-sandbox-operations#plan-machine-changes).
 
@@ -579,9 +579,9 @@ Then run a sandbox smoke test:
 
 ## Upgrade notes
 
-Sandbox runtime image changes roll out through the `sandbox-host` Kubernetes Deployment. The chart uses a no-surge rolling update strategy by default, so hosts are replaced one at a time.
+Sandbox runtime image changes roll out through the `sandbox-host` Kubernetes Deployment, and through one Deployment per enabled host pool. The chart uses a no-surge rolling update strategy by default, so each Deployment replaces its hosts one at a time. Separate pools can each have a host restarting at the same time.
 
-During a normal Helm upgrade, a terminating host stops accepting new Sandboxes, attempts to save each running Sandbox's VM memory to JuiceFS, and then stops those VMs before the pod exits. This shutdown is bounded by the `sandbox-host` pod termination grace period, which defaults to 300 seconds. This is not live migration: Sandboxes on that host are interrupted during the restart.
+During a normal Helm upgrade, a terminating host stops accepting new sandboxes. From LangSmith application version 0.18.10, it first tries to live-migrate each running sandbox to another ready host. It suspends the sandboxes it cannot move, attempting to save each one's VM memory to JuiceFS, and then stops those VMs before the pod exits. On earlier versions, the host suspends every running sandbox this way. This shutdown is bounded by the `sandbox-host` pod termination grace period, which defaults to 300 seconds. Kubernetes stops the host when the grace period ends, even if a memory save has not finished.
 
-Sandboxes are not proactively restarted. They start again when a user or API action starts the Sandbox, or when a request path wakes it. LangSmith then places the Sandbox on an available host and restores from the saved memory image if the shutdown capture completed. If the memory image is absent or incomplete, the Sandbox starts from the saved root filesystem.
+Suspended sandboxes are not proactively restarted. They start again when a user or API action starts the sandbox, or when a request path wakes it. LangSmith then places the sandbox on an available host and restores from the saved memory image if the shutdown capture completed and a compatible host is ready. Otherwise, the sandbox starts from the saved root filesystem, or the start fails if it requires the saved memory.
 
