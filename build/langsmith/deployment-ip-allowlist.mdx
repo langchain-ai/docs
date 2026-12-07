@@ -8,7 +8,7 @@ An inbound IP allowlist limits which IP addresses and CIDR ranges can reach an A
 
 ## What the allowlist covers
 
-The allowlist applies to every request to the Agent Server's URL, including its custom domain if it has one. It matches the address of the connection that reaches LangSmith. LangSmith ignores the `X-Forwarded-For` header, so clients behind a proxy, VPN, or NAT gateway must be allowed by their public egress address.
+The allowlist applies to every request to the Agent Server's URL, including its [custom domain](/langsmith/agent-server-custom-domain) if it has one. It matches the address of the connection that reaches LangSmith. LangSmith ignores the `X-Forwarded-For` header, so clients behind a proxy, VPN, or NAT gateway must be allowed by their public egress address.
 
 LangSmith's own services, such as deployment health checks, can always reach the Agent Server. These LangSmith addresses are shared by all LangSmith organizations, so the allowlist cannot tell your organization's LangSmith traffic from another organization's. An allowlist does not replace authentication. Keep [authentication](/langsmith/auth) enabled on the Agent Server.
 
