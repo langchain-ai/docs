@@ -85,7 +85,18 @@ class _Stub(_Handler):
         if path.endswith("/members"):
             return self._send(_MEMBERS, [("X-Members-List-All-Workspaces", "true")])
         if path.endswith("/user-groups"):
-            return self._send({"items": []})
+            if "cursor=p2" in self.path:
+                return self._send(
+                    {
+                        "items": [
+                            {"id": "ug-0", "name": "LS:Organization User:Prod:Editor"}
+                        ],
+                        "next_cursor": None,
+                    }
+                )
+            return self._send(
+                {"items": [{"id": "ug-x", "name": "Unrelated"}], "next_cursor": "p2"}
+            )
         self.send_response(404)
         self.end_headers()
 
@@ -212,6 +223,20 @@ def parse_scim_name(name, sep, org_roles, workspaces, ws_roles):
     return None
 
 
+def org_roles_without_own_group(members, sep, org_roles):
+    """SCIM only: org roles that workspace groups grant but no org-only group does."""
+    names = {g["name"] for m in members for g in m.get("scim_groups") or []}
+    granted, covered = set(), set()
+    for name in names:
+        parts = name.split(sep)
+        head = normalize(sep.join(parts[:2]))
+        role = next((r for r in org_roles if head.endswith(r)), None)
+        if role is None:
+            continue
+        (covered if len(parts) <= 2 else granted).add(role)
+    return sorted(granted - covered)
+
+
 def legacy_groups(mode, prefix, sep, members, org_roles, workspaces, ws_roles):
     """Return {legacy name: (workspace_id, role_id, member emails)} and skipped names."""
     groups, skipped = {}, []
@@ -285,7 +310,7 @@ def plan_user_groups(groups, consolidate, sep, workspace_names, role_names):
     return sorted(planned, key=lambda g: g["name"])
 
 
-def generate_report(planned, existing, args, mode, sep, skipped):
+def generate_report(planned, existing, args, mode, sep, skipped, members, org_roles):
     """Mark each planned user group's status and derive the per-member and IdP views."""
     report = {
         "mode": mode,
@@ -296,6 +321,11 @@ def generate_report(planned, existing, args, mode, sep, skipped):
         "user_groups": planned,
         "idp_groups_to_create": [],
         "skipped": skipped,
+        "org_roles_without_own_group": org_roles_without_own_group(
+            members, sep, org_roles
+        )
+        if mode == "scim"
+        else [],
         "affected_members": {},
     }
     for entry in planned:
@@ -345,32 +375,6 @@ def create_user_group(entry):
         {"idp_group_name": entry["idp_group_name"], "idp_sync_enabled": True},
     )
     return group["id"]
-
-
-def complete_user_group(entry, group):
-    """Add any grant or IdP link an interrupted run left out; return what was added."""
-    have = {
-        (g["workspace_id"], g["role_id"])
-        for g in list_all(f"{USER_GROUPS}/{group['id']}/workspaces")
-    }
-    added = []
-    for g in entry["grants"]:
-        if (g["workspace_id"], g["role_id"]) not in have:
-            request(
-                "POST",
-                f"{USER_GROUPS}/{group['id']}/workspaces",
-                {"workspace_id": g["workspace_id"], "role_id": g["role_id"]},
-            )
-            added.append(g["workspace"] + " / " + g["role"])
-    linked = group.get("idp_group_name") == entry["idp_group_name"]
-    if not linked or not group.get("idp_sync_enabled"):
-        request(
-            "PATCH",
-            f"{USER_GROUPS}/{group['id']}",
-            {"idp_group_name": entry["idp_group_name"], "idp_sync_enabled": True},
-        )
-        added.append("IdP link")
-    return added
 
 
 def main():
@@ -425,8 +429,10 @@ def main():
             entry.pop("status", None)
             entry.pop("user_group_id", None)
 
-    existing = {g["name"]: g for g in list_all(USER_GROUPS)}
-    report = generate_report(planned, existing, args, mode, sep, skipped)
+    existing = {g["name"] for g in list_all(USER_GROUPS)}
+    report = generate_report(
+        planned, existing, args, mode, sep, skipped, members, org_roles
+    )
 
     for entry in report["user_groups"]:
         summary = ", ".join(g["workspace"] + " / " + g["role"] for g in entry["grants"])
@@ -435,10 +441,6 @@ def main():
         print(f"{verb} {entry['name']} -> {summary} ({count} members)", file=sys.stderr)
         if entry["status"] == "created":
             entry["user_group_id"] = create_user_group(entry)
-        elif entry["status"] == "exists" and not args.dry_run:
-            group = existing[entry["name"]]
-            entry["user_group_id"] = group["id"]
-            entry["completed"] = complete_user_group(entry, group)
 
     json.dump(report, sys.stdout, indent=2)
     print()
@@ -459,17 +461,7 @@ if __name__ == "__main__":
 # :remove-start:
 _sys.stdout = _real_stdout
 _server.shutdown()
-assert [c[0] + " " + c[1].rsplit("/user-groups", 1)[1] for c in _CALLS] == [
-    "POST ",
-    "POST /ug-1/workspaces",
-    "PATCH /ug-1",
-], _CALLS
-assert _CALLS[0][2]["name"] == "LS:Organization User:Prod:Editor"
-assert _CALLS[1][2] == {"workspace_id": "w-prod", "role_id": "r-editor"}
-assert _CALLS[2][2] == {
-    "idp_group_name": "LS:Organization User:Prod:Editor",
-    "idp_sync_enabled": True,
-}
+assert _CALLS == [], _CALLS
 print(
     "✓ migrate-to-user-groups validated: one user group for the workspace group, none for the org-only group"
 )

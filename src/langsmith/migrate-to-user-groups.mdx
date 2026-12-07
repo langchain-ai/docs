@@ -12,7 +12,7 @@ import VerifyAccessPy from '/snippets/code-samples/verify-access-py.mdx';
 This guide creates one user group per legacy workspace group with a script, then renames the IdP groups at your own pace. Nobody's access changes until you rename a group.
 
 <Note>
-User groups do not set organization roles. A workspace group such as `LS:Organization User:Prod:Editor` sets the member's organization role too, and that role goes away when the group no longer follows the naming convention. Step 6 keeps it. Groups that only set an organization role, such as `LS:Organization Admins`, are not part of this migration. Keep them. For the organization role a synced member receives when no `LS:` group sets one, refer to [Sync behavior](/langsmith/user-groups#sync-behavior).
+User groups do not set organization roles. Groups that only set an organization role, such as `LS:Organization Admins`, are not part of this migration. Keep them. For the organization role a synced member receives when no `LS:` group sets one, refer to [Sync behavior](/langsmith/user-groups#sync-behavior) and [Behavior to know](#behavior-to-know) below.
 </Note>
 
 <Note>
@@ -83,7 +83,7 @@ python3 migrate_to_user_groups.py --dry-run > plan.json
 python3 migrate_to_user_groups.py > migration-report.json
 ```
 
-Safe to rerun. A user group that already exists is reported as `exists`, and any workspace role or IdP link an interrupted run left out is added. Use the same flags as the dry run, or `--plan plan.json` to apply an edited plan.
+Safe to rerun. A user group that already exists is reported as `exists` and left alone. Use the same flags as the dry run, or `--plan plan.json` to apply an edited plan.
 
 </Step>
 <Step title="Confirm nothing changed">
@@ -104,13 +104,6 @@ SCIM fills each user group when a member's groups next change. SSO Groups Sync f
 <Warning>
 Do not add members by hand to a synced user group. The next sync resets its members to the IdP group.
 </Warning>
-
-</Step>
-<Step title="Keep organization roles">
-
-For each organization role that your workspace groups grant, add those members to an IdP group named `LS:<organization role>`, such as `LS:Organization User`. That form is valid under the naming convention and sets only the organization role.
-
-Without it, a member whose only `LS:` groups were workspace groups changes role at cutover: to Organization Viewer under SSO Groups Sync, to Organization User under SCIM.
 
 </Step>
 <Step title="Cut over the groups">
@@ -137,6 +130,16 @@ Expect `access unchanged` and exit code 0. A non-zero exit prints each member wh
 </Steps>
 
 The check compares the access model, not enforcement. To confirm enforcement, have a pilot user sign in and do something their role allows in a migrated workspace. For example, an Editor creates a tracing project.
+
+## Behavior to know
+
+<Warning>
+**Organization roles after cutover.** A workspace group such as `LS:Organization User:Prod:Editor` also sets the member's organization role. When that group stops following the naming convention, the organization role it carried goes away at the member's next sync: SSO Groups Sync sets a member it manages to Organization Viewer, and SCIM sets the member to Organization User. To keep a role, give those members an organization-role-only group such as `LS:Organization User` before cutover. For SCIM, the migration report lists such roles under `org_roles_without_own_group`. Setting an organization role from a user group is planned.
+</Warning>
+
+<Note>
+**Reruns.** The script is meant to run once. On a rerun, a user group whose name already exists is left alone, even if an earlier run was interrupted before adding its workspace role or IdP link. The report from each run lists what it created, so delete an incomplete user group and rerun. Names are unique per organization, so a rerun cannot create duplicates.
+</Note>
 
 ## Scripts
 

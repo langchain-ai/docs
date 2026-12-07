@@ -74,7 +74,13 @@ class _Stub(_Handler):
                 {"items": [{"workspace_id": "w-prod", "role_id": "r-editor"}]}
             )
         if path.endswith("/user-groups/ug-1/members"):
-            return self._send({"items": [{"identity_id": "i-a"}]})
+            if "cursor=m2" in self.path:
+                return self._send(
+                    {"items": [{"identity_id": "i-a"}], "next_cursor": None}
+                )
+            return self._send(
+                {"items": [{"identity_id": "i-zzz"}], "next_cursor": "m2"}
+            )
         self.send_response(404)
         self.end_headers()
 
@@ -218,6 +224,6 @@ _server.shutdown()
 assert _access["a@example.com"]["workspaces"] == {"Prod": ["Editor"]}, _access
 assert _access["b@example.com"]["workspaces"] == {"Prod": ["Editor"]}, _access
 print(
-    "✓ verify-access validated: a member-only row with a user group grant reads as Editor"
+    "✓ verify-access validated: a member-only row whose user group membership is on page 2 reads as Editor"
 )
 # :remove-end:
