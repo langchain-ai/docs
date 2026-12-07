@@ -181,9 +181,9 @@ def finish_checkout(thread_id: str, payment_intent_id: str, status: str) -> dict
     )
 ```
 
-Unless the buyer approved the payment intent, `initiate_payment_intent` raises `BuyerApprovalNotConfirmedError`, a subclass of `PaymentError` from `bedrock_agentcore.payments`, and does not start the payment. Approval is valid for 15 minutes: call `initiate_payment_intent` within it, and authorize as soon as the buyer pays. After it lapses, `initiate_payment_intent` raises a `PaymentError` whose `code` is `ConflictException`. Resume with `"expired"` and start a new checkout.
+Unless the buyer approved the payment intent, `initiate_payment_intent` raises `BuyerApprovalNotConfirmedError` from `langchain_aws.middleware`, a subclass of `PaymentError` from `bedrock_agentcore.payments`, and does not start the payment. Approval is valid for 15 minutes: call `initiate_payment_intent` within it, and authorize as soon as the buyer pays. After it lapses, `initiate_payment_intent` raises `BuyerApprovalNotConfirmedError` or a `PaymentError` whose `code` is `ConflictException`. Resume with `"expired"` and start a new checkout.
 
-Give the agent an IAM role that can only create, read, and cancel payment intents and create buyer approval URLs. Give `AgentCorePaymentsCheckoutBackend` a separate role that can read, initiate, authorize, and capture payment intents: it reads a payment intent before it starts or captures the payment. Both classes accept a `boto3_session` for this. With bearer token authentication, pass `AgentCorePaymentsCheckoutBackend` its own `bearer_token` or `token_provider`: a `boto3_session` alone does not replace the config's token. Without credentials of its own, the backend logs a warning.
+Give the agent an IAM role that can only create, read, and cancel payment intents and create buyer approval URLs. Give `AgentCorePaymentsCheckoutBackend` a separate role that can read, initiate, authorize, and capture payment intents: it reads a payment intent before it starts or captures the payment. Both classes accept a `boto3_session` for this. With bearer token authentication, pass `AgentCorePaymentsCheckoutBackend` its own `bearer_token` or `token_provider`: a `boto3_session` alone does not replace the config's token. AgentCore reads the buyer from the token, so the backend's token must identify the same buyer. Without credentials of its own, the backend logs a warning.
 
 <Warning>
 Do not log or store the buyer approval URL or Stripe's payment data, and do not add them to agent state or messages.
@@ -222,7 +222,7 @@ if (approval.status !== "CONFIRMED") {
 Serve the page over HTTPS; `http://localhost` works for local development. Its Content-Security-Policy must allow `frame-src https://bedrock-agentcore.<region>.amazonaws.com`, plus the origins Stripe.js needs. If `captureBuyerApproval` throws, resume with `"failed"`.
 
 Authorize and resume with `"completed"` only after `stripe.confirmPayment` succeeds. Otherwise resume with `"cancelled"`, `"rejected"`, `"expired"`, or `"failed"`. Any other value is treated as `not_completed`. The tool treats the status as a hint and reads the payment intent:
-- **`"completed"`**: The tool reports the payment as AgentCore recorded it. If AgentCore has not recorded it yet (for example, authorization failed, or the browser closed after the buyer paid), the payment intent still reads `INITIATED`, and the outcome is `unknown`.
+- **`"completed"`**: The tool reports the payment as AgentCore recorded it. If AgentCore has not recorded it yet (for example, authorization failed, or the browser closed after the buyer paid), the payment intent still reads `INITIATED`, and the outcome is `unknown`. If it shows that the buyer did not pay, the outcome is `failed`, and the tool cancels the payment intent if it is still open.
 - **Any other status**: The tool cancels the payment intent if it is still open, so the buyer cannot pay it later. If the payment is already recorded, the outcome is `completed`. If AgentCore refuses the cancellation, the buyer has paid or is paying: the outcome is `unknown`.
 
 `create_checkout` returns one of these outcomes to the model:
@@ -247,7 +247,7 @@ For each stored checkout that has not finished, call `backend.authorize_payment_
 While a checkout in a thread is `unknown`, `create_checkout` reads it again before it starts another checkout in that thread:
 - **Paid**: The tool tells the model that the earlier checkout was paid, and starts nothing. A later call starts a new checkout.
 - **Not paid**: The earlier payment intent is closed, or it is open and the tool cancels it. The new checkout starts.
-- **Still unconfirmed**: The payment intent still reads `INITIATED` although your backend resumed the agent with `"completed"`, AgentCore refuses the cancellation because the buyer paid, or the payment intent cannot be read. The tool does not start a checkout. It never cancels a payment intent that your backend reported as `"completed"`. If the payment can no longer be recorded, for example because the approval lapsed, resolve it in Stripe and continue the conversation in a new thread.
+- **Still unconfirmed**: For example, the payment intent still reads `INITIATED` although your backend resumed the agent with `"completed"`, the cancellation fails because the buyer paid, or the payment intent cannot be read or is in an unexpected status. The tool does not start a checkout. It never cancels an `INITIATED` payment intent that your backend reported as `"completed"`. If the payment can no longer be recorded, for example because the approval lapsed, resolve it in Stripe and continue the conversation in a new thread.
 
 ## Built-in checkout tools
 
@@ -256,7 +256,7 @@ The middleware registers these tools (available to the agent):
 | Tool | Description |
 |------|-------------|
 | `create_checkout` | Takes SKUs and quantities, then runs the checkout described above |
-| `get_payment_intent` | Returns the status, amounts, and captures of a payment that `create_checkout` started in the same thread |
+| `get_payment_intent` | Returns the status, amounts, and captures of a payment from a checkout that finished in the same thread |
 
 ## Capture later
 
