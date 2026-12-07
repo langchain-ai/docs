@@ -1,11 +1,11 @@
 ---
 type: architecture
-title: Build and Preprocessing Architecture
-description: How the documentation CLI turns authored source into disposable Mintlify output through full or incremental builds, navigation-aware language routing, ordered Markdown preprocessing, snippet generation, and copied assets. Covers development lifecycle, validation boundaries, failures, and safe change points.
+title: Documentation Build System
+description: How the documentation CLI transforms authored src content into disposable Mintlify output through full or incremental builds, navigation-aware routing, ordered Markdown preprocessing, snippets, assets, and package overlays. Covers lifecycle, cleanup, validation, failure boundaries, and safe change points.
 tags: [build-system, documentation-pipeline, mintlify, preprocessing, content-routing, validation]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
@@ -39,10 +39,10 @@ sources:
     resource: repo://tests/unit_tests/test_builder.py
   - id: openwiki-source-16b92823fdcb07d686f2e27f
     resource: repo://tests/unit_tests/test_watcher.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
-# Build and Preprocessing Architecture
+# Documentation Build System
 
 The repository has a deliberate source/output boundary:
 
@@ -88,7 +88,7 @@ Caption: Full builds reconstruct the tree; development mode adds a narrower incr
 
 ## Route families and navigation-driven selection
 
-The builder recursively reads `navigation` from `src/docs.json`. It caches the resulting OSS route sets until the file's modification time changes, so navigation edits are noticed by later incremental builds. If `docs.json` is missing or invalid, shared pages fall back to both languages.
+The builder recursively reads `navigation` from `src/docs.json`. It caches the resulting OSS route sets until the file's modification time changes, so `docs dev` picks up navigation edits. If `docs.json` is missing or invalid, shared pages fall back to both languages.
 
 | Source family | Output and rendering |
 | --- | --- |
@@ -117,7 +117,7 @@ The Markdown path is ordered:
 3. The builder rewrites eligible OSS and Managed Deep Agents routes.
 4. The output receives contributor callouts with GitHub edit and issue links, except root `index.mdx` and files beneath `snippets`.
 
-Autolink misses are logged and left unresolved rather than failing the build. UTM rewriting applies only to selected `smith.langchain.com` CTA paths, preserves existing query parameters, derives `utm_content` from the source path, leaves functional paths unchanged, and skips fenced code. `:::python` is kept for Python and removed for JavaScript; `:::js` behaves conversely. Unsupported labels remain intact, and escaped `\:::` is emitted as literal syntax. Nested, stray, or unclosed conditional fences raise `ValueError`; builder Markdown-processing errors are logged and re-raised.
+Autolink misses are logged and left unresolved rather than failing the build. UTM rewriting applies only to selected `smith.langchain.com` CTA paths, preserves existing query parameters, derives `utm_content` from the source path, leaves functional paths unchanged, and skips fenced code. `:::python` is kept for Python and removed for JavaScript; `:::js` behaves conversely. Unsupported labels remain intact, and escaped `\\:::` is emitted as literal syntax. Nested, stray, or unclosed conditional fences raise `ValueError`; builder Markdown-processing errors are logged and re-raised.
 
 ## Shared files and snippets
 
