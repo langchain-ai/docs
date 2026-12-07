@@ -1,4 +1,4 @@
 # Files
 
-- [Markdown Preprocessing](preprocessing.md) - Build-time Markdown and MDX transformations for scoped API references, LangSmith CTA attribution, validated language branches, and route-aware output. Documents the ordering, fence failure semantics, and strict source cross-reference validation that protect generated documentation.
-- [Content Versioning and Navigation Model](versioning.md) - Explains how source ownership, docs.json navigation, and the documentation builder map authored files to public language routes. Covers lifecycle menus, redirects, unversioned exceptions, preprocessing, and safe verification.
+- [Preprocessing and Generated Content](preprocessing.md) - Build-time processing turns source Markdown, language fences, links, snippets, code samples, and assets into deterministic language-aware documentation artifacts. Explains transformation order, generated-file boundaries, validation, failure behavior, and the commands that materialize output.
+- [Route and Versioning Model](versioning.md) - Explains how authored source, navigation, language-specific builds, unversioned products, and redirects combine to produce public documentation routes. Covers link rewriting, validation, and safe change workflows.

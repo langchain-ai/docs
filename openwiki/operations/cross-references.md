@@ -1,110 +1,157 @@
 ---
 type: operations guide
-title: Cross-References and Link Resolution
-description: Author and maintain scoped API cross-references, validate them against local maps, and distinguish source resolution from generated-site route and anchor checks.
-tags: [documentation, cross-references, api-links, validation]
+title: Cross-References and Link Safety
+description: Author scoped API cross-references safely, keep language-prefixed routes and redirects correct when pages move, and run separate source-map, anchor, and generated-site link checks.
+tags: [documentation, cross-references, link-safety, validation]
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-07T08:08:02.485Z
 sources:
+  - id: openwiki-source-18732c72f962c06354cb62db
+    resource: repo://.agents/skills/add-docs-page/SKILL.md
   - id: openwiki-source-164e2da859b5277df81c7d94
     resource: repo://.github/workflows/ci.yml
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
+  - id: openwiki-source-d0cdf44431684bdedf34705a
+    resource: repo://pipeline/core/builder.py
   - id: openwiki-source-17f3856bce97f37118963062
     resource: repo://pipeline/preprocessors/handle_auto_links.py
   - id: openwiki-source-dca59d03b9433eea9242c2e4
     resource: repo://pipeline/preprocessors/link_map.py
   - id: openwiki-source-06a4c757b1153b7de4f47a0e
     resource: repo://pipeline/preprocessors/markdown_preprocessor.py
+  - id: openwiki-source-8d071ef0669cd8d2d79c6c15
+    resource: repo://pipeline/tools/links.py
   - id: openwiki-source-0a0a6c8d7a88288e6b6b9b5b
     resource: repo://scripts/check_cross_refs.py
+  - id: openwiki-source-49f717adb7cc59501f5c17ac
+    resource: repo://scripts/filter_mint_broken_links.py
+  - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
+    resource: repo://src/docs.json
   - id: openwiki-source-867d24ecd094a73112272b9b
     resource: repo://src/oss/langchain/mcp/index.mdx
   - id: openwiki-source-3b99ef795fb96770516215eb
     resource: repo://src/oss/langchain/mcp/tools.mdx
   - id: openwiki-source-2ecfcd33b729fccd843ab705
     resource: repo://tests/unit_tests/test_handle_auto_links.py
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-11-03T08:13:57.434Z
-generated: { by: "openwiki/0.4.3", at: "2026-11-03T08:13:57.434Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
-# Cross-References and Link Resolution
+# Cross-References and Link Safety
 
-`@[Name]` is source-level Markdown/MDX syntax for an API-reference link. Rather than hard-coding a reference URL in every consumer page, authors use a semantic name and the preprocessing pipeline resolves that name in the active language scope. The link map owns API destinations; use ordinary Markdown or HTML links for documentation-site routes.
+This page covers two related but separate link systems:
 
-## Author a semantic reference
+- **Semantic API references** use `@[Name]` and are resolved from the scoped API map during preprocessing.
+- **Documentation links** use ordinary Markdown or MDX links and must point at generated site routes, anchors, or external destinations.
 
-Outside a regular fenced code block, use one of these forms:
+A passing check in one system does not prove the other is safe. Keep API aliases in `LINK_MAPS`; use ordinary links for guide pages, redirects, anchors, and other documentation routes.
+
+## Author a semantic API reference
+
+Outside a regular fenced code block, the resolver accepts these forms:
 
 ```markdown
 Use @[StateGraph] to define a graph.
 Read @[the graph reference][StateGraph].
-Pass @[`StateGraph`] to make code formatting part of the link text.
+Pass @[`StateGraph`] to preserve code formatting in the link title.
 ```
 
-<!-- openwiki: broken internal link [url] file "url" does not exist. Fix the href or restore the target, then delete this comment. -->
-<!-- openwiki: broken internal link [url] file "url" does not exist. Fix the href or restore the target, then delete this comment. -->
-A successful lookup produces `[title](url)`. The simple form uses the map key as its title, the titled form uses the supplied title, and the backticked simple form produces ``[`StateGraph`](url)``. A backticked lookup key in a titled form selects the same map key but does not add backticks to the supplied title.
+The forms mean:
 
-To show the syntax literally, escape the marker:
+- `@[StateGraph]` uses the map key as the link title.
+- `@[the graph reference][StateGraph]` supplies a custom title.
+- `@[`StateGraph`]` preserves backticks in the generated title.
+- A backticked key in a custom-title form selects the same key, but does not add backticks to the supplied title.
+
+<!-- openwiki: broken internal link [url] file "url" does not exist. Fix the href or restore the target, then delete this comment. -->
+An exact, case-sensitive map hit becomes a Markdown `[title](url)` link. If no mapping exists, preprocessing logs the file, line, name, and scope and leaves the original marker unchanged. That is non-fatal to preprocessing, but it is a source defect: run `make check-cross-refs` rather than accepting the literal marker.
+
+To document the syntax itself, escape the marker:
 
 ```markdown
 Write \@[StateGraph] when documenting the syntax.
 ```
 
-The resolver leaves an escaped marker unlinked, then removes the escape during its final pass, so readers see literal `@[StateGraph]`.
+The resolver skips the escaped marker and removes the escape during final unescaping, so readers see literal `@[StateGraph]` and not a link.
 
-## Resolution order and language scope
+## Scope, fences, and preprocessing order
 
-`preprocess_markdown()` uses its `target_language` argument, then `TARGET_LANGUAGE`, then `python`; unless the caller provides `default_scope`, that target is the initial reference scope. It resolves references before CTA UTM decoration and conditional rendering, while language fences are still available to select a map. Before conditional rendering selects content, it validates the entire conditional-fence structure. A nested opener, stray closer, or unclosed block raises `ValueError` and stops preprocessing. For a structurally valid block, rendering retains matching `:::python` or `:::js` content and removes nonmatching supported content; unsupported labels are left unchanged.
+`preprocess_markdown()` chooses `target_language` from its argument, then `TARGET_LANGUAGE`, then `python`. Unless `default_scope` is explicit, that target is the initial API-reference scope. Autolink replacement runs before UTM decoration and conditional rendering, while conditional fence lines are still available to the resolver.
 
 ```mermaid
 flowchart TD
-    Source["Markdown or MDX source"] --> Start["Start with default scope"]
-    Start --> Scan["Scan each line"]
-    Scan --> Code{"Code fence line"}
-    Code -->|"yes"| Preserve["Preserve code content"]
-    Code -->|"no"| Conditional{"Conditional fence"}
-    Conditional -->|"language"| SetScope["Set active scope"]
-    Conditional -->|"bare fence"| Reset["Reset default scope"]
-    Conditional -->|"content"| Lookup["Look up exact map key"]
+    Source["Markdown or MDX source"] --> Setup["Choose target and default scope"]
+    Setup --> Scan["Scan lines"]
+    Scan --> Code{"Regular code fence"}
+    Code -->|"yes"| Toggle["Toggle code state and preserve line"]
+    Toggle --> Scan
+    Code -->|"inside fence"| KeepCode["Preserve without resolving"]
+    KeepCode --> Scan
+    Code -->|"no"| Cond{"Conditional fence"}
+    Cond -->|"yes"| SetScope["Set supported language scope"]
     SetScope --> Scan
-    Reset --> Scan
-    Lookup --> Found{"Mapping found"}
-    Found -->|"yes"| Link["Emit Markdown link"]
-    Found -->|"no"| Literal["Log and retain marker"]
+    Cond -->|"no"| Ref{"Unescaped semantic reference"}
+    Ref -->|"no"| Keep["Preserve line"]
+    Keep --> Scan
+    Ref -->|"yes"| Lookup{"Key in active map"}
+    Lookup -->|"yes"| Emit["Emit Markdown link"]
+    Lookup -->|"no"| Literal["Log and retain marker"]
+    Emit --> Scan
+    Literal --> Scan
+    Scan --> Render["Validate and render conditional blocks"]
 ```
 
-This shows the line-oriented reference pass, which runs before conditional rendering removes language-specific content.
+*The diagram shows the line-oriented autolink pass followed by conditional rendering.*
 
-A `:::python` or `:::js` line changes the active scope for following lines; a bare `:::` resets it to the default scope. The resolver lowercases any word label, but only `python` and `js` have flattened maps, so use those supported labels for references. Keys are exact, including case. An unsupported label can be retained by final conditional rendering but gives the resolver a scope with no map; it is not a safe way to make language-specific references.
+A `:::python` or `:::js` line changes the active scope for following lines; a bare `:::` resets it to the default. Scope labels are lowercased, but the flattened maps contain only `python` and `js`. `global` is not a supported authoring scope: if it reaches `_transform_link()`, the resolver logs an error and falls back to Python.
 
-Language fences allow the same authored key to resolve to different destinations in each language branch. They also make language-only names safe: add an alias to both maps only when the same unfenced shared content must work in both builds. For example, the maps share `MCPAdapter`, but use `MCPAdapter.list_tools` for Python and `MCPAdapter.listTools` for JavaScript. Place each method reference in its corresponding language fence.
+Regular fences beginning with at least three backticks or tildes toggle one code-fence state. Delimiters and contents are preserved, and code-fence state takes precedence over conditional scope changes. An unclosed recognized fence therefore leaves the remainder of the document untransformed.
 
-`global` is not an authoring scope. If it reaches the resolver, it logs an error and falls back to the Python map; a combined global resolver is not implemented.
+That protection applies only to semantic-reference replacement. Conditional validation and rendering scan the whole document without regular-code-fence state. An unescaped complete `:::python ... :::` or `:::js ... :::` sequence inside a code example can still be interpreted during final rendering. Escape conditional syntax that must be shown literally. Conditional validation raises `ValueError` for nested openings, stray closers, or an unclosed block; supported blocks are retained only when their language matches the target, while unsupported blocks remain unchanged.
 
-### Fence and failure boundaries
+## Maintain scoped API maps
 
-The resolver does not transform markers in code fences that begin with at least three backticks or tildes. Code-fence state takes precedence over conditional fences, so a `:::js`-looking line in an example cannot change the active scope. The implementation toggles state for every matching fence line rather than matching opening and closing delimiters. Keep fences balanced: an unclosed recognized fence leaves the rest of the document untransformed.
+`LINK_MAPS` contains entries with a `scope`, a base `host`, and an exact-name `links` dictionary. `_enumerate_links()` flattens entries into `SCOPE_LINK_MAPS`, groups them by scope, and prefixes relative destinations with their host. Multiple API hosts can contribute to one language scope, and one semantic name can resolve to different destinations by language.
 
-That protection applies to the line-oriented autolink pass, not to final conditional rendering. Conditional validation and rendering scan the complete document without regular code-fence state, so a complete unescaped `:::python ... :::` or `:::js ... :::` sequence in a code example can still be interpreted later. Escape markers that must be displayed literally, and keep conditional blocks closed and non-nested.
+Language fences let shared prose use one source key for language-specific API destinations. For example, both maps contain `MCPAdapter`, while the method aliases are `MCPAdapter.list_tools` in Python and `MCPAdapter.listTools` in JavaScript. In shared, unfenced `src/oss/` content, a key must exist in both maps; otherwise put the language-specific reference inside the matching `:::python` or `:::js` block.
 
-A missing key is non-fatal during preprocessing. The resolver writes an info-level log with the file, line, name, and active scope, then keeps the original marker in the output. Treat this as a source defect and run the semantic-reference validator rather than relying on a successful build.
+When changing an API destination:
 
-## Maintain the scoped API map
+1. Confirm the exact author-facing key and supported scope or scopes.
+2. Update the relevant `LINK_MAPS` entry, preferably with a path relative to its `host`.
+3. Keep the semantic alias stable when only the API destination moves; update the map instead of every consumer.
+4. Run the focused resolver tests and `make check-cross-refs`.
 
-`pipeline/preprocessors/link_map.py` is the repository-owned registry for semantic API destinations. Each `LINK_MAPS` entry contains a `scope`, a `host`, and a `links` dictionary. At import time, `_enumerate_links()` assembles entries into `SCOPE_LINK_MAPS` by scope and prefixes each relative destination with its entry host. Multiple API hosts can therefore contribute to one language scope, and one key can point to different destinations by language.
+The API map is not a documentation-route registry. A guide page, redirect, anchor, or externally owned destination needs an ordinary link.
 
-To add or correct a mapping:
+## Move pages without breaking routes
 
-1. Identify the author-facing key and intended scope or scopes.
-2. Add or correct that exact key in the appropriate `LINK_MAPS` dictionary. Prefer a path relative to the entry's `host`.
-3. For unfenced content in shared `src/oss/`, ensure the key exists in both maps. Otherwise, put a language-specific use in a `:::python` or `:::js` block.
-4. Run `make check-cross-refs`; run focused tests when changing resolver, map, or scope behavior.
+The docs mover rewrites links when a source page moves. It scans Markdown links and MDX `href` routes, and also updates route strings in `src/docs.json` while excluding redirect `source` values. Use a dry run first:
 
-Correct an API move in the map instead of replacing the semantic key across consumer pages. The map is appropriate when the author is naming an SDK/API symbol and this repository owns the stable semantic alias. It is not a route registry: use an ordinary link for a documentation page, redirect, or anchor. For external reference-site ownership and generated API-reference boundaries, see [Reference Documentation Boundaries](/openwiki/integrations/reference-docs.md).
+```bash
+uv run docs mv src/langsmith/old-name.mdx src/langsmith/new-name.mdx --dry-run
+```
 
-## Validate source semantic references
+The mover preserves the URL form: an unversioned link remains unversioned and an explicit `/oss/python/...` link remains explicit. It leaves ambiguous or unavailable forms unchanged and logs a warning, for example when an unversioned language-specific link could also reach another language's page, or when a JavaScript route has no equivalent after moving a page into `oss/python/`. Read every `Left ... links unchanged` warning and repair those links manually.
+
+The mover does not create a redirect. For a moved, renamed, or deleted published page, add a redirect to the `redirects` array in `src/docs.json`:
+
+```json
+{ "source": "/langsmith/old-name", "destination": "/langsmith/new-name" }
+```
+
+Redirects are site paths beginning with `/`. A language-versioned move needs redirects for each published language route, plus an unversioned redirect when the old URL had one. Mint's `--check-redirects` verifies that redirect destinations resolve; a redirect source is intentionally not treated as a page route by the mover.
+
+The builder creates ordinary OSS pages under both `build/oss/python/...` and `build/oss/javascript/...`. During each language build it rewrites unprefixed `/oss/...` links to the full language name, skips links already prefixed with `/oss/python/` or `/oss/javascript/`, and leaves language-agnostic `/oss/deepagents/code` and `/oss/openwiki` routes unprefixed. This is why hand-written language prefixes must match the destination and must not be added twice.
+
+## Protect anchors and snippets
+
+Heading text determines its generated slug. Rewording a heading can silently break inbound `#anchor` links, including links in `src/docs.json`; changing only capitalization is safe because slugs are lowercased. Before editing a heading, search for its old anchor across `src/`. If the landing spot must survive a heading change, update inbound links or use an explicit `id` on a supported `<Step>` or `<Accordion>` component.
+
+Snippet links have another boundary: the build rewrites snippet imports and `/oss/` links to language-prefixed standalone snippet paths. Mint checks snippets as standalone files even though those links resolve after the snippet is inlined into a page. `scripts/filter_mint_broken_links.py` removes these known snippet reports, deploy-time OpenAPI paths, and—when `--check-anchors` is enabled—verified imported-snippet anchor false positives. Do not use the filter to hide a new route or anchor failure.
+
+## Validate source references
 
 Run:
 
@@ -112,44 +159,46 @@ Run:
 make check-cross-refs
 ```
 
-This is a **source-level semantic-reference check**, not a rendered-site link check. The target invokes `scripts/check_cross_refs.py` over Markdown and MDX under `src/`. It reports unresolved source-relative file, line, reference name, and applicable scopes, then exits with status 1. CI installs the test dependency group and runs this target.
+The target runs `scripts/check_cross_refs.py` over `.md` and `.mdx` files beneath `src/`. It reports the source-relative file, line, reference name, and applicable scopes, then exits with status 1 when a reference is absent from any required map. It is a source-level map-membership check, not a full preprocessor or generated-site simulation.
 
-The checker derives its default scopes from the source path:
+Default scopes are path-derived:
 
-| Location | Required scope for an unfenced reference |
+| Source location | Required scope for an unfenced reference |
 | --- | --- |
 | `oss/python/` | `python` |
 | `oss/javascript/` | `js` |
 | Other `oss/` content | `python` and `js` |
 | Non-OSS content | `python` |
 
-A `:::python` or `:::js` fence narrows validation to that scope. A bare or unsupported conditional fence restores the path-derived defaults. Therefore, an unfenced reference in shared OSS content must exist in **every** applicable map, not merely one.
+A supported conditional fence narrows checking to its named scope. A bare or unsupported fence restores path-derived scopes. The checker requires a shared, unfenced OSS reference to resolve in **all** applicable scopes. It skips `snippets/code-samples/`, paths containing `node_modules`, escaped references, and recognized code-fence contents; invalid UTF-8 files are warned about and skipped. As with preprocessing, an unclosed recognized code fence excludes the remainder of the file. Unsupported labels are unsafe because the checker restores defaults while the resolver selects the unsupported lowercased scope, whose map is empty.
 
-This is deliberately a map-membership check, not a full preprocessor simulation. In particular, an unsupported fence resets the checker's scopes but makes the resolver select that unsupported scope. Use only `python` and `js` around references, then rely on preprocessing's structural conditional-fence validation for malformed, nested, stray, or unclosed conditional markers.
+## Run the right link gates
 
-The checker shares the resolver's reference and code-fence patterns. It skips `snippets/code-samples/`, paths containing `node_modules`, escaped references, and content inside recognized code fences. It warns and skips files that are not valid UTF-8. As with preprocessing, an unclosed recognized code fence excludes the remainder of that file from checking.
+Source validation and generated-site checks are separate:
 
-## Run the right check
+- `make check-cross-refs` checks symbolic `@[Name]` references against local scoped maps.
+- `make broken-links` builds the site and runs Mintlify with `--check-redirects`.
+- `make broken-links-with-anchors` adds `--check-anchors` as well as redirect checking.
+- `make check-legacy-links` invokes `scripts/check_legacy_doc_links.sh` for legacy documentation-link rules.
 
-Use `make check-cross-refs` to establish that source `@[Name]` markers have applicable local-map entries. It does not test whether an emitted site route, redirect, anchor, or external destination is reachable.
+CI installs the test dependency group and runs `make check-cross-refs` as a dedicated job. The rendered-site link job runs the anchor-and-redirect target. A passing map check does not prove that a generated route, redirect, or anchor is reachable; a passing Mint check does not prove that a semantic name exists in `SCOPE_LINK_MAPS`.
 
-Use `make broken-links` for the separate **rendered-site link check**. It builds the documentation, runs Mintlify over `build/`, and checks redirects; `make broken-links-with-anchors` additionally checks anchors. A passing rendered-site check does not prove that every semantic marker is present in the local scoped map.
-
-For focused coverage after changing resolver, map, or checker behavior, run:
+After changing resolver, map, scope, route-rewrite, or validator behavior, run:
 
 ```bash
 uv run pytest tests/unit_tests/test_handle_auto_links.py tests/unit_tests/test_check_cross_refs.py -vv
 make check-cross-refs
+make broken-links-with-anchors
 ```
 
-The resolver tests cover replacement, escapes, code-fence protection, conditional-looking content inside code, and unclosed fences. The checker tests cover path-derived scopes, shared-OSS all-scope requirements, titled and backticked forms, multiple references on a line, and exclusions.
+The focused tests cover replacement, titled and backticked forms, escapes, code-fence protection, conditional-looking content inside code, unclosed fences, path-derived scopes, shared-OSS all-scope requirements, multiple references on one line, and exclusions.
 
 | Symptom | Action |
 | --- | --- |
-| Literal `@[Name]` remains after preprocessing | Correct the exact key, select the intended scope, or add the scoped map entry. |
-| Shared OSS content fails validation | Add a compatible key to both maps, or fence the language-specific use. |
-| Later references are neither resolved nor checked | Locate and close an earlier regular code fence. |
-| A site route or anchor fails while map validation passes | Run the appropriate rendered-site link check and repair the generated-route link or redirect. |
-| Mintlify passes but a symbolic name fails | Run `make check-cross-refs` and repair the map or source name. |
+| Literal `@[Name]` remains after preprocessing | Check the exact key and active scope; repair the map or fence the reference. |
+| Shared OSS content fails validation | Add a compatible key to both maps, or use a language fence. |
+| Later references are neither resolved nor checked | Close the earlier regular code fence. |
+| A route or anchor fails while map validation passes | Run `make broken-links-with-anchors`; repair the route, heading anchor, or redirect. |
+| Mint passes but a symbolic name fails | Run `make check-cross-refs` and repair the source name or scoped map. |
 
-For pipeline order, see [Preprocessing and Link Resolution](/openwiki/concepts/preprocessing.md). For source-family language variants, see [Language Variants and Route Ownership](/openwiki/concepts/versioning.md). When adding a page that uses cross-references, see [Adding and Moving Documentation Pages](/openwiki/operations/adding-pages.md).
+For the broader preprocessing sequence, see [Preprocessing and Link Resolution](/openwiki/concepts/preprocessing.md). For versioned page behavior, see [Versioning](/openwiki/concepts/versioning.md). For page creation and moves, see [Adding Pages](/openwiki/operations/adding-pages.md).

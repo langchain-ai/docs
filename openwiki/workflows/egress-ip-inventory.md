@@ -1,11 +1,11 @@
 ---
 type: maintenance workflow
-title: Egress IP Inventory Generation
-description: Explain the canonical LangSmith egress-address inventory, deterministic generation and stale-output checks, and the public documentation surfaces that publish it for human and machine consumers.
+title: Egress IP Inventory Workflow
+description: Refresh the canonical LangSmith egress-address inventory, validate its schema and deterministic version, regenerate the two documented tables, and verify the published JSON artifact without hand-editing generated output.
 tags: [langsmith, egress-ip, allowlist, generated-content, documentation]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-09T08:07:38.321Z
+    at: 2026-11-23T08:07:24.438Z
 sources:
   - id: openwiki-source-4d9cccca7700db7220ec055e
     resource: repo://.github/workflows/_test.yml
@@ -27,37 +27,40 @@ sources:
     resource: repo://src/langsmith/cloud.mdx
   - id: openwiki-source-30a490be0964e690a58135e7
     resource: repo://tests/unit_tests/test_egress_ip_inventory.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-09T08:07:38.321Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
 ---
 
 ## Ownership and published surfaces
 
-`src/langsmith/egress-ip-addresses.json` is the single source of truth for public egress addresses for two distinct services:
+`src/langsmith/egress-ip-addresses.json` is the canonical source for public egress addresses for two rendered services:
 
-- `langsmith` is the public LangSmith SaaS egress list displayed in `src/langsmith/cloud.mdx`.
-- `langsmith-deployment` is the separate deployed-agent egress list displayed in `src/langsmith/cloud-platform-features.mdx`.
+- `langsmith` is the LangSmith SaaS list rendered in `src/langsmith/cloud.mdx`.
+- `langsmith-deployment` is the LangSmith Agent Server list rendered in `src/langsmith/cloud-platform-features.mdx`.
 
-The JSON is also the automation interface. The Cloud page tells consumers to filter its `addresses` array by `service`, `cloud`, and `region`, allowlist every matching `cidr`, and compare `version` when polling for changes. The lists are egress lists, not the unrelated ingress addresses in the Cloud page.
+The same JSON is published as-is at `/langsmith/egress-ip-addresses.json` for firewall and allowlist automation. The Markdown tables are committed generated views; `build/` is disposable output and is not an authority.
 
-Do not treat either rendered Markdown table or `build/` as a source. The tables are committed generated views, while the build recreates an unversioned public artifact at `/langsmith/egress-ip-addresses.json`.
+The Cloud documentation distinguishes egress from ingress. Internet-bound traffic from LangSmith services uses a NAT gateway, while Agent Server deployments use the separate service list. A listed address can be allocated for present or future use, so consumers should allowlist every matching address rather than only addresses currently observed in traffic.
 
 ```mermaid
 flowchart TD
-  Inventory["egress-ip-addresses.json"] --> Validate["Validate schema and public IPv4 addresses"]
-  Validate --> Hash["Hash canonical addresses"]
-  Hash --> Version["Update version"]
-  Version --> Render["Render service tables"]
-  Render --> Cloud["cloud.mdx generated block"]
-  Render --> Features["cloud-platform-features.mdx generated block"]
-  Inventory --> Build["DocumentationBuilder"]
-  Build --> Public["build langsmith JSON artifact"]
+  Inventory["Edit egress-ip-addresses.json"] --> Validate["Load and validate schema and public IPv4 /32 values"]
+  Validate --> Hash["Compute expected sha256 version"]
+  Hash --> Decision{"--check?"}
+  Decision -->|yes| Compare["Compare version and generated blocks"]
+  Compare -->|different| Fail["Fail and report stale paths"]
+  Compare -->|same| Clean["Exit without writes"]
+  Decision -->|no| Rewrite["Rewrite stale version and generated blocks"]
+  Rewrite --> SaaS["cloud.mdx generated block"]
+  Rewrite --> Deployment["cloud-platform-features.mdx generated block"]
+  Inventory --> Build["DocumentationBuilder full build"]
+  Build --> Public["build/langsmith/egress-ip-addresses.json"]
 ```
 
-*This flow shows how one inventory feeds the generated human-readable tables and the machine-readable LangSmith artifact.*
+*This flow shows validation, deterministic drift detection, safe regeneration, and byte-preserving build publication.*
 
 ## Inventory contract
 
-The generator accepts only this top-level shape:
+The loader accepts this top-level shape:
 
 ```json
 {
@@ -74,33 +77,22 @@ The generator accepts only this top-level shape:
 }
 ```
 
-The example is structural only; use only real service-owned addresses in the inventory. Validation requires **exactly** the three top-level keys and a nonempty string `version` plus a nonempty `addresses` array. Each address object must contain exactly `service`, `cloud`, `region`, and `cidr`:
+Validation requires exactly the top-level fields `schema_version`, `version`, and `addresses`. `schema_version` must be the integer `1`; `version` must be a nonempty string; and `addresses` must be nonempty. Each address record must contain exactly `service`, `cloud`, `region`, and `cidr`.
 
-| Field | Allowed values / invariant | Why it matters |
+| Field | Allowed values / invariant | Effect |
 | --- | --- | --- |
-| `service` | `langsmith` or `langsmith-deployment` | Selects one of the two owning pages and prevents an unrenderable service category. |
-| `cloud` | `gcp` or `aws` | Controls the rendered cloud/region column. |
-| `region` | `us`, `eu`, or `apac` | Identifies the customer-facing region used for filtering. |
-| `cidr` | Canonical, globally routable IPv4 `/32` | Prevents private, IPv6, range, and noncanonical data from becoming an allowlist instruction. |
+| `service` | `langsmith` or `langsmith-deployment` | Selects the owner page and generated table. |
+| `cloud` | `gcp`, `aws`, or `azure` | Selects the cloud column. The current SaaS inventory includes Azure; deployment entries currently render GCP and AWS columns. |
+| `region` | `us`, `eu`, or `apac` | Selects the customer-facing data region. |
+| `cidr` | Canonical, globally routable IPv4 `/32` | Represents one public address suitable for an allowlist. |
 
-A tuple of all four fields must be unique. Validation parses each CIDR with strict IPv4 network rules, requires prefix length 32 and canonical string rendering, and rejects addresses that are not global. It also rejects unknown field values and additional or missing keys before it renders Markdown.
+CIDRs are parsed as strict IPv4 networks. The loader rejects private or otherwise non-global values, IPv6, non-`/32` networks, missing masks, non-canonical spellings, unknown service/cloud/region values, extra fields, and duplicate `(service, cloud, region, cidr)` records. Rendering also fails if either rendered service has no addresses.
 
-## Generation and drift detection
+Consumers should fetch the JSON, filter `addresses` by `service`, `cloud`, and `region`, allowlist every matching `cidr`, and poll `version` for changes. This includes allocated reserves: publish a reserve before using it; attaching an already-published address needs no inventory edit; remove an address only after traffic has stopped and the address has been released.
 
-Run the generator from the repository root after changing the JSON:
+## Generated-page contract and drift checks
 
-```bash
-uv run python scripts/generate_egress_ip_tables.py
-uv run python scripts/generate_egress_ip_tables.py --check
-```
-
-Normal mode loads and validates the inventory, computes `version`, and rewrites only stale durable generated content: the `version` field and the table blocks in both owner pages. Check mode makes no writes. It fails if either the stored hash or a table differs from expected output, naming stale paths and directing the maintainer to run the normal command.
-
-The version is deterministic rather than a manually managed release number: it is `sha256:` followed by the SHA-256 digest of `addresses` serialized as sorted-key, compact JSON. Consequently, an address-content change must change the version; formatting outside that canonical address representation does not define the version.
-
-For each service, rendering iterates clouds in GCP then AWS order and regions in US, EU, APAC order. It emits a column only when that service has entries for the cloud/region, strips `/32` in the human table, and vertically aligns uneven address lists with blank cells. A service without any inventory entries is an error.
-
-Each target must contain exactly one literal pair of these markers:
+Each owner page must contain exactly one literal generated marker pair:
 
 ```mdx
 {/* BEGIN GENERATED EGRESS IP ADDRESSES */}
@@ -108,37 +100,40 @@ Each target must contain exactly one literal pair of these markers:
 {/* END GENERATED EGRESS IP ADDRESSES */}
 ```
 
-The generator replaces the material strictly between them. Missing, duplicated, or edited marker structure is a generation error; do not add a second generated block to a target. Do not hand-edit the hash or table cells, because the next check or regeneration will expose or overwrite that drift.
+The generator replaces only the material between those markers. Missing, duplicated, or malformed marker structure is an error. Rendering iterates clouds in GCP, AWS, then Azure order and regions in US, EU, then APAC order. It emits only populated cloud/region columns for that service, removes `/32` from displayed values, and pads uneven columns with blank cells.
 
-## Safe update lifecycle
+The stored `version` is not hand-maintained. Normal generation computes `sha256:` followed by the SHA-256 digest of `addresses` serialized as sorted-key, compact JSON. Address-content changes therefore change the version; formatting outside that canonical representation does not. In normal mode, a mismatch rewrites the inventory version and both generated blocks. In `--check` mode, nothing is written: a stale version or table raises an error naming the stale path or paths and the repair command.
 
-1. **Change the inventory, not a table.** Add, amend, or remove an address with the service, cloud, and customer region that consumers use to filter it.
-2. **Respect egress rollout ordering.** Publish new reserve addresses before they carry traffic. An already-published address can be attached without an inventory change; remove an address only after it no longer carries traffic and has been released.
-3. **Regenerate and review all three source changes.** Normal generation may update the JSON's hash and both pages even when the operational change affects one service. Commit the inventory and both generated pages together.
-4. **Run the no-write gate.** Use `--check` after regeneration; it proves that schema-valid input, version, and generated tables converge.
-5. **Verify the public build boundary when relevant.** A full documentation build copies supported non-Markdown files from unversioned LangSmith source content, including this JSON, to `build/langsmith/egress-ip-addresses.json` without transforming its bytes. Never patch that disposable output.
+## Safe update procedure
 
-Consumers should allowlist every matching CIDR, including allocated reserve addresses that may be used later, and should review additions and removals before changing firewall rules. This is why an apparently unused published entry is not necessarily removable.
+From the repository root:
 
-## Public documentation checks
+```bash
+uv run python scripts/generate_egress_ip_tables.py
+uv run python scripts/generate_egress_ip_tables.py --check
+```
 
-The repository's test workflow runs `make test`, which executes the unit-test suite. The focused egress tests cover the generator's no-write check path and the build publication boundary. Separately, the pull-request workflow `check-external-doc-links.yml` runs `scripts/check-legacy-doc-links.sh` when Markdown or MDX documentation changes; it scans source docs for links to retired documentation sites. That link-hygiene check does not replace the egress generator's hash and table drift check.
+1. Edit `src/langsmith/egress-ip-addresses.json`, including the correct service, cloud, region, and canonical CIDR—not a rendered table.
+2. Publish new reserve addresses before using them. Remove an address only after it has stopped carrying traffic and has been released.
+3. Run normal generation, then review the JSON and both generated owner pages.
+4. Commit the inventory and both generated pages together; never edit table cells or `version` by hand.
+5. Run `--check` as the no-write convergence gate.
+6. After deployment, verify the public JSON at `https://docs.langchain.com/langsmith/egress-ip-addresses.json`.
 
-## Tests and failure triage
+`DocumentationBuilder.build_all()` builds LangSmith as unversioned content. Its supported-extension copy path preserves JSON bytes, so a full build produces exactly one `build/langsmith/egress-ip-addresses.json` whose bytes match the source inventory. The build artifact is a publication check, not a second data store.
 
-The focused suite is `tests/unit_tests/test_egress_ip_inventory.py`. It proves four distinct boundaries:
+## Focused tests and failure triage
 
-- a copied repository fixture is clean in `--check` mode; mutating an address makes the version stale, normal generation converges it, and manual table edits are detected;
-- private CIDRs, ranges, missing masks, IPv6, invalid service/cloud/region values, and extra address fields fail validation;
-- duplicate scoped address records fail validation; and
-- a full `DocumentationBuilder` build publishes exactly one JSON artifact at `build/langsmith/egress-ip-addresses.json` with byte-for-byte source equality.
+The focused suite is `tests/unit_tests/test_egress_ip_inventory.py`. It starts from a clean copied fixture, verifies clean and stale check-mode behavior, checks regeneration convergence, and detects manual table drift. It rejects private, non-`/32`, missing-mask, IPv6, invalid service/cloud/region, extra-field, and duplicate records. It also verifies that a full `DocumentationBuilder` build publishes exactly one byte-for-byte JSON artifact.
 
-Run the focused test during development with:
+Run it directly with:
 
 ```bash
 uv run pytest tests/unit_tests/test_egress_ip_inventory.py -vv
 ```
 
-`make test` runs the unit-test suite used by CI, and its egress tests exercise the same check path. For a table/hash failure, do not repair the output manually: correct the canonical JSON or its permitted metadata, run the generator without `--check`, and commit the resulting files. For marker or schema errors, restore the one-block page contract or valid JSON shape first; regeneration cannot choose a safe replacement boundary or infer missing metadata.
+The repository test workflow runs `make test`, which executes the unit-test suite and includes the egress check. For a hash or table failure, correct the canonical JSON or permitted metadata and regenerate; do not repair generated output manually. For a marker or schema failure, restore the one-block page contract or valid JSON shape first.
 
-For broader repository conventions, see [Testing Overview](/openwiki/testing/test-overview.md) and [LangSmith agent documentation workflow](/openwiki/workflows/langsmith-agent-documentation.md).
+The separate pull-request external-documentation workflow runs `scripts/check-legacy-doc-links.sh` for Markdown or MDX changes and scans source documentation for links to retired documentation sites. That link-hygiene check is independent of egress inventory hash and generated-table drift detection.
+
+For broader repository conventions, see [Testing Overview](/openwiki/testing/test-overview.md) and [Source map](/openwiki/architecture/source-map.md).

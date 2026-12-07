@@ -77,6 +77,50 @@ For example, sign in to a booking site in one conversation, then request another
 
 Shared login state is not account isolation: logging out or switching accounts can affect the person's other threads. Coordinate purchases and bookings across conversations. Finishing a run releases the client, not the login; the idle timeout stops the browser rather than logging out. Website expiry or browser replacement can still invalidate saved state.
 
+## Restrict browser network access
+
+A browser allow list restricts destinations and reduces the risk of sending data to unintended sites.
+
+<Note>
+Browser allow lists require `managed-deepagents>=0.10.4`.
+</Note>
+
+Set a non-empty list of hosts in the root browser declaration:
+
+:::python
+```python browser.py
+from managed_deepagents import define_browser
+
+browser = define_browser(allow_list=["portal.vendor.com"])
+```
+:::
+
+:::js
+```ts browser.ts
+import { defineBrowser } from "managed-deepagents"
+
+export const browser = defineBrowser({ allowList: ["portal.vendor.com"] })
+```
+:::
+
+Include hosts needed for login, redirects, and page resources.
+
+A hostname allows all ports. See [sandbox proxy pattern syntax](/langsmith/sandbox-auth-proxy#pattern-syntax) for ports and wildcards.
+
+<img
+  className="block dark:hidden"
+  src="/images/managed-deep-agents-browser-allow-list-light.png"
+  alt="Browser sandbox proxy allows a vendor portal and refuses an unlisted site"
+/>
+
+<img
+  className="hidden dark:block"
+  src="/images/managed-deep-agents-browser-allow-list-dark.png"
+  alt="Browser sandbox proxy allows a vendor portal and refuses an unlisted site"
+/>
+
+[Organization-level restricted egress](/langsmith/sandbox-auth-proxy#organization-level-restricted-egress) replaces the browser's allow list. Only hosts in the organization policy are allowed.
+
 ## Browser tools
 
 Managed Deep Agents includes these tools automatically when a browser is defined:
@@ -85,10 +129,29 @@ Managed Deep Agents includes these tools automatically when a browser is defined
 | --- | --- |
 | `browser_snapshot` | Reads the active page's accessibility tree and assigns element IDs for interactions |
 | `browser_run` | Navigates and interacts through JavaScript or batches of actions against snapshot IDs |
-| `browser_screenshot` | Captures the page; an optional absolute `path` saves the image to the agent's sandbox |
+| `browser_screenshot` | Captures the page; an optional absolute `path` saves the image to the agent's filesystem |
 | `browser_handoff` | Gives a person control of the window for login, CAPTCHA, or two-factor authentication |
+| `browser_record` | Starts or stops an MP4 recording of the browser tab and saves it to the agent's sandbox |
 
-Take a new snapshot after navigation or when element IDs become stale. Browsing does not require an agent [sandbox](/langsmith/managed-deep-agents-sandboxes); saving screenshot files does.
+Take a new snapshot after navigation or when element IDs become stale. Browsing and saving screenshots do not require an agent [sandbox](/langsmith/managed-deep-agents-sandboxes). Without a sandbox, screenshot files are saved in thread state, where the agent's file tools can read them. Browser recordings require a sandbox.
+
+## Record a browser task
+
+`browser_record` saves a video of the agent's browser actions. Use it to show the steps of a task or demonstrate a UI change.
+
+<Note>
+Browser recording requires `managed-deepagents` version 0.10.0 or later and an agent sandbox to save the files.
+</Note>
+
+Ask the agent to record the task. It calls `browser_record` with `action="start"`, performs the browser actions, then calls it with `action="stop"`. The tool takes an optional absolute `path`, such as `/workspace/recordings/demo.mp4`, on either call.
+
+The tool saves an H.264 MP4 and a JSON timeline alongside it. Without a path, it saves under `/workspace/recordings/`. The result includes the first and last frames.
+
+Recordings use a 1280 × 800 viewport. Pauses between calls play for at most 1.5 seconds. Recording stops and saves when the run ends, when the agent hands the browser to a person, or after five minutes. It does not record the person's actions during a handoff.
+
+<Warning>
+Recordings capture page content and typed text. Password fields are masked, but other sensitive information can still appear. Review recordings before sharing them.
+</Warning>
 
 ## Hand off the browser
 

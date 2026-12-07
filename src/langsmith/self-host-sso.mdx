@@ -1,6 +1,7 @@
 ---
 title: Set up SSO with OAuth2.0 and OIDC
 sidebarTitle: Set up SSO with OAuth2.0 & OIDC
+description: Configure SSO for self-hosted LangSmith with an OAuth2.0 or OIDC identity provider such as Microsoft Entra ID, Google Workspace, or Okta.
 ---
 
 LangSmith [Self-Hosted](/langsmith/self-hosted) provides SSO via OAuth2.0 and OIDC, which delegates authentication to your Identity Provider (IdP) to manage access to LangSmith.
@@ -19,6 +20,7 @@ By default, LangSmith Self-Hosted supports the `Authorization Code` flow with `C
     - Moving from SSO to `basic` auth mode in self-hosted.
     - Moving from OAuth with client secret to OAuth with PKCE. To move from PKCE to client secret, see [Migrate from PKCE to client secret](#migrate-from-pkce-to-client-secret).
     - Having both `basic` auth and OAuth at the same time. Ensure you disable the `basic` auth configuration when enabling OAuth.
+- SSO delegates authentication entirely to your IdP. If it goes down or is misconfigured, nobody can log in. To let an organization admin sign in with a local password during an IdP outage, see [Recovery admin login](/langsmith/self-host-sso-recovery).
 
 ## Prerequisites
 
@@ -51,6 +53,39 @@ config:
     oauthClientSecret: <YOUR CLIENT SECRET>
     oauthIssuerUrl: <YOUR DISCOVERY URL>
     oauthScopes: "email,profile,openid"
+```
+
+## Change the identity provider in LangSmith
+
+Instance admins can replace the identity provider from the LangSmith UI instead of editing `values.yaml` and redeploying. The change applies to every sign-in as soon as it is saved, without restarting any pods. Until an identity provider is saved in the UI, LangSmith uses the values in `values.yaml`.
+
+<Note>
+Changing the identity provider in LangSmith requires LangSmith chart version 0.19.0-rc.7 (application version 0.19.3rc1) or later on the v19 line. It is not available on the v18 stable line.
+</Note>
+
+Changing the identity provider requires an Organization Admin or Organization Operator whose email is listed in `config.superAdmins` in Helm. Before you start, register the redirect URI `https://<host>/api/v1/oauth/custom-oidc/callback` in the new identity provider. For instructions for your identity provider, see [Provider setup](#provider-setup).
+
+To replace the identity provider:
+
+1. Go to **Settings** > **Login & Provisioning** > **SSO**.
+1. In the **Identity Provider** section, select **Replace**, or **Edit** if a provider is already saved.
+1. Enter the **Issuer URL**, **Client ID**, and **Client secret** for the new identity provider.
+1. Select **Save**.
+
+<Warning>
+LangSmith matches each member to their account by the subject (`sub`) claim from the identity provider. Members keep their accounts only if the new identity provider sends them the same `sub` as the previous one. Otherwise, they cannot sign in until their login is reset.
+</Warning>
+
+### Recover from a broken identity provider
+
+If nobody can sign in after a change, set `OAUTH_IGNORE_STORED_IDP_CONFIG` on the `platform-backend` service and redeploy, adding the entry to any existing `extraEnv` list. LangSmith then uses the values in `values.yaml` and ignores the saved identity provider. Sign in, fix the identity provider in **Settings** > **Login & Provisioning** > **SSO**, then remove the variable and redeploy. If the identity provider in `values.yaml` is also unavailable, sign in with the [recovery admin login](/langsmith/self-host-sso-recovery).
+
+```yaml Helm
+platformBackend:
+  deployment:
+    extraEnv:
+      - name: OAUTH_IGNORE_STORED_IDP_CONFIG
+        value: "true"
 ```
 
 ## Provider setup
@@ -318,7 +353,7 @@ ISSUER_SUB_CLAIM_OVERRIDES='{"https://login.microsoftonline.com/": "oid", "https
 SSO Groups Sync on self-hosted requires LangSmith chart version **0.15.0-rc.3** (application version **0.15.2rc1**) or later.
 </Note>
 
-[SSO Groups Sync](/langsmith/user-management#sso-groups-sync-alternative) lets LangSmith assign org and workspace roles from a group membership claim on the OIDC token, as a simpler alternative to [SCIM](/langsmith/user-management#set-up-scim-for-your-organization). On self-hosted, you must configure the IdP to include groups in the OIDC ID token before LangSmith can read them. Groups in the token can also set membership in [synced teams](/langsmith/teams#sync-team-members-from-your-identity-provider).
+[SSO Groups Sync](/langsmith/user-management#sso-groups-sync-alternative) lets LangSmith assign org and workspace roles from a group membership claim on the OIDC token, as a simpler alternative to [SCIM](/langsmith/user-management#set-up-scim-for-your-organization). On self-hosted, you must configure the IdP to include groups in the OIDC ID token before LangSmith can read them. Groups in the token can also set membership in [synced user groups](/langsmith/user-groups#sync-user-group-members-from-your-identity-provider).
 
 **IdP-side configuration (varies by provider):**
 
@@ -350,7 +385,7 @@ Per-provider SSO Groups Sync settings are stored on the SSO provider record and 
 
 <Tabs>
 <Tab title="UI">
-Once your IdP emits the groups claim, configure SSO Groups Sync from the UI: go to **Settings** > **SSO configuration** and scroll to the **SSO Groups Sync** section. The claim name configured in the **Groups claim field** must match the claim emitted by your IdP.
+Once your IdP emits the groups claim, configure SSO Groups Sync from the UI: go to **Settings** > **Login & Provisioning** > **SSO** and scroll to the **SSO Groups Sync** section. The claim name configured in the **Groups claim field** must match the claim emitted by your IdP.
 </Tab>
 <Tab title="API">
 
@@ -421,7 +456,7 @@ Then, in **Enterprise applications** > your app > **Users and groups**, assign e
 
 #### Create Microsoft Entra ID groups for SSO Groups Sync
 
-Groups used for SSO Groups Sync must follow the [group naming convention](/langsmith/user-management#group-naming-convention) documented on the main user management page (for example, `LS:Organization Admins`, `LS:Organization User:Production:Editor`). Group names are case-sensitive and must match the convention exactly.
+To assign roles through SSO Groups Sync, follow the [group naming convention](/langsmith/user-management#group-naming-convention). For example, use `LS:Organization Admins` or `LS:Organization User:Production:Editor`. LangSmith matches role and workspace names in the group name without regard to case. This differs from membership sync for LangSmith user groups, which matches the IdP group name case-sensitively.
 
 To create a group in Microsoft Entra ID:
 

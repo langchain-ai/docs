@@ -1,14 +1,24 @@
 ---
-type: documentation dependency workflow
-title: LangSmith Agent Documentation Surfaces
-description: Maps the repository-owned documentation contract for LangSmith agents, environments, trace routing, Managed Deep Agents, onboarding models, and runnable samples. Identifies source ownership, external dependencies, generated boundaries, and focused validation paths.
-tags: [langsmith, agents, documentation, observability, managed-deep-agents, code-samples]
+type: documentation workflow
+title: LangSmith Agent Documentation Flow
+description: Maps the source, generation, validation, and publication paths for LangSmith Agent Server, managed-agent, trace-routing, OpenTelemetry, examples, and changelog documentation. Highlights generated ownership boundaries and the checks to run before changing each surface.
+tags: [langsmith, agent-server, managed-deep-agents, documentation, observability, changelog]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-09T08:07:38.321Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
+  - id: openwiki-source-1307a98427393d045f958ba3
+    resource: repo://.github/CODEOWNERS
+  - id: openwiki-source-5e9ca8e4c3cab7d91998bc9e
+    resource: repo://.github/workflows/changelog-weekly.yml
   - id: openwiki-source-75c7744a0e664440f0552945
     resource: repo://.github/workflows/check-onboarding-models.yml
+  - id: openwiki-source-f2608d0d515da097485b6ec5
+    resource: repo://.github/workflows/publish.yml
+  - id: openwiki-source-5153f86e64d6ee0b305f72b3
+    resource: repo://.github/workflows/refresh-langsmith-openapi.yml
+  - id: openwiki-source-97746d8f3662d803e625550e
+    resource: repo://.github/workflows/test-code-samples.yml
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
   - id: openwiki-source-819e9af046c9d9b8116a3da7
@@ -25,8 +35,14 @@ sources:
     resource: repo://src/langsmith/agent-environments.mdx
   - id: openwiki-source-da820a9dbbf8f16f1502a5c0
     resource: repo://src/langsmith/agent-registry.mdx
+  - id: openwiki-source-6249874c74919a6b2dc7547e
+    resource: repo://src/langsmith/agent-server-changelog.mdx
+  - id: openwiki-source-8832c66857635a14f7dfbe34
+    resource: repo://src/langsmith/agent-server.mdx
   - id: openwiki-source-efb95e7fd1324eefaec0577a
     resource: repo://src/langsmith/create-an-agent.mdx
+  - id: openwiki-source-8ec333014c0f5157305fe9c8
+    resource: repo://src/langsmith/langsmith-platform-openapi.json
   - id: openwiki-source-dab366a6f340489dcb3ad96d
     resource: repo://src/langsmith/log-traces-to-agent.mdx
   - id: openwiki-source-d67d5f0a5ce9fbed759bdc27
@@ -45,60 +61,104 @@ sources:
     resource: repo://tests/unit_tests/test_check_onboarding_models.py
   - id: openwiki-source-71e085db64c5296fd9b80141
     resource: repo://tests/unit_tests/test_otel_endpoints.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-09T08:07:38.321Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
-## Scope and ownership
+## What this flow owns
 
-This workflow connects several documentation surfaces without treating them as one implementation. The Agent Registry defines the workspace-level agent and environment model; trace-routing pages explain how SDK and OTLP clients address it; Managed Deep Agents (MDA) pages explain local and hosted execution; runnable sources keep language examples executable; and a repository checker monitors model IDs in onboarding snippets owned by `langchain-ai/langchainplus`.
+This is a source map and change workflow, not a replacement for deployment or tracing procedures. The current documentation separates five concerns:
+
+- **Agent Server runtime**: `src/langsmith/agent-server.mdx` is the conceptual overview; the API reference is backed by the Agent Server OpenAPI source and its generated output.
+- **Agent identity and trace destinations**: registry, environments, SDK routing, and OpenTelemetry addressing are separate product contracts.
+- **Managed Deep Agents (MDA)**: project discovery, local development, and hosted deployment are separate lifecycle boundaries.
+- **Runnable examples**: files under `src/code-samples/` are the edit locations; generated snippets are derived output.
+- **Release and freshness automation**: Agent Server changelog content, platform OpenAPI refreshes, and onboarding-model checks have different owners and automation.
 
 ```mermaid
 flowchart TD
-  Registry["Agent Registry and environments"] --> Routing["Trace routing and OTLP guidance"]
-  Routing --> Samples["Runnable LangSmith source samples"]
-  MDA["Managed Deep Agents project and deploy pages"] --> Routing
-  MDA --> Samples
-  Samples --> Generated["Generated code-sample MDX"]
-  External["langchain-ai/langchainplus onboarding snippets"] --> ModelCheck["check_onboarding_models.py"]
-  ModelData["onboarding_models.yaml"] --> ModelCheck
-  ModelCheck --> Issue["Scheduled or manual GitHub issue update"]
+  Source["Authoritative source pages and samples"] --> Build["Documentation build"]
+  Source --> Checks["Focused tests and workflow checks"]
+  Build --> Publish["publish.yml builds and publishes prod"]
+  AgentAPI["LangSmith Platform OpenAPI"] --> APIRefresh["Daily OpenAPI refresh PR"]
+  APIRefresh --> Build
+  Changelog["Weekly changelog pipeline"] --> ChangelogPR["Review PR for changelog pages"]
+  ModelSource["External langchainplus snippets"] --> ModelCheck["Scheduled onboarding model check"]
+  ModelCheck --> Issue["Standing GitHub issue"]
 ```
 
-This diagram shows the documented dependency flow: product-owned pages and sample sources are inputs to the documentation surface, while onboarding snippets remain an external read-only integration monitored by this repository.
+*The diagram distinguishes the normal documentation build from generated API, changelog, and external-content maintenance paths.*
 
-Edit the source that owns the behavior, then inspect its consumers:
+### Ownership boundaries
 
-| Concern | Authoritative repository source | Consumer boundary |
+| Surface | Edit or generation authority | Important boundary |
 | --- | --- | --- |
-| Agent identity and environments | `src/langsmith/agent-registry.mdx`, `src/langsmith/agent-environments.mdx` | Registration, resolution, routing, and UI guidance |
-| SDK and OTLP routing | `src/langsmith/log-traces-to-agent.mdx`, `src/langsmith/trace-with-opentelemetry.mdx`, and `src/snippets/langsmith/otlp-agent-addressing-note.mdx` | Language samples and endpoint examples |
-| MDA project inputs and deployment | `src/langsmith/managed-deep-agents-project-structure.mdx` and `src/langsmith/managed-deep-agents-deploy.mdx` | Local development, hosted deployment, Context Hub, secrets, and schedules |
-| Runnable examples | `src/code-samples/langsmith/` | Generated `src/snippets/code-samples/` imports |
-| Onboarding model freshness | `scripts/check_onboarding_models.py` and `scripts/data/onboarding_models.yaml` | External `langchainplus` snippets and a standing issue |
+| Agent Server overview | `src/langsmith/agent-server.mdx` | Explains runtime concepts, persistence, queueing, and links to the API reference; it is not the API schema. |
+| Agent Server changelog | `src/langsmith/agent-server-changelog.mdx` | CODEOWNERS assigns `/src/langsmith/agent-server-changelog*` to `@lnhsingh`; do not infer that the weekly Cloud/Fleet changelog pipeline owns this page. |
+| Agent Server docs and links | `/src/langsmith/agent-server*` | CODEOWNERS assigns this family to `@seanangio`, except the changelog-specific rule. |
+| Platform API schema | `src/langsmith/langsmith-platform-openapi.json` | `refresh-langsmith-openapi.yml` fetches, filters, and opens a refresh PR; review generated changes rather than hand-editing the refresh result. |
+| Runnable examples | `src/code-samples/` | `make code-snippets` generates fragments; `make test-code-samples` executes selected sources. |
+| MDA project and deploy guidance | `src/langsmith/managed-deep-agents-project-structure.mdx`, `managed-deep-agents-local-development.mdx`, and `managed-deep-agents-deploy.mdx` | Keep local compilation and hosted deployment as distinct operations. |
+| Onboarding model snippets | `langchain-ai/langchainplus` | This repository reads and reports stale IDs; it does not edit the external snippets. |
 
-The repository does not own the onboarding snippet files. The YAML names the external repository, branch, and paths; the checker reads them and reports stale IDs. It never edits those files. Treat a finding as an issue to fix in `langchainplus`, not as permission to patch a local copy.
+For related repository-level conventions, see [Reference Documentation Integration](/openwiki/integrations/reference-docs.md), [Changelog Publication](/openwiki/workflows/changelog-publication.md), [LangSmith OpenAPI Refresh](/openwiki/workflows/langsmith-openapi-refresh.md), and [GitHub Actions](/openwiki/integrations/github-actions.md).
 
-## Agent model and destination invariants
+## Agent Server source and publication path
 
-An agent is a workspace-level organization unit. Each trace belongs to one agent and exactly one of the fixed environments: Production, Staging, Development, or Local. An identifier is set at creation and is immutable; a display name is editable and does not change trace routing. Agents created outside Studio start with all four environments, while a Studio-built agent starts with Production and creates another environment when first addressed.
+`src/langsmith/agent-server.mdx` defines Agent Server as the API runtime for assistants, threads, runs, and cron jobs. It documents the application structure boundary, graph loading, PostgreSQL-backed resource data and persistence, Redis-backed task signaling and streaming, API-server/queue-worker roles, and the run lifecycle. It links users to the Agent Server API reference rather than duplicating endpoint schemas.
 
-Registration is setup rather than application startup. Programmatic creation requires a PAT or service key with `projects:create`, not a tracing key. The creation response supplies each environment's `tracer_session_name` and `tracer_session_id`; an existing or archived identifier returns `409`. For older project-shaped integrations, use the returned `tracer_session_name` as `project_name`, and use `tracer_session_id` or the resolved `session_id` for APIs with `project_id` or `project_ids`. These values must be read from the environment, not derived from an agent name.
+A run enters through an API server, is persisted and queued, is leased and executed by a queue worker, writes checkpoints, publishes events through Redis, and is streamed back to clients when a `/stream` connection exists. At least one worker must listen to the queue; `N_JOBS_PER_WORKER` bounds concurrent execution per worker, not API request capacity.
 
-An agent address is an identifier plus an environment. Code configuration takes precedence over `LANGSMITH_AGENT_ID` and `LANGSMITH_AGENT_ENVIRONMENT`; the variables are considered only when code supplies no destination. A partial variable pair warns and leaves otherwise unaddressed calls untraced. Agent addressing is available for Cloud agent-based workspaces. Project-based workspaces, including self-hosted LangSmith, use project settings; self-hosted ingestion with an agent address is rejected with `403`.
+```mermaid
+sequenceDiagram
+  participant Client
+  participant API as API server
+  participant DB as PostgreSQL
+  participant Redis
+  participant Worker as Queue worker
+  Client->>API: Create run
+  API->>DB: Persist pending run
+  API->>Redis: Notify queue
+  Redis->>Worker: Wake worker
+  Worker->>DB: Lease run and load graph
+  Worker->>DB: Write checkpoints and status
+  Worker->>Redis: Publish stream events
+  Redis-->>API: Forward events
+  API-->>Client: Server-sent events
+```
 
-Keep destination dialects exclusive. Agent variables combined with `LANGSMITH_PROJECT`, `LANGCHAIN_PROJECT`, or `LANGCHAIN_SESSION` warn and suppress calls without an explicit code destination. Passing `address` and `project_name` together errors in SDK calls, and ingestion rejects requests containing both address types. A code-level `project_name` override is the intentional exception used by destinations such as evaluations.
+*This sequence shows the Agent Server request, durable execution, and streaming boundary.*
 
-For OTLP, routing is carried by both `Langsmith-Agent-Id` and `Langsmith-Agent-Environment` headers, not by span attributes. The Python exporter derives both from the agent variables only when `OTEL_EXPORTER_OTLP_HEADERS` is unset; TypeScript and other exporters must set them. Partial headers, mixed project-and-agent headers, and unsupported self-hosted requests are rejected. Project-based workspaces use `Langsmith-Project` instead.
+The public documentation build is `make build`, which installs dependencies and runs `pipeline build`. `.github/workflows/publish.yml` runs that target on pushes to `main` or manual dispatch, verifies `build/`, copies it under `public/build`, and force-updates the `prod` branch. Changes to the conceptual overview therefore publish through the normal documentation build; they do not require editing generated API output.
 
-Endpoint shape is a separate concern. `OTEL_EXPORTER_OTLP_ENDPOINT` is a base URL to which OTLP/HTTP appends `/v1/traces`; `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and a collector `traces_endpoint` are used exactly as supplied. Do not put `/v1/traces` in the generic base variable, or the exporter produces a duplicate path and a `404`. The focused endpoint test checks both forms and scans documentation for the invalid generic pattern.
+### API schema refresh
 
-## Runnable language samples
+`.github/workflows/refresh-langsmith-openapi.yml` runs daily at 10:00 UTC or by manual dispatch. It invokes `scripts/process_langsmith_openapi.py --write`, writes `src/langsmith/langsmith-platform-openapi.json`, and opens or updates the standing `chore/refresh-langsmith-openapi` PR. The processor hides fleet/internal endpoints and adds human-readable group tags. The workflow appends later refreshes to an existing open PR, so schema changes receive the normal PR checks and review before publication.
 
-The trace-routing samples are source files, not independent documentation implementations. Python demonstrates `ls.agent_address(...)` in a decorator and `tracing_context`; TypeScript uses `new AgentAddress(...)` in `traceable` configuration; Java uses `new AgentAddress(...)` in a `TraceConfig` builder. Their `:remove:` blocks keep executable assertions or validation outside the rendered snippet while the visible region remains a runnable example.
+Do not conflate this platform OpenAPI refresh with the Agent Server overview or the Agent Server changelog. The overview owns architecture and links; the OpenAPI file owns machine-readable platform schema; the changelog records release notes. The current workflow evidence does not show an automated generator for `agent-server-changelog.mdx`, so treat its content as its own owned documentation surface.
 
-The generated fragments are derived artifacts. `make code-snippets` extracts marked regions from `src/code-samples/` and generates MDX; `make test-code-samples` executes selected runnable sources. Do not repair a generated fragment by hand. A source with several snippets is intentionally excluded from public trace-link publication because one source does not identify one unambiguous trace.
+## Agent identity and trace-routing contract
 
-Use the source-level checks when changing this surface:
+The documentation model is workspace-first: a workspace contains agents, each trace belongs to one agent and one of the fixed Production, Staging, Development, or Local environments, and an identifier is immutable while a display name can change. Registration is a setup operation requiring `projects:create`; it returns environment-level `tracer_session_name` and `tracer_session_id`, while an existing identifier returns `409`. Use those returned values rather than deriving project identifiers from an agent name.
+
+An agent address is an identifier plus an environment. Explicit code configuration wins over `LANGSMITH_AGENT_ID` and `LANGSMITH_AGENT_ENVIRONMENT`; a partial variable pair warns and leaves otherwise unaddressed calls untraced. Agent destinations must remain exclusive of legacy project destinations: mixed variables, `address` plus `project_name`, and mixed ingestion request fields are rejected or suppressed according to the routing contract.
+
+Resolution maps an agent/environment address to the backing trace-storage UUID (`session_id`), which query APIs may call `project_id` or `project_ids`. It also supports experiment and workspace-evaluator addresses, returns `404` for missing or inaccessible resources, and is unsupported on BYOC (`501`). These are routing invariants, not instructions to duplicate on every deployment page.
+
+### OpenTelemetry boundary
+
+OpenTelemetry routing is carried in both `Langsmith-Agent-Id` and `Langsmith-Agent-Environment` headers. Span attributes do not select an agent. The Python exporter derives the headers from agent variables only when `OTEL_EXPORTER_OTLP_HEADERS` is unset; other exporters must set them explicitly. Partial headers, agent headers mixed with `Langsmith-Project`, and invalid address combinations produce `400` responses.
+
+Endpoint construction is independent of agent addressing. `OTEL_EXPORTER_OTLP_ENDPOINT` is a base URL and OTLP/HTTP appends `/v1/traces`; `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and collector `traces_endpoint` are used exactly as supplied. Putting `/v1/traces` in the generic base creates a duplicate path and a `404`; the focused endpoint tests cover both valid forms.
+
+For procedure-level configuration, link to `src/langsmith/trace-with-opentelemetry.mdx` rather than copying its installation steps into this workflow page.
+
+## Runnable examples and generated fragments
+
+The Python, TypeScript, and Java trace-routing samples are runnable source files. They demonstrate `ls.agent_address(...)` in decorators or `tracing_context`, `AgentAddress` in TypeScript `traceable` configuration, and `AgentAddress` in a Java `TraceConfig` builder. `:remove:` regions retain executable validation outside the rendered snippet.
+
+`make code-snippets` runs `scripts/extract_code_snippets.py` and `scripts/generate_code_snippet_mdx.py`; generated fragments must not be repaired by hand. `make test-code-samples` runs selected samples, and the GitHub workflow tests the `langsmith` sample directory as its own matrix leg. Pull requests run on changed sample files, while scheduled or manual runs test all samples; fork pull requests are skipped when provider secrets are required. Sources containing multiple snippets are intentionally excluded from public trace-link publication because no single trace unambiguously represents the source.
+
+Use focused checks when changing these examples:
 
 ```bash
 make test-code-samples FILES="src/code-samples/langsmith/log-traces-to-agent.py"
@@ -107,51 +167,48 @@ make test-code-samples FILES="src/code-samples/langsmith/TraceAgentExample.java"
 make code-snippets
 ```
 
-Review the MDX page that imports the regenerated fragment, but keep the runnable source as the edit location. The broader sample lifecycle also owns marker extraction, language suffixes, execution selection, and optional public trace publication; those concerns are documented in [Runnable Code Samples and Snippet Generation](/openwiki/workflows/code-sample-lifecycle.md).
+Edit the marked source, execute it, regenerate snippets, and inspect the importing MDX. The generated output is a publication artifact, not the source of truth.
 
-## Managed Deep Agents: local versus hosted
+## Managed Deep Agents lifecycle
 
-An MDA project is a normal Python or TypeScript package with one root agent entry: `agent.py` exporting a named `agent` created with `define_deep_agent`, or `agent.ts`/`agent.tsx` exporting a named `agent` created with `defineDeepAgent`. Managed paths such as `identity`, `memory`, direct children of `channels` and `schedules`, `tools/mcp`, and `sandbox` enable managed capabilities; other modules are application code imported by the entrypoint. `instructions.md` and `skills/` are managed context synchronized to Context Hub. Dependencies live in `pyproject.toml` or `package.json`, and non-reserved `.env` values can become deployment secrets.
+An MDA project has one required root entry: Python `agent.py` exporting a named `agent` created with `define_deep_agent`, or TypeScript `agent.ts`/`agent.tsx` exporting a named `agent` created with `defineDeepAgent`; supported `.mts` and `.cts` variants are accepted. `tools/mcp` is a managed declaration, while other tools and middleware are ordinary application code. `instructions.md` and `skills/` are synchronized managed Context Hub content. Paths such as identity, memory, direct children of channels and schedules, and sandbox enable managed capabilities.
 
-`mda dev` validates and compiles the project into `.mda/build`, copies local environment and identity configuration, creates a local Context Hub mock, starts the language-specific LangGraph development server, and opens Studio. It does not create or update a hosted deployment; source changes require stopping and rerunning it. Local runs target the agent's Local environment and `{name}-local`. In an agent-based workspace those traces are rejected until a matching agent record exists, although Studio chat still works. Local identity, temporary sandbox fallback, and non-provisioned schedules are development defaults, not production behavior.
+`mda dev` compiles locally, creates a local Context Hub mock, starts the language-specific LangGraph development server, and opens Studio. It does not create a hosted deployment. Local identity, temporary sandbox fallback, non-provisioned schedules, and Local-environment traces are development defaults; in an agent-based workspace, Local traces are rejected until the matching agent record exists.
 
-`mda deploy` is the hosted path. It compiles the project, syncs `instructions.md` and `skills/` to Context Hub, archives source from `.mda/build`, forwards non-reserved environment values as hosted secrets, and reconciles schedules after the deployment is live. `--no-wait` exits before the deployed state and therefore skips schedule reconciliation. The deploy page also owns region, BYOC, deployment-type, Python-version, reserved-secret, and failure semantics; do not infer those from the local-development page.
+`mda deploy` crosses the hosted boundary: project source is archived from `.mda/build`, `instructions.md` and `skills/` go to Context Hub, non-reserved environment values become hosted secrets, and schedules reconcile only after the deployment is live. `--no-wait` exits before that state and skips schedule reconciliation. Region, BYOC, Agent Server type, Python version, and reserved-secret behavior belong to the deploy page and CLI reference; do not infer them from local-development guidance.
 
-The project-structure page is the authority for which files are discovered and which are ordinary imports. The deploy page is the authority for what crosses the hosted boundary. When changing either, check both local execution and the resulting Agent Server deployment rather than treating `.mda/build` as a hosted artifact.
-
-## External onboarding model monitoring
-
-`scripts/data/onboarding_models.yaml` declares the external source `langchain-ai/langchainplus`, the `main` ref, the onboarding snippet paths, provider preferred models, current model IDs, and explicit ignores such as the speech-to-text `gpt-4o-mini-transcribe`. A listed model also permits its dated snapshot form. The registry is configuration and policy; it does not contain the snippets.
-
-`scripts/check_onboarding_models.py` validates the registry, restricts repository and path inputs, reads either the external GitHub contents or a local checkout supplied with `--repo-dir`, detects provider-shaped IDs, and reports each non-current ID with a preferred replacement. It exits `0` when all scanned models are current, `1` for findings, and `2` when registry or input data cannot be read. The checker deliberately avoids false positives for package names, prose OpenAI o-series mentions, and configured ignores.
-
-The scheduled or manually dispatched workflow supplies read-only access to `langchainplus`, publishes the report in the job summary, and opens, updates, or closes the standing issue **Outdated models in LangSmith onboarding snippets**. A stale onboarding model is therefore an external product-content dependency: update the source snippets and related product documentation in their owning repository, then let the next check confirm freshness.
-
-Run the checker locally when changing its parser or registry policy:
-
-```bash
-uv run python scripts/check_onboarding_models.py
-uv run pytest tests/unit_tests/test_check_onboarding_models.py
+```mermaid
+flowchart TD
+  Dev["Developer"] --> Local["mda dev"]
+  Local --> BuildLocal["Local compile and Context Hub mock"]
+  BuildLocal --> Studio["Local LangGraph server and Studio"]
+  Dev --> Deploy["mda deploy"]
+  Deploy --> BuildHosted[".mda/build source archive"]
+  Deploy --> Hub["Context Hub instructions and skills"]
+  Deploy --> Secrets["Hosted non-reserved secrets"]
+  Deploy --> Live["Hosted Agent Server live"]
+  Live --> Schedules["Schedule reconciliation"]
+  Deploy --> NoWait["--no-wait exits early"]
 ```
 
-The focused tests cover provider-prefix detection, dated snapshots, false-positive exclusions, safe source validation, local-checkout reads, registry validity, and exit behavior. They do not prove that the external GitHub files are reachable; the scheduled workflow owns that integration check.
+*This flow separates local development from the hosted deployment and its post-live schedule step.*
+
+## Changelog and external freshness automation
+
+`src/langsmith/agent-server-changelog.mdx` is an RSS-enabled release page describing Agent Server release streams and changes. Its ownership is explicit in `.github/CODEOWNERS`; do not claim that the weekly Cloud/Fleet pipeline generates it merely because both are changelog surfaces.
+
+`.github/workflows/changelog-weekly.yml` runs Mondays or manually, reads merged `langchainplus` pull requests through the weekly pipeline, writes the Cloud and Fleet changelog pages, lints the entries, and opens or updates a review PR. It uses a GitHub App token because a bot-created PR must trigger normal pull-request checks. Dry runs put generated entries in the job summary instead of opening a PR.
+
+Onboarding model freshness is different again. `scripts/data/onboarding_models.yaml` declares the external repository, ref, paths, current and preferred provider IDs, dated snapshots, and ignores. `scripts/check_onboarding_models.py` validates the registry, safely reads GitHub content or `--repo-dir`, reports stale IDs, and exits `0` for clean input, `1` for findings, or `2` for unreadable input. `.github/workflows/check-onboarding-models.yml` runs weekly or manually with read-only external access, publishes the report, and opens, updates, or closes a standing issue. Fix stale snippets in `langchain-ai/langchainplus`, not in this repository.
+
+Focused onboarding tests cover provider-prefix detection, dated snapshots, false positives and ignores, safe source validation, local checkouts, registry validity, and exit behavior.
 
 ## Change checklist
 
-1. Change registry or environment behavior in the current LangSmith source pages, then reconcile registration, resolution, routing, and UI terminology.
-2. For routing changes, verify code precedence, partial variables, project conflicts, Cloud versus self-hosted behavior, OTLP header pairing, and base versus per-signal endpoint semantics.
-3. For a sample change, edit the marked runnable source, run it, regenerate snippets, and inspect importing MDX. Do not edit generated output.
-4. For MDA changes, keep `mda dev` distinct from `mda deploy`; verify the root entrypoint, managed paths, Context Hub, secrets, Local traces, and schedule timing.
-5. For onboarding model changes, update the registry policy only when the external snippet contract changes; use the checker and its focused tests, and route snippet fixes to `langchainplus`.
-
-## Related pages
-
-- [Documentation Route and Language Versioning](/openwiki/concepts/versioning.md)
-- [Reference Documentation Boundaries](/openwiki/integrations/reference-docs.md)
-- [Runnable Code Samples and Snippet Generation](/openwiki/workflows/code-sample-lifecycle.md)
-<!-- openwiki: broken internal link [/langsmith/agent-registry] file "/langsmith/agent-registry" does not exist. Fix the href or restore the target, then delete this comment. -->
-- [Agent Registry](/langsmith/agent-registry)
-<!-- openwiki: broken internal link [/langsmith/log-traces-to-agent] file "/langsmith/log-traces-to-agent" does not exist. Fix the href or restore the target, then delete this comment. -->
-- [Log traces to an agent](/langsmith/log-traces-to-agent)
-<!-- openwiki: broken internal link [/langsmith/managed-deep-agents-deploy] file "/langsmith/managed-deep-agents-deploy" does not exist. Fix the href or restore the target, then delete this comment. -->
-- [Deploy a Managed Deep Agent](/langsmith/managed-deep-agents-deploy)
+1. Confirm the current page name and CODEOWNERS owner before changing Agent Server or changelog content.
+2. For Agent Server architecture, edit `agent-server.mdx`; for endpoint schema, review the OpenAPI refresh PR; for release notes, use the changelog owner and its publication path.
+3. For trace routing, preserve identifier-plus-environment addressing, exclusive legacy-project behavior, OTLP header pairing, and generic-versus-signal endpoint semantics.
+4. For examples, edit runnable sources, run focused samples, regenerate fragments, and never hand-edit generated output.
+5. For MDA, validate project discovery separately from `mda dev`, `mda deploy`, Context Hub, secrets, and schedule timing.
+6. For onboarding models, update local policy only when the external contract changes and route snippet corrections to `langchainplus`.
+7. Run `make build` for publication-facing changes; the publish workflow owns the final build and `prod` update.

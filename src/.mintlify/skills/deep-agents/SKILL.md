@@ -2,7 +2,7 @@
 name: deep-agents
 description: Build batteries-included agents with planning, context management, subagent delegation, and sandboxed execution. Use for complex, multi-step tasks that need built-in capabilities.
 license: MIT
-compatibility: Python 3.10+, Node.js 22+. Requires a model that supports tool calling.
+compatibility: Python 3.11+, Node.js 22+. Requires a model that supports tool calling.
 metadata:
   author: langchain-ai
   version: "1.0"
@@ -12,7 +12,7 @@ metadata:
 
 Deep Agents is the agent harness for complex, multi-step work: planning, a virtual filesystem for context, subagent delegation, and long-term memory. It is built on [LangChain](https://docs.langchain.com/oss/langchain/overview) and the [LangGraph](https://docs.langchain.com/oss/langgraph/overview) runtime.
 
-Start with [Managed Deep Agents](/langsmith/managed-deep-agents-overview): a managed open-source harness for agents that plan, use tools, delegate to subagents, and work over long horizons. Alternatively, for maximum flexibility while using the same Deep Agents harness, use the [Deep Agents SDK](/oss/deepagents/overview#self-host-with-the-sdk) and host agents yourself, or run a custom [LangSmith Deployment](/langsmith/deployment).
+Start with [Managed Deep Agents](/langsmith/managed-deep-agents-overview): a managed open-source harness for agents that plan, use tools, delegate to subagents, and work over long horizons. Alternatively, for maximum flexibility while using the same Deep Agents harness, use the [Deep Agents SDK](/oss/deepagents/overview#self-host-with-the-sdk) and host agents yourself, or run a custom [Agent Server](/langsmith/agent-server).
 
 ## When to use
 

@@ -1,109 +1,99 @@
 ---
 type: contributor routing guide
 title: Repository Wiki Quickstart
-description: Route a documentation, generator, validation, or automation change to its durable owner and smallest meaningful check. Use this map before editing authored source, generated output, pipeline code, scripts, tests, or OpenWiki pages.
+description: Route documentation, navigation, build, integration, sample, CI, and OpenWiki changes to their durable owner and smallest meaningful verification. Use this entry point before editing authored source or generated output.
 tags: [quickstart, documentation, routing, validation, automation]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-09T08:07:38.321Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-4d9cccca7700db7220ec055e
     resource: repo://.github/workflows/_test.yml
   - id: openwiki-source-164e2da859b5277df81c7d94
     resource: repo://.github/workflows/ci.yml
-  - id: openwiki-source-7346220ed051a41471043c07
-    resource: repo://.github/workflows/create-preview-branch.yml
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
   - id: openwiki-source-d0cdf44431684bdedf34705a
     resource: repo://pipeline/core/builder.py
+  - id: openwiki-source-05ccef8d4cf1698187f20464
+    resource: repo://pyproject.toml
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-  - id: openwiki-source-fd0cb9d6fca56bf4963559e9
-    resource: repo://scripts/extract_code_snippets.py
-  - id: openwiki-source-560bf24db9566b97ee19e383
-    resource: repo://scripts/generate_code_snippet_mdx.py
-  - id: openwiki-source-2b15ecffacad911ef9db112f
-    resource: repo://scripts/test_code_samples.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-09T08:07:38.321Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
 # Repository Wiki Quickstart
 
-This repository builds the Mintlify site [docs.langchain.com](https://docs.langchain.com) from authored inputs under `src/`. Begin with the durable owner, not the rendered result. `build/`, preview branches, deployment-created endpoint pages, and other generated views are inspection or deployment artifacts, not authoring surfaces. The generated SDK reference at [reference.langchain.com](https://reference.langchain.com) is built outside this repository; use the repository's reference-documentation issue template for defects there.
+Use this page as the routing entry point. Find the durable owner first, edit authored inputs or the owning generator, then run the smallest check that proves the changed contract. `docs.langchain.com` is built from `src/` into disposable `build/` output; `reference.langchain.com` is generated outside this repository.
 
 ## Route the change
 
-| Change concerns | Durable owner | Start with |
-| --- | --- | --- |
-| Page prose, frontmatter, images, reusable MDX, or an authored example | Manual content below `src/`: usually `src/oss/`, `src/langsmith/`, `src/snippets/`, or `src/code-samples/` | [Adding and moving pages](/openwiki/operations/adding-pages.md), then focused prose or sample validation |
-| Navigation, redirects, site settings, or an OpenAPI declaration | `src/docs.json` or the owning specification/refresh workflow | [Versioning and navigation](/openwiki/concepts/versioning.md) and [Mintlify integration](/openwiki/integrations/mintlify.md) |
-| Build, preprocessing, route selection, or watcher behavior | `pipeline/` and its focused tests | [Build system](/openwiki/architecture/build-system.md), then the owning `tests/unit_tests/test_*.py` |
-| Provider overview or another generated file | Its metadata and generator, not the output | [Testing overview](/openwiki/testing/test-overview.md); regenerate and inspect the diff |
-| Runnable sample or display snippet | Program in `src/code-samples/`; extraction outputs are derived | [Code sample lifecycle](/openwiki/workflows/code-sample-lifecycle.md), then `make test-code-samples` and `make code-snippets` |
-| Workflow, CI gate, preview, scheduled writer, or secret-bearing integration | `.github/workflows/`, invoked command, and focused checks together | [GitHub Actions integration](/openwiki/integrations/github-actions.md) |
-| Local edit, build, preview, or command selection | `Makefile`, `pipeline`, and source content | [Local development](/openwiki/workflows/local-development.md) and [CLI tools](/openwiki/operations/cli-tools.md) |
-| OpenWiki documentation update | `openwiki/` page and its evidence-backed claims | This page's route map; the scheduled updater opens a PR for `openwiki/` changes |
+| Change | Durable owner | Read next | Smallest useful check |
+| --- | --- | --- | --- |
+| Page prose, frontmatter, assets, or reusable MDX | `src/` (`src/oss/`, `src/langsmith/`, `src/snippets/`) | [Adding and moving pages](/openwiki/operations/adding-pages.md) | `make lint_prose FILES="src/path/to/page.mdx"` |
+| New, moved, or retired page; navigation; redirects | `src/docs.json` plus the page source | [Adding and moving pages](/openwiki/operations/adding-pages.md) and [Versioned content](/openwiki/workflows/versioned-content.md) | `make broken-links-with-anchors`; run the removed-page redirect check for moves/deletions |
+| Language variants, routes, preprocessing, or builder behavior | `pipeline/` and focused tests | [Build system](/openwiki/architecture/build-system.md), [Preprocessing](/openwiki/concepts/preprocessing.md), and [Versioning](/openwiki/concepts/versioning.md) | owning focused test, then `make test`; build when output or routes change |
+| Generated provider, integration, download, egress, or changelog content | metadata/input plus its generator | [Source map](/openwiki/architecture/source-map.md) and [Testing overview](/openwiki/testing/test-overview.md) | regenerate and inspect the diff; never hand-edit the generated file |
+| OpenAPI or endpoint reference | committed specification or refresh workflow | [Reference docs](/openwiki/integrations/reference-docs.md) and [Mintlify](/openwiki/integrations/mintlify.md) | `make check-openapi` for the committed Agent Server input |
+| Runnable sample or displayed snippet | `src/code-samples/` (derived trees are outputs) | [Code sample lifecycle](/openwiki/workflows/code-sample-lifecycle.md) and [NPM snippet overlay](/openwiki/integrations/npm-snippets.md) | execute the sample, then `make code-snippets` |
+| Workflow, CI gate, preview, scheduled writer, or secret-bearing integration | `.github/workflows/`, invoked command, and focused tests | [GitHub Actions](/openwiki/integrations/github-actions.md) | reproduce the invoked local target where possible; preserve credential boundaries |
+| Release coverage or evidence-driven handoff | `docs-release-watch/`, product skill, schedule, and guarded tools | [Release watch](/openwiki/workflows/release-watch.md) and [LangSmith agent documentation](/openwiki/workflows/langsmith-agent-documentation.md) | release-watch evidence tests |
+| Local install, build, watch, or preview | `Makefile`, `pipeline`, and source content | [Local development](/openwiki/workflows/local-development.md) and [CLI tools](/openwiki/operations/cli-tools.md) | `make build` or `make dev` |
+| OpenWiki page or claim | `openwiki/` page and cited repository evidence | [Source map](/openwiki/architecture/source-map.md) | verify cited paths and submit the complete Claim set |
 
 ```mermaid
 flowchart TD
   Request["Requested change"] --> Surface{"Authored or derived surface"}
-  Surface -->|"Authored"| Source["Edit durable source"]
-  Surface -->|"Derived"| Owner["Find upstream generator or input"]
-  Source --> Nav{"Route or navigation changed"}
-  Nav -->|"Yes"| Config["Update src/docs.json"]
-  Nav -->|"No"| Check["Run focused validation"]
-  Config --> Check
-  Owner --> Regenerate["Regenerate owned output"]
-  Regenerate --> Check
+  Surface -->|"Authored"| Owner["Edit durable source"]
+  Surface -->|"Derived"| Input["Find owning input or generator"]
+  Owner --> Route{"Route or navigation changed"}
+  Route -->|"Yes"| Navigation["Update src/docs.json and redirects"]
+  Route -->|"No"| Focused["Run focused validation"]
+  Navigation --> Focused
+  Input --> Regenerate["Regenerate owned output"]
+  Regenerate --> Focused
+  Focused --> Review["Review source and emitted contract"]
 ```
 
-This flow separates authored inputs from derived artifacts before validation begins.
+*This flow separates durable inputs from derived artifacts before validation and review.*
 
-## Keep the ownership boundaries straight
+## Keep ownership and output boundaries straight
 
-`src/` is the manually authored documentation and site-configuration boundary. `src/docs.json` is the Mintlify navigation and site-configuration source of truth; add a page there when adding it to the site. Source directory and navigation are related but not identical: lifecycle menus can combine OSS and LangSmith content, so locate ownership by source path before choosing a menu. Shared OSS content normally emits Python and JavaScript routes; OpenWiki and Deep Agents Code are deliberate unversioned exceptions.
+`AGENTS.md` is the repository-wide authoring contract: work in manually authored `src/`, keep frontmatter descriptions free of Markdown, use Tabler icons, update `src/docs.json` for new pages, and test examples. Directory placement alone does not make a page discoverable. Shared OSS content normally emits Python and JavaScript route variants; OpenWiki and Deep Agents Code are unversioned exceptions. Use [Versioned content](/openwiki/workflows/versioned-content.md) for route-family decisions.
 
-`pipeline/` is the Python build system and preprocessing layer. It reconstructs `build/`, rather than accepting edits made there: `DocumentationBuilder` clears the tree and emits Python and JavaScript OSS variants, unversioned OpenWiki and Deep Agents Code content, LangSmith content, Managed Deep Agents variants, and shared files. Read [Build and preprocessing architecture](/openwiki/architecture/build-system.md) for route families, preprocessing order, watcher limits, and failure boundaries.
+`pipeline/` owns preprocessing and the build. `DocumentationBuilder` reconstructs `build/`, including language variants, unversioned exceptions, LangSmith and Managed Deep Agents content, shared files, and snippet components. Never patch `build/`; run `make build` or `make dev`. Mintlify creates some OpenAPI endpoint pages at deployment time, so those pages are not local editing surfaces. Follow [LangSmith OpenAPI refresh](/openwiki/workflows/langsmith-openapi-refresh.md) for the platform specification.
 
-`scripts/` owns focused generators and checks; `tests/` owns deterministic pipeline and tooling tests. A generated file still has an upstream owner. In particular, CI regenerates `src/oss/python/integrations/providers/overview.mdx` from `packages.yml` and `pipeline/tools/partner_pkg_table.py` and rejects drift. Likewise, `src/code-samples/` contains runnable programs, while `src/code-samples-generated/` and `src/snippets/code-samples/` are produced by extraction and MDX-generation scripts. Mintlify creates Agent Server, Control Plane, and LangSmith REST endpoint pages at deployment time, so those endpoint pages are absent from local `build/` output.
+Generated content has the same boundary. CI regenerates `src/oss/python/integrations/providers/overview.mdx` from package metadata and `pipeline/tools/partner_pkg_table.py`; change the generator or `packages.yml`. Programs in `src/code-samples/` are executable owners, while `src/code-samples-generated/` and `src/snippets/code-samples/` are derived. External integration rows and download tables belong to their metadata and refresh workflow; see [Integration listing automation](/openwiki/workflows/integration-listing-automation.md).
 
-`AGENTS.md` is the repository-wide authoring contract: descriptions in frontmatter contain no Markdown, new pages need `src/docs.json` navigation, icons are Tabler icons, and examples must be tested. Task-specific procedures live in `.agents/skills/`; `make skills` links that tree into `.claude/skills/` for Claude Code. Changes to scripts, workflows, Make targets, PR checks, scheduled jobs, or skills also require the `docs-tooling-notion` documentation follow-up before handoff.
+Task-specific procedures live in `.agents/skills/`; `make skills` links them into `.claude/skills/` for Claude Code. Use [Agent skills and instruction layers](/openwiki/operations/agent-skills.md). Changes to a script, workflow, Make target, PR check, scheduled job, or skill also require the `docs-tooling-notion` follow-up before handoff.
 
-## Choose the smallest meaningful check
+## Choose proportionate verification
 
-Use the check that proves the changed contract; a broad build does not replace a focused test, and a source-only check does not prove rendered routes.
+- **Pipeline, parser, builder, or generator:** run its focused unit test; widen to `make test` when the change crosses components. `make test` runs pytest with network sockets disabled except Unix sockets.
+- **Prose or Markdown:** use `make lint_prose FILES="src/..."` or `make lint_md` as applicable; these prove style, not factual correctness.
+- **Cross-references:** run `make check-cross-refs`.
+- **Navigation, redirects, links, anchors, or MDX:** use `make broken-links-with-anchors` and, when relevant, `make check-mdx`. For a removed or renamed navigated page, run `python scripts/check_removed_pages_redirects.py <base_docs.json> src/docs.json`.
+- **OpenAPI:** use `make check-openapi`; it validates the built Agent Server specification, not every deployment-generated API page.
+- **Samples and snippets:** run `make test-code-samples FILES="src/code-samples/..."`, then `make code-snippets`. Credentialed CI may provide services unavailable locally.
+- **Generated files:** regenerate from the owning input and review the diff. CI rejects provider-overview drift except for documented automation bypasses.
 
-| Changed boundary | First check | What it proves |
-| --- | --- | --- |
-| Python pipeline, parser, builder, or generator | Owning unit test, then `make test` | Deterministic transformation behavior; `make test` runs pytest with network sockets disabled except Unix sockets |
-| Authored prose | `make lint_prose FILES="src/path/to/page.mdx"` | Vale prose style, not facts or route rendering |
-| Shared `@[reference]` content | `make check-cross-refs` | Source references resolve in their applicable language scope |
-| Navigation, redirects, links, anchors, or MDX components | `make broken-links-with-anchors` and, when needed, `make check-mdx` | Built routes, redirects, anchors, and component/syntax validity |
-| Agent Server OpenAPI input | `make check-openapi` | The built specification passes Mint's OpenAPI check |
-| Runnable sample or snippet markers | Execute the selected sample, then `make code-snippets` | The durable program runs and derived snippet output is refreshed |
-| Package `>=` or `==` claim | `uv run python scripts/check_version_claims.py --files src/path/to/page.mdx` | The named release exists in its routed registry |
+Core CI runs on pushes to `main`, pull requests, and manual dispatch. It invokes reusable test, lint, and documentation-link jobs and separately checks conflict markers, source cross-references, integration URL schemes, and generated provider-overview drift. [Testing overview](/openwiki/testing/test-overview.md) maps checks to failure boundaries; [GitHub Actions](/openwiki/integrations/github-actions.md) explains triggers, secrets, previews, and scheduled writers.
 
-Core CI runs on pushes to `main`, pull requests, and manual dispatch. It invokes reusable test, lint, and link checks, and separately checks merge-conflict markers, source cross-references, integration documentation URL schemes, and provider-overview drift. Credentialed sample runs and write-capable automation may be unavailable for fork pull requests. See [Testing and validation overview](/openwiki/testing/test-overview.md) for the full boundary map.
+For the normal local loop, use `make install`, `make build`, and `make dev`; `make dev` builds, watches `src/`, and serves `build/` through Mintlify. The Python `docs` CLI is declared as `docs = "pipeline.cli:main"`; Make's site checks invoke the separate Mintlify `mint` CLI. A full build is safer after navigation, deletion, shared-file, package, or cross-file changes because incremental watching has narrower output coverage.
 
-## Operational boundaries
+## OpenWiki maintenance
 
-Use `make install`, `make build`, and `make dev` for the normal local loop; the latter builds, watches `src/`, and serves `build/` through Mintlify. Use a full build after navigation, deletion, package, shared-file, or cross-file changes because incremental watching does not reconstruct every route or overlay. The [CLI tools](/openwiki/operations/cli-tools.md) page owns command contracts; [Local development](/openwiki/workflows/local-development.md) owns the edit-to-preview sequence.
-
-Mintlify preview creation is write-capable only for same-repository pull requests or manual dispatch. It builds documentation, pushes a deterministic `preview-` branch containing `build/`, and cleanup refuses to delete a branch without that prefix. Treat the branch as deployment output, not source. The OpenWiki update workflow runs on a weekly schedule or manual dispatch, uses full git history, runs `openwiki code --update --print`, and opens an update PR containing `openwiki/`, `AGENTS.md`, and the updater workflow.
+Keep this page as a routing map: link to durable owner pages instead of copying their procedures. When ownership, navigation, workflows, commands, or the planned wiki hierarchy changes, refresh the map and verify every link and cited path. The OpenWiki update workflow runs manually or weekly on Monday, executes `openwiki code --update --print` with full history, and proposes changes through the `openwiki/update` pull request; it does not make generated updates an excuse to edit source artifacts directly.
 
 ## Continue by domain
 
-- [Build and preprocessing architecture](/openwiki/architecture/build-system.md): pipeline control flow, route families, preprocessing, incremental limits, and failure semantics.
-- [Repository source map](/openwiki/architecture/source-map.md): ownership across Mintlify content, pipeline, scripts, samples, tests, metadata, and external services.
-- [Versioning and navigation](/openwiki/concepts/versioning.md): language/version route selection, redirects, lifecycle menus, and unversioned exceptions.
-- [Adding and moving pages](/openwiki/operations/adding-pages.md): source placement, frontmatter, navigation, redirects, snippets, and page verification.
-- [Agent skills and review boundaries](/openwiki/operations/agent-skills.md): skill discovery, Claude links, and trusted authoring procedures.
-- [GitHub Actions integration](/openwiki/integrations/github-actions.md): CI, permissions, secrets, previews, scheduled writers, and publication boundaries.
-- [Mintlify integration](/openwiki/integrations/mintlify.md): authored source, `docs.json`, build/export output, redirects, and link validation.
-- [Reference documentation integration](/openwiki/integrations/reference-docs.md): external API reference, OpenAPI sources, and link-map boundaries.
-- [Testing and validation overview](/openwiki/testing/test-overview.md): unit, static, generated-site, sample, and CI-only checks.
-- [Local documentation development](/openwiki/workflows/local-development.md): supported install, build, watch, preview, and handoff loop.
-- [Code sample lifecycle](/openwiki/workflows/code-sample-lifecycle.md): execution, tracing, extraction, and generated MDX.
+- [Repository source map](/openwiki/architecture/source-map.md) — ownership and source-to-output boundaries.
+- [Build system](/openwiki/architecture/build-system.md) — builder control flow and route selection.
+- [Preprocessing](/openwiki/concepts/preprocessing.md) — language-sensitive transformation and references.
+- [Versioning](/openwiki/concepts/versioning.md) — route families, redirects, and exceptions.
+- [Mintlify integration](/openwiki/integrations/mintlify.md) — navigation, deployment, and site checks.
+- [Reference docs](/openwiki/integrations/reference-docs.md) — OpenAPI inputs and external reference ownership.
+- [Testing overview](/openwiki/testing/test-overview.md) — focused, generated-site, sample, and CI checks.
+- [Local development](/openwiki/workflows/local-development.md) — install, build, watch, and preview lifecycle.
