@@ -22,7 +22,17 @@ Deleting an organization through the API requires Helm chart version 0.18.15 or 
 
 - You are an [Organization Admin](/langsmith/rbac#organization-admin) or [Organization Operator](/langsmith/rbac#organization-operator) in your own organization.
 - You have a [personal access token (PAT)](/langsmith/create-account-api-key) from your organization. Service keys are not accepted.
-- You have the ID of the organization to delete.
+
+## Find the organization ID
+
+List every organization on the instance with your PAT:
+
+```bash
+curl "https://<your-langsmith-host>/api/v1/orgs?include_all=true" \
+  -H "x-api-key: <your-pat>"
+```
+
+Each organization in the response has an `id` and a `display_name`. Check the display name before you delete the organization, because deletion cannot be undone.
 
 ## Delete an organization
 
@@ -37,9 +47,10 @@ The response is one of the following:
 
 - **`202 Accepted`**: The deletion started or is already in progress. The `Location` header contains the status URL.
 - **`204 No Content`**: The organization does not exist or was already deleted.
+- **`403 Forbidden`**: You do not meet the [prerequisites](#prerequisites).
 - **`409 Conflict`**: The organization is the default SSO provisioning organization on an instance with OIDC SSO, or it is the organization set in `config.agentBuilder.oauthProviderOrgId` or `fleet.oauth.providerOrgId`. Make another organization the default, or change the setting, then retry.
 
-Once the request is accepted, the organization is disabled, and its members and API keys can no longer access it.
+Once the request is accepted, the organization is disabled. Shortly after, its members and API keys can no longer access it.
 
 ## Check the deletion status
 
@@ -50,9 +61,15 @@ curl "https://<your-langsmith-host>/api/v1/orgs/<organization_id>/deletion" \
   -H "x-api-key: <your-pat>"
 ```
 
-While the deletion runs, the response contains a `status` of `QUEUED`, `RUNNING`, `RETRYING`, or `FAILED`, and the time of the request in `requested_at`. After a failure, `last_failed_at` and `last_error` describe the most recent error. When the deletion finishes, the endpoint returns `410 Gone`. If no deletion was requested for the organization, or the deletion finished more than 30 days ago, the endpoint returns `404 Not Found`.
+While the deletion runs, the response contains its `status` and the time of the request in `requested_at`:
 
-A deletion takes at least an hour, and longer for organizations with a large amount of trace data. If a LangSmith pod restarts during a deletion, the deletion resumes on its own.
+- **`QUEUED`** or **`RUNNING`**: The deletion is waiting to start or in progress.
+- **`RETRYING`**: The deletion was interrupted and resumes on its own. No action is needed.
+- **`FAILED`**: The deletion stopped. `last_failed_at` and `last_error` describe the error. See [Retry a failed deletion](#retry-a-failed-deletion).
+
+When the deletion finishes, the endpoint returns `410 Gone`. If no deletion was requested for the organization, or the deletion finished more than 30 days ago, the endpoint returns `404 Not Found`.
+
+A deletion takes at least an hour, and longer for organizations with a large amount of trace data. If a LangSmith pod restarts during a deletion, the deletion resumes on its own. If the deletion is interrupted repeatedly, its status changes to `FAILED`.
 
 ## Retry a failed deletion
 
@@ -66,6 +83,7 @@ The deletion keeps the following:
 
 - **Audit log entries**: Entries that record the deletion request.
 - **Users in other organizations**: Accounts of users who are also members of another organization.
+- **Instance admin accounts**: Accounts whose email is in `config.superAdmins`, even if the deleted organization was their only organization.
 
 ## Delete an organization on earlier versions
 
