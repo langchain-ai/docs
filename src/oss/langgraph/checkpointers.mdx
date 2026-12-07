@@ -4,7 +4,7 @@ description: LangGraph checkpointers save graph state as checkpoints at each ste
 keywords: ["checkpoint", "checkpoints", "checkpointer", "InMemorySaver", "PostgresSaver", "persistence"]
 ---
 
-A checkpointer saves a snapshot of graph state at each super-step, organized into **threads**. Compile a graph with a checkpointer to enable human-in-the-loop workflows, time travel debugging, fault-tolerant execution, and conversational memory.
+A checkpointer saves a snapshot of graph state at each super-step, organized into **threads**. It enables short-term [persistence](/oss/langgraph/persistence). Compile a graph with a checkpointer to enable human-in-the-loop workflows, time travel debugging, fault-tolerant execution, and conversational memory.
 
 ![Checkpoints](/oss/images/checkpoints.jpg)
 
@@ -19,13 +19,12 @@ Trace checkpointed state and debug how your agent resumes across sessions with [
 
 ## Why use checkpointers
 
-Checkpointers are required for the following features:
+Checkpointers are required for:
 
-- **Human-in-the-loop**: Checkpointers facilitate [human-in-the-loop workflows](/oss/langgraph/interrupts) by allowing humans to inspect, interrupt, and approve graph steps. Checkpointers are needed for these workflows as the person has to be able to view the state of a graph at any point in time, and the graph has to be able to resume execution after the person has made any updates to the state. See [Interrupts](/oss/langgraph/interrupts) for examples.
-- **Memory**: Checkpointers allow for ["memory"](/oss/concepts/memory) between interactions. In the case of repeated human interactions (like conversations) any follow up messages can be sent to that thread, which will retain its memory of previous ones. See [Add memory](/oss/langgraph/add-memory) for information on how to add and manage conversation memory using checkpointers.
-- **Time travel**: Checkpointers allow for ["time travel"](/oss/langgraph/use-time-travel), allowing users to replay prior graph executions to review and / or debug specific graph steps. In addition, checkpointers make it possible to fork the graph state at arbitrary checkpoints to explore alternative trajectories.
-- **Fault-tolerance**: Checkpointing provides fault-tolerance and error recovery: if one or more nodes fail at a given superstep, you can restart your graph from the last successful step.
-<a id="pending-writes"></a>
+- **[Interrupts](/oss/langgraph/interrupts)**: Pause for human input and resume from saved thread state.
+- **[Memory](/oss/langgraph/add-memory)**: Keep short-term conversation state on a thread across turns.
+- **[Time travel](/oss/langgraph/use-time-travel)**: Replay or fork from a prior checkpoint.
+- **[Fault tolerance](/oss/langgraph/fault-tolerance)**: Restart from the last successful super-step after a node fails.
 - **Pending writes**: When a graph node fails mid-execution at a given [super-step](#super-steps), LangGraph stores pending checkpoint writes from any other nodes that completed successfully at that super-step. When you resume graph execution from that super-step you don't re-run the successful nodes.
 
 ## Core concepts
@@ -92,11 +91,9 @@ The state of a thread at a particular point in time is called a checkpoint. A ch
 
 #### Super-steps
 
-LangGraph creates a checkpoint at each **super-step** boundary. A super-step is a single "tick" of the graph where all nodes scheduled for that step execute (potentially in parallel). For a sequential graph like `START -> A -> B -> END`, there are separate super-steps for the input, node A, and node B — producing a checkpoint after each one. Understanding super-step boundaries is important for [time travel](/oss/langgraph/use-time-travel), because you can only resume execution from a checkpoint (i.e., a super-step boundary).
+LangGraph creates a checkpoint at each **super-step** boundary. A super-step is a single tick of the graph where all nodes scheduled for that step execute (potentially in parallel). For a sequential graph like `START -> A -> B -> END`, there are separate super-steps for the input, node A, and node B, producing a checkpoint after each one. [Time travel](/oss/langgraph/use-time-travel) resumes only from these checkpoint boundaries.
 
-In addition to super-step checkpoints, LangGraph also persists writes at the **node (task) level**. As each node within a super-step finishes, its outputs are written to the checkpointer's `checkpoint_writes` table as task entries linked to the in-progress checkpoint. These per-task writes are what enable [pending writes](#pending-writes) recovery: if another node in the same super-step fails, the successful nodes' writes are already durable and don't need to be re-run on resume. The full state snapshot is then committed once the super-step completes.
-
-LangGraph also persists writes from individual node executions within a super-step. These writes are stored as tasks and used for fault tolerance: if another node in the same super-step fails, successful node writes do not need to be recomputed when you resume. These task writes are not full `StateSnapshot` checkpoints, so time travel resumes from full checkpoints at super-step boundaries.
+Within a super-step, LangGraph also persists writes at the **node (task) level**. As each node finishes, its outputs go to the checkpointer's `checkpoint_writes` table as task entries linked to the in-progress checkpoint. Those per-task writes enable [pending writes](#why-use-checkpointers) recovery: if another node in the same super-step fails, successful writes are already durable and do not need to re-run on resume. The full state snapshot commits once the super-step completes. Task writes are not full `StateSnapshot` checkpoints, so time travel still resumes from super-step boundaries.
 
 Checkpoints are persisted and can be used to restore the state of a thread at a later time.
 
@@ -739,7 +736,7 @@ See [checkpointer integrations](/oss/integrations/checkpointers/index) for avail
 Each checkpointer conforms to @[`BaseCheckpointSaver`] interface and implements the following methods:
 
 * `.put` - Store a checkpoint with its configuration and metadata.
-* `.put_writes` - Store intermediate writes linked to a checkpoint (i.e. [pending writes](#pending-writes)).
+* `.put_writes` - Store intermediate writes linked to a checkpoint (i.e. [pending writes](#why-use-checkpointers)).
 * `.get_tuple` - Fetch a checkpoint tuple using for a given configuration (`thread_id` and `checkpoint_id`). This is used to populate `StateSnapshot` in `graph.get_state()`.
 * `.list` - List checkpoints that match a given configuration and filter criteria. This is used to populate state history in `graph.get_state_history()`. Pass `config=None` to list checkpoints across every thread. See [List every thread](#list-every-thread).
 
@@ -754,7 +751,7 @@ For running your graph asynchronously, you can use @[`InMemorySaver`], or async 
 Each checkpointer conforms to the @[`BaseCheckpointSaver`] interface and implements the following methods:
 
 * `.put` - Store a checkpoint with its configuration and metadata.
-* `.putWrites` - Store intermediate writes linked to a checkpoint (i.e. [pending writes](#pending-writes)).
+* `.putWrites` - Store intermediate writes linked to a checkpoint (i.e. [pending writes](#why-use-checkpointers)).
 * `.getTuple` - Fetch a checkpoint tuple using for a given configuration (`thread_id` and `checkpoint_id`). This is used to populate `StateSnapshot` in `graph.getState()`.
 * `.list` - List checkpoints that match a given configuration and filter criteria. This is used to populate state history in `graph.getStateHistory()`. Pass `{}` (no `thread_id`) to list checkpoints across every thread -- see [List every thread](#list-every-thread).
 :::
@@ -1253,3 +1250,12 @@ asyncio.run(main())
 The suite auto-detects which extended capabilities your checkpointer implements (including `aget_delta_channel_history`) and runs the relevant tests for each. Run it as part of your CI before shipping.
 
 :::
+
+## See also
+
+- [Persistence](/oss/langgraph/persistence)
+- [Stores](/oss/langgraph/stores)
+- [Memory](/oss/langgraph/add-memory)
+- [Interrupts](/oss/langgraph/interrupts)
+- [Time travel](/oss/langgraph/use-time-travel)
+- [Fault tolerance](/oss/langgraph/fault-tolerance)

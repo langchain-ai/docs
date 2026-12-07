@@ -10,21 +10,17 @@ import StoreListNamespacePaginateJs from '/snippets/code-samples/store-list-name
 import StoreListNamespaceListPy from '/snippets/code-samples/store-list-namespace-list-py.mdx';
 import StoreListNamespaceListJs from '/snippets/code-samples/store-list-namespace-list-js.mdx';
 
-Stores let agents persist information across threads, including user preferences, accumulated knowledge, and facts that should survive beyond a single conversation. Unlike [checkpointers](/oss/langgraph/checkpointers), which save the full graph state scoped to one thread, stores hold arbitrary key-value data accessible from any thread.
+Stores let agents persist information across threads, including user preferences, accumulated knowledge, and facts that should survive beyond a single conversation. They provide long-term [persistence](/oss/langgraph/persistence). Unlike [checkpointers](/oss/langgraph/checkpointers), which save the full graph state scoped to one thread, stores hold arbitrary key-value data accessible from any thread.
 
 ![Model of shared state](/oss/images/shared_state.png)
 
 <Info>
 **Agent Server handles stores automatically**
-When using the [Agent Server](/langsmith/agent-server), you do not need to implement or configure stores manually. The API handles all storage infrastructure for you behind the scenes.
+When using the [Agent Server](/langsmith/agent-server), you do not need to implement or configure stores manually. The server handles all storage infrastructure for you behind the scenes.
 </Info>
 
 <Note>
-@[InMemoryStore] is suitable for development and testing. For production, use a persistent store like `PostgresStore`, `MongoDBStore`, `RedisStore`, or `UpstashStore`. All implementations extend @[BaseStore], which is the type annotation to use in node function signatures.
-</Note>
-
-<Note>
-See [store integrations](/oss/integrations/long-term-memory/index) for the full list of available providers.
+@[InMemoryStore] is suitable for development and testing. For production, use a persistent store like `PostgresStore`, `MongoDBStore`, `RedisStore`, or `UpstashStore`. All implementations extend @[BaseStore], which is the type annotation to use in node function signatures. See [store integrations](/oss/integrations/long-term-memory/index) for the full list of available providers.
 </Note>
 
 ## Basic usage
@@ -46,7 +42,7 @@ const memoryStore = new InMemoryStore();
 ```
 :::
 
-Memories are namespaced by a `tuple`, which is `(<user_id>, "memories")` in the following example. The namespace can be any length and represent anything, does not have to be user specific.
+Memories are namespaced by a `tuple`, which is `(<user_id>, "memories")` in the following example. The namespace can be any length and does not have to be user-specific.
 
 :::python
 ```python
@@ -62,12 +58,14 @@ const namespaceForMemory = [userId, "memories"];
 ```
 :::
 
-Use the `store.put` method to save memories to the namespace in the store. Specify the namespace, as defined above, and a key-value pair for the memory: the key is simply a unique identifier for the memory (`memory_id`) and the value (a dictionary) is the memory itself.
+Use `store.put` to save a memory in the namespace. Pass the namespace, a unique key (`memory_id`), and a dictionary value.
 
 :::python
 ```python
+from langchain_core.utils.uuid import uuid7
+
 memory_id = str(uuid7())
-memory = {"food_preference" : "I like pizza"}
+memory = {"food_preference": "I like pizza"}
 store.put(namespace_for_memory, memory_id, memory)
 ```
 :::
@@ -94,9 +92,9 @@ memories[-1].dict()
  'updated_at': '2024-10-02T17:22:31.590605+00:00'}
 ```
 
-Each memory type is a Python class ([`Item`](https://reference.langchain.com/python/langgraph.store/base/Item)) with certain attributes. We can access it as a dictionary by converting with `.dict`.
+Each memory is a Python class ([`Item`](https://reference.langchain.com/python/langgraph.store/base/Item)). Convert with `.dict` to access it as a dictionary.
 
-The attributes it has are:
+Attributes:
 
 * `value`: The value (itself a dictionary) of this memory
 * `key`: A unique key for this memory in this namespace
@@ -143,11 +141,11 @@ The attributes it has are:
 ## Listing items in a namespace
 
 :::python
-Calling [`store.search`](https://reference.langchain.com/python/langgraph/store) (or the async [`store.asearch`](https://reference.langchain.com/python/langgraph/store)) with no `query` and no `filter` returns the items stored under `namespace_prefix`, up to `limit`. Use this to enumerate everything in a namespace when you don't need semantic ranking.
+Calling [`store.search`](https://reference.langchain.com/python/langgraph/store) (or the async [`store.asearch`](https://reference.langchain.com/python/langgraph/store)) with no `query` and no `filter` returns the items stored under `namespace_prefix`, up to `limit`. Use this to enumerate everything in a namespace when you do not need semantic ranking.
 :::
 
 :::js
-Calling `store.search` with no `query` and no `filter` returns the items stored under the namespace prefix, up to `limit`. Use this to enumerate everything in a namespace when you don't need semantic ranking.
+Calling `store.search` with no `query` and no `filter` returns the items stored under the namespace prefix, up to `limit`. Use this to enumerate everything in a namespace when you do not need semantic ranking.
 :::
 
 :::python
@@ -265,7 +263,7 @@ store.put(
         "food_preference": "I love Italian cuisine",
         "context": "Discussing dinner plans"
     },
-    index=["food_preference"]  # Only embed "food_preferences" field
+    index=["food_preference"]  # Only embed the food_preference field
 )
 
 # Store without embedding (still retrievable, but not searchable)
@@ -280,6 +278,8 @@ store.put(
 
 :::js
 ```typescript
+import { v7 as uuid7 } from "uuid";
+
 // Store with specific fields to embed
 await store.put(
   namespaceForMemory,
@@ -288,10 +288,9 @@ await store.put(
     food_preference: "I love Italian cuisine",
     context: "Discussing dinner plans",
   },
-  { index: ["food_preference"] } // Only embed "food_preferences" field
+  { index: ["food_preference"] } // Only embed the food_preference field
 );
 
-import { v7 as uuid7 } from "uuid";
 // Store without embedding (still retrievable, but not searchable)
 await store.put(
   namespaceForMemory,
@@ -304,9 +303,9 @@ await store.put(
 
 ## Using in LangGraph
 
-:::python
-The store works hand-in-hand with the checkpointer: the checkpointer saves state to threads, as discussed above, and the store allows you to store arbitrary information for access _across_ threads. Compile the graph with both the checkpointer and the store as follows.
+The [checkpointer](/oss/langgraph/checkpointers) saves thread state. The store holds data across threads. Compile with both when the graph needs conversation continuity and cross-thread memory. For the full put/search-in-nodes pattern, see [Add long-term memory](/oss/langgraph/add-memory#add-long-term-memory).
 
+:::python
 ```python
 from dataclasses import dataclass
 from langgraph.checkpoint.memory import InMemorySaver
@@ -315,12 +314,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 class Context:
     user_id: str
 
-# We need this because we want to enable threads (conversations)
+# Enables threads (conversations)
 checkpointer = InMemorySaver()
 
 # ... Define the graph ...
 
-# Compile the graph with the checkpointer and store
 builder = StateGraph(MessagesState, context_schema=Context)
 # ... add nodes and edges ...
 graph = builder.compile(checkpointer=checkpointer, store=store)
@@ -328,29 +326,24 @@ graph = builder.compile(checkpointer=checkpointer, store=store)
 :::
 
 :::js
-The `memoryStore` works hand-in-hand with the checkpointer: the checkpointer saves state to threads, as discussed above, and the `memoryStore` allows you to store arbitrary information for access _across_ threads. Compile the graph with both the checkpointer and the `memoryStore` as follows.
-
 ```typescript
 import { MemorySaver } from "@langchain/langgraph";
 
-// We need this because we want to enable threads (conversations)
+// Enables threads (conversations)
 const checkpointer = new MemorySaver();
 
 // ... Define the graph ...
 
-// Compile the graph with the checkpointer and store
 const graph = workflow.compile({ checkpointer, store: memoryStore });
 ```
 :::
 
-Then invoke the graph with a `thread_id`, as before, and also with a `user_id`, which serves as the namespace for memories for this particular user as before.
+Invoke with a `thread_id` for the checkpointer and a `user_id` (or similar) to namespace store memories for that user.
 
 :::python
 ```python
-# Invoke the graph
 config = {"configurable": {"thread_id": "1"}}
 
-# First let's just say hi to the AI
 for update in graph.stream(
     {"messages": [{"role": "user", "content": "hi"}]},
     config,
@@ -363,11 +356,9 @@ for update in graph.stream(
 
 :::js
 ```typescript
-// Invoke the graph
 const userId = "1";
 const config = { configurable: { thread_id: "1" }, context: { userId } };
 
-// First let's just say hi to the AI
 for await (const update of await graph.stream(
   { messages: [{ role: "user", content: "hi" }] },
   { ...config, streamMode: "updates" }
@@ -521,10 +512,9 @@ If you create a new thread, you can still access the same memories so long as th
 
 :::python
 ```python
-# Invoke the graph on a new thread
+# Same user_id on a new thread
 config = {"configurable": {"thread_id": "2"}}
 
-# Let's say hi again
 for update in graph.stream(
     {"messages": [{"role": "user", "content": "hi, tell me about my memories"}]},
     config,
@@ -537,10 +527,9 @@ for update in graph.stream(
 
 :::js
 ```typescript
-// Invoke the graph
+// Same userId on a new thread
 const config = { configurable: { thread_id: "2" }, context: { userId: "1" } };
 
-// Let's say hi again
 for await (const update of await graph.stream(
   { messages: [{ role: "user", content: "hi, tell me about my memories" }] },
   { ...config, streamMode: "updates" }
@@ -670,7 +659,10 @@ async def test_search_prefix(store, reference):
 ```
 :::
 
-### Next steps
+## See also
 
-- [Add a custom store to Agent Server](/langsmith/custom-store) — deploying your implementation
-- [Checkpointers](/oss/langgraph/checkpointers) — thread-scoped state persistence
+- [Persistence](/oss/langgraph/persistence)
+- [Checkpointers](/oss/langgraph/checkpointers)
+- [Memory](/oss/langgraph/add-memory)
+- [Store integrations](/oss/integrations/long-term-memory/index)
+- [Add a custom store to Agent Server](/langsmith/custom-store)
