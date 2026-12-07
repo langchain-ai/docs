@@ -184,44 +184,7 @@ Custom roles with granular permissions are available on Enterprise plans. See th
 
 When your agent needs to call external APIs on behalf of a user (e.g., reading their GitHub repos, sending Slack messages, querying their data warehouse), you need a way to pass the user's credentials through to the agent without hardcoding them.
 
-**OAuth via Agent Auth.** [Agent Auth](/langsmith/agent-auth) provides a managed OAuth 2.0 flow. Configure an OAuth provider, and the agent can request tokens scoped to each user. On first use, the agent [interrupts](/oss/langgraph/interrupts) execution and presents an OAuth consent URL. After the user authenticates, the agent resumes with a valid token. Tokens are stored and refreshed automatically.
-
-:::python
-```python
-from langchain_auth import Client
-from langchain.tools import tool, ToolRuntime
-
-auth_client = Client()
-
-# Inside your agent's tool:
-@tool
-async def github_action(runtime: ToolRuntime):
-    """Perform an action on behalf of the user via GitHub."""
-    auth_result = await auth_client.authenticate(
-        provider="github",
-        scopes=["repo", "read:org"],
-        user_id=runtime.server_info.user.identity,  # [!code highlight]
-    )
-    # Use auth_result.token for GitHub API calls on the user's behalf
-```
-:::
-
-:::js
-```typescript
-import { Client } from "@langchain/auth";
-
-const authClient = new Client();
-
-// Inside your agent's tool:
-// Access the authenticated user via runtime.serverInfo
-const authResult = await authClient.authenticate({
-  provider: "github",
-  scopes: ["repo", "read:org"],
-  userId: runtime.serverInfo.user.identity,  // [!code highlight]
-});
-// Use authResult.token for GitHub API calls on the user's behalf
-```
-:::
+**OAuth via Tool Gateway.** Route the agent's MCP tool calls through [Tool Gateway](/langsmith/tool-gateway), and each call can run as the end user, with the accounts that user connected. Tool Gateway stores each user's credentials in LangSmith and attaches them to the call. The first time a user calls a server they have not connected, the call returns a sign-in link instead of running. Pass the link to the user, then retry the call after they connect. See [Call as your end users](/langsmith/tool-gateway-identity#call-as-your-end-users).
 
 **Credential injection for sandboxes.** If your agent runs code inside a [sandbox](#sandboxes) that calls external APIs, the [sandbox auth proxy](/langsmith/sandbox-auth-proxy) can inject credentials into outbound requests automatically, so sandbox code never receives raw API keys. See [Managing secrets](#managing-secrets) for setup details.
 
