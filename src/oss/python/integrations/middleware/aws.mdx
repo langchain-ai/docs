@@ -813,6 +813,7 @@ from decimal import Decimal
 from langchain.agents import create_agent
 from langchain_aws import ChatBedrockConverse
 from langchain_aws.middleware import (
+    CHECKOUT_INTERRUPT_TYPE,
     AgentCorePaymentsCheckoutBackend,
     AgentCorePaymentsCheckoutConfig,
     AgentCorePaymentsCheckoutMiddleware,
@@ -863,9 +864,10 @@ result = agent.invoke(
     thread,
 )
 
-# The agent is now paused, waiting for the buyer
+# The agent is now paused, waiting for the buyer. Other middleware can also pause it.
 checkout_request = result["__interrupt__"][0].value
-print(checkout_request["payment_intent_id"], checkout_request["total_amount"])
+if checkout_request.get("type") == CHECKOUT_INTERRUPT_TYPE:
+    print(checkout_request["payment_intent_id"], checkout_request["total_amount"])
 ```
 
 To resume the agent, see [Complete the checkout from your backend](#complete-the-checkout-from-your-backend).
@@ -914,6 +916,8 @@ When the model calls `create_checkout` with SKUs and quantities:
 The buyer approval URL and Stripe's payment data are credentials, so your backend gets them from methods the agent cannot call. AgentCore Payments lets only your backend start, authorize, and capture a payment, so those calls are on `AgentCorePaymentsCheckoutBackend`:
 
 ```python
+import logging
+
 from langgraph.types import Command
 
 
@@ -934,7 +938,12 @@ def start_payment(payment_intent_id: str) -> dict:
 def finish_checkout(thread_id: str, payment_intent_id: str, status: str) -> dict:
     """Steps 8 and 9: record a paid checkout, then resume the agent."""
     if status == "completed":
-        backend.authorize_payment_intent(payment_intent_id)
+        try:
+            backend.authorize_payment_intent(payment_intent_id)
+        except Exception:
+            # Resume anyway: the tool reads the payment from AgentCore and reports
+            # an unrecorded payment as unknown.
+            logging.exception("Authorizing payment intent %s failed", payment_intent_id)
     return agent.invoke(
         Command(resume={"status": status}),
         {"configurable": {"thread_id": thread_id}},
@@ -990,7 +999,7 @@ The middleware registers these tools (available to the agent):
 | `create_checkout` | Takes SKUs and quantities, then runs the checkout described above |
 | `get_payment_intent` | Returns a payment's status, amounts, and captures |
 
-Give the agent an IAM role that can only create, read, and cancel payment intents and create buyer approval URLs, and give `AgentCorePaymentsCheckoutBackend` a separate role. Both classes accept a `boto3_session` for this. With bearer token authentication, pass `AgentCorePaymentsCheckoutBackend` its own `bearer_token` or `token_provider`.
+Give the agent an IAM role that can only create, read, and cancel payment intents and create buyer approval URLs. Give `AgentCorePaymentsCheckoutBackend` a separate role that can read, initiate, authorize, and capture payment intents: it reads a payment intent before it starts or captures the payment. Both classes accept a `boto3_session` for this. With bearer token authentication, pass `AgentCorePaymentsCheckoutBackend` its own `bearer_token` or `token_provider`.
 
 `create_checkout` returns one of these outcomes to the model:
 
