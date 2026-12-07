@@ -5,12 +5,14 @@ description: Explains which LangSmith OpenAPI specifications are committed, exte
 tags: [langsmith, openapi, automation, github-actions, mintlify, security]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
   - id: openwiki-source-5153f86e64d6ee0b305f72b3
     resource: repo://.github/workflows/refresh-langsmith-openapi.yml
+  - id: openwiki-source-9ba13742e759276aae5f7627
+    resource: repo://.robin/auto-approve-rules/langsmith-openapi-refresh.md
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
   - id: openwiki-source-012f2c78e3b1446dfc35803f
@@ -27,7 +29,7 @@ sources:
     resource: repo://tests/unit_tests/test_filter_mint_broken_links.py
   - id: openwiki-source-a705099c7a4f6266d1ac4bb2
     resource: repo://tests/unit_tests/test_process_langsmith_openapi.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
 # LangSmith OpenAPI Refresh
@@ -61,8 +63,10 @@ flowchart TD
     Write --> Diff{"Committed platform file differs"}
     Diff -->|"no"| Noop["Successful no-op"]
     Diff -->|"yes"| PR["Commit and create or update standing PR"]
-    PR --> Checks["CI and human review"]
-    Checks --> Deploy["Mintlify deployment generates REST routes"]
+    PR --> Checks["CI and required checks"]
+    Checks --> Approval["Robin approval rule"]
+    Approval --> Merge["Squash auto-merge"]
+    Merge --> Deploy["Mintlify deployment generates REST routes"]
 ```
 
 *This flow covers only the repository-managed LangSmith REST platform artifact.*
@@ -113,23 +117,24 @@ Without `--write`, the command prints the processed JSON to standard output and 
 
 ## Scheduled refresh and PR lifecycle
 
-`.github/workflows/refresh-langsmith-openapi.yml` runs daily at 10:00 UTC or through `workflow_dispatch`, with a 15-minute timeout and only `contents: write` and `pull-requests: write` permissions. It sets up Python 3.13 through the repository uv action and runs the processor with `--write`.
+`.github/workflows/refresh-langsmith-openapi.yml` runs daily at 10:00 UTC or through `workflow_dispatch`, with a 15-minute timeout and only `contents: write` and `pull-requests: write` permissions. It checks out the repository shallowly (`fetch-depth: 1`), sets up Python 3.13 through the repository uv action, and runs the processor with `--write`.
 
 Before checkout it creates a GitHub App token from `ORG_MEMBERSHIP_APP_ID` and `ORG_MEMBERSHIP_APP_PRIVATE_KEY`. Checkout and `gh` operations use that token. This avoids the manual approval state that can affect `pull_request` workflows after writes made with `GITHUB_TOKEN`.
 
 The writer maintains one standing review PR on `chore/refresh-langsmith-openapi`:
 
-1. It saves the generated platform file, restores the checked-out version, and looks for an open PR with that head branch.
-2. If the PR exists, it checks out the remote standing branch; otherwise it creates the branch from the checkout.
+1. It saves the generated platform file, restores the checked-out version, and looks for an open, same-repository PR with that head branch. The `--head` query and `isCrossRepository` filter prevent a fork PR from being reused.
+2. If the PR exists, it fetches the standing branch at shallow depth and checks it out; otherwise it creates the branch from the checkout.
 3. It restores the candidate and compares only `src/langsmith/langsmith-platform-openapi.json`.
 4. If there is no diff, it exits successfully without a commit or PR change.
-5. If there is a diff, it commits only that file. An existing PR receives an appended commit; without an open PR, the workflow force-pushes the unreferenced standing branch and creates a PR against `main`.
+5. If there is a diff, it commits only that file. An existing PR receives an appended commit; before pushing, every approved review on that PR is dismissed because approval applies to the previous commit. Without an open PR, the workflow force-pushes the unreferenced standing branch and creates a PR against `main`.
+6. A newly created PR is queued for squash auto-merge with `gh pr merge --auto --squash`. Robin may approve it only when the author, branch, changed-file set, JSON validity, checks, and review findings satisfy `.robin/auto-approve-rules/langsmith-openapi-refresh.md`; after later commits, the dismissed approval must be recreated by Robin before auto-merge can complete.
 
-The workflow never merges. Human review and merge are the publication boundary for externally sourced documentation: inspect the complete generated diff, visibility changes, title/version labels, and tag groups before merging.
+The generated diff and the resulting public documentation remain the review boundary: inspect visibility changes, title/version labels, tag groups, and suspicious large or structurally broken changes. A routine approved refresh can merge automatically; the workflow does not bypass required checks or the Robin rule.
 
 ## Failure semantics and validation
 
-A disallowed fetch host raises `ValueError`; network, TLS, timeout, or JSON-decoding failures prevent a candidate from being produced. The write step uses `set -euo pipefail`, so branch, checkout, commit, push, or PR-command failures stop the step. A no-diff result is a successful no-op.
+A disallowed fetch host raises `ValueError`; network, TLS, timeout, or JSON-decoding failures prevent a candidate from being produced. The write step uses `set -euo pipefail`, so branch, checkout, commit, push, approval-dismissal, or PR-command failures stop the step. A no-diff result is a successful no-op. Auto-merge remains conditional on required checks and a current Robin approval; pushing a new commit invalidates prior approvals and the workflow explicitly dismisses them before the push.
 
 Local checks do not prove that LangSmith REST endpoint pages rendered. `make check-openapi` runs `mint openapi-check` only on the Agent Server specification. `make broken-links-with-anchors` filters OpenAPI-generated paths, including `/langsmith/smith-api`, `/langsmith/agent-server-api/`, `/langsmith/tool-gateway-api/`, and `/api-reference/`, because those routes exist at deployment but not in the local build. Use a processor run and generated-diff review for transformation changes, then inspect a Mintlify preview or production site for generated REST pages.
 
