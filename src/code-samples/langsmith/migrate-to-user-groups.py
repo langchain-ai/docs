@@ -256,6 +256,68 @@ def plan_user_groups(groups, consolidate, sep, workspace_names, role_names):
     return sorted(planned, key=lambda g: g["name"])
 
 
+def generate_report(planned, existing, args, mode, sep, skipped):
+    """Mark each planned user group's status and derive the per-member and IdP views."""
+    report = {
+        "mode": mode,
+        "separator": sep,
+        "consolidate": args.consolidate,
+        "plan": args.plan,
+        "dry_run": args.dry_run,
+        "user_groups": planned,
+        "idp_groups_to_create": [],
+        "skipped": skipped,
+        "affected_members": {},
+    }
+    for entry in planned:
+        if entry["name"] in existing:
+            entry["status"] = "exists"
+        else:
+            entry["status"] = "planned" if args.dry_run else "created"
+        if entry["idp_group_to_create"]:
+            report["idp_groups_to_create"].append(
+                {
+                    "name": entry["idp_group_name"],
+                    "members": entry["members_from_idp_group"],
+                }
+            )
+        for email in entry["members_from_idp_group"]:
+            report["affected_members"].setdefault(email, []).append(
+                {
+                    "user_group": entry["name"],
+                    "grants": [
+                        g["workspace"] + " / " + g["role"] for g in entry["grants"]
+                    ],
+                }
+            )
+    return report
+
+
+def create_user_group(entry):
+    """Create the user group, add its workspace roles, link its IdP group, and return its id."""
+    group, _ = request(
+        "POST",
+        USER_GROUPS,
+        {
+            "name": entry["name"],
+            "description": "Migrated from IdP group "
+            + ", ".join(entry["merged_from"] or [entry["name"]]),
+        },
+    )
+    for g in entry["grants"]:
+        request(
+            "POST",
+            f"{USER_GROUPS}/{group['id']}/workspaces",
+            {"workspace_id": g["workspace_id"], "role_id": g["role_id"]},
+        )
+    request(
+        "PATCH",
+        f"{USER_GROUPS}/{group['id']}",
+        {"idp_group_name": entry["idp_group_name"], "idp_sync_enabled": True},
+    )
+    return group["id"]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["scim", "sso", "auto"], default="auto")
@@ -306,73 +368,16 @@ def main():
             entry.pop("user_group_id", None)
 
     existing_page, _ = request("GET", USER_GROUPS)
-    existing = {g["name"]: g for g in existing_page.get("items", existing_page)}
+    existing = {g["name"] for g in existing_page.get("items", existing_page)}
+    report = generate_report(planned, existing, args, mode, sep, skipped)
 
-    report = {
-        "mode": mode,
-        "separator": sep,
-        "consolidate": args.consolidate,
-        "plan": args.plan,
-        "dry_run": args.dry_run,
-        "user_groups": planned,
-        "idp_groups_to_create": [],
-        "skipped": skipped,
-        "affected_members": {},
-    }
-    for entry in planned:
-        entry["status"] = (
-            "exists"
-            if entry["name"] in existing
-            else ("planned" if args.dry_run else "created")
-        )
-        if entry["idp_group_to_create"]:
-            report["idp_groups_to_create"].append(
-                {
-                    "name": entry["idp_group_name"],
-                    "members": entry["members_from_idp_group"],
-                }
-            )
-        for email in entry["members_from_idp_group"]:
-            report["affected_members"].setdefault(email, []).append(
-                {
-                    "user_group": entry["name"],
-                    "grants": [
-                        g["workspace"] + " / " + g["role"] for g in entry["grants"]
-                    ],
-                }
-            )
+    for entry in report["user_groups"]:
         summary = ", ".join(g["workspace"] + " / " + g["role"] for g in entry["grants"])
         count = len(entry["members_from_idp_group"])
-        if entry["status"] != "created":
-            print(
-                f"{entry['status']}: {entry['name']} -> {summary} ({count} members)",
-                file=sys.stderr,
-            )
-            continue
-        print(
-            f"creating {entry['name']} -> {summary} ({count} members)", file=sys.stderr
-        )
-        group, _ = request(
-            "POST",
-            USER_GROUPS,
-            {
-                "name": entry["name"],
-                "description": "Migrated from IdP group "
-                + ", ".join(entry["merged_from"] or [entry["name"]]),
-            },
-        )
-        for g in entry["grants"]:
-            request(
-                "POST",
-                f"{USER_GROUPS}/{group['id']}/workspaces",
-                {"workspace_id": g["workspace_id"], "role_id": g["role_id"]},
-            )
-        request(
-            "PATCH",
-            f"{USER_GROUPS}/{group['id']}",
-            {"idp_group_name": entry["idp_group_name"], "idp_sync_enabled": True},
-        )
-        entry["user_group_id"] = group["id"]
+        verb = "creating" if entry["status"] == "created" else entry["status"] + ":"
+        print(f"{verb} {entry['name']} -> {summary} ({count} members)", file=sys.stderr)
+        if entry["status"] == "created":
+            entry["user_group_id"] = create_user_group(entry)
 
     json.dump(report, sys.stdout, indent=2)
     print()
