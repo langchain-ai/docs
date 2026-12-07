@@ -3,9 +3,6 @@ type: validation guide
 title: Testing and Validation Overview
 description: Map documentation and pipeline changes to the smallest deterministic check, generated-site validation, or credentialed CI boundary that proves the affected contract. Covers unit tests, generated content, links, prose, egress inventories, code samples, release-watch logic, OpenAPI, exports, and CI-only checks.
 tags: [testing, validation, ci, documentation, code-samples]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
@@ -71,7 +68,10 @@ sources:
     resource: repo://tests/unit_tests/test_test_code_samples.py
   - id: openwiki-source-98a4de3472710de1bf3ccb4f
     resource: repo://tests/unit_tests/test_url_stub_noindex.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-07T08:08:02.485Z
 ---
 
 ## Choose the smallest meaningful boundary
@@ -120,7 +120,7 @@ flowchart TD
 
 ## Core local gates and CI ownership
 
-`make test` runs pytest with Internet sockets disabled while allowing Unix sockets. Pytest discovers `test_*.py` under `tests`, uses automatic asyncio mode, and defaults the asyncio fixture loop scope to a function. HTTP-facing tests therefore use mocks or local doubles rather than the public network. `make lint` runs Ruff format and lint checks, `ty check`, and Codespell over `src`; `make lint_prose` installs the configured Vale binary and checks specified files or `src`, excluding `node_modules` and `src/code-samples`. `make lint_md` is separate and fails when `markdownlint` is unavailable; it is not part of `make lint`.
+`make test` runs pytest with Internet sockets disabled while allowing Unix sockets, and its default `TEST_FILE` is `tests/unit_tests`; override `TEST_FILE` when a broader or different pytest path is intended. Pytest is configured to discover `test_*.py` under `tests`, use automatic asyncio mode, and default the asyncio fixture loop scope to a function, but the Make target does not invoke that full configured discovery by default. HTTP-facing tests therefore use mocks or local doubles rather than the public network. `make lint` runs Ruff format and lint checks over `PYTHON_FILES` (which defaults to `.`), `ty check`, and Codespell over `src`; `make lint_prose` installs the configured Vale binary and checks specified files or `src`, excluding `node_modules` and `src/code-samples`. `make lint_md` is separate and fails when `markdownlint` is unavailable; it is not part of `make lint`.
 
 The main CI workflow runs reusable test, lint, and documentation-link workflows for pull requests, pushes to `main`, and manual dispatch. Its matrix currently uses Python 3.13 for each of those jobs. Separate focused checks detect merge markers, unresolved source cross-references, unsafe integration `docs_url` schemes, and drift in the generated provider overview. The workflow cancels an older run for the same workflow/ref when a newer push arrives; reusable jobs have 20-minute timeouts and focused jobs have five-minute timeouts.
 

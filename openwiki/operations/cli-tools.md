@@ -1,11 +1,8 @@
 ---
 type: operations reference
-title: Documentation CLI Tools
-description: Command-level reference for the Python documentation CLI, the separate Mintlify binary, Make wrappers, runtime setup, code-sample dependencies, previews, builds, and validation boundaries.
+title: Repository CLI and Make Targets
+description: Practical reference for the repository's Python documentation CLI, Make targets, Mintlify boundaries, prerequisites, generated outputs, and focused validation workflows.
 tags: [cli, make, documentation, code-samples, operations]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
@@ -49,10 +46,17 @@ sources:
     resource: repo://src/code-samples/package-lock.json
   - id: openwiki-source-e0401fc6d5f2a13d30455bd9
     resource: repo://src/code-samples/package.json
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+  - id: openwiki-source-24e5f74f0f40e9bfd381871f
+    resource: repo://tests/unit_tests/test_builder.py
+  - id: openwiki-source-eed181414ab9190a75c7447b
+    resource: repo://tests/unit_tests/tools/test_move_files.py
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-07T08:08:02.485Z
 ---
 
-# CLI Tools and Make Targets
+# Repository CLI and Make Targets
 
 Author in `src/`, not `build/`. `build/` is disposable generated Mintlify input: a full build removes it before recreating site output. Run commands at the repository root unless a target explicitly changes directory. Mint operations should run from `build/`; running Mint from the checkout root can make it parse unrelated files such as `.venv`.
 
@@ -173,7 +177,16 @@ Set `CODE_SAMPLE_PATHS` to directories below `src/code-samples/` to constrain di
 
 `make update-code-sample-traces` enables `CODE_SAMPLE_TRACING=1`, defaults `LANGSMITH_PROJECT` to `docs-code-samples`, runs selected samples, then regenerates snippet MDX. It requires `LANGSMITH_API_KEY` to publish links. Only successful samples collect traces; collection is lock-serialized and claims run IDs so parallel samples cannot reuse them. A trace must be a root run stamped with that single snippet’s `LANGSMITH_DOCS_SNIPPET` metadata. No marker or unsafe ID yields no link; multi-snippet sources are recorded as skipped and old single-snippet entries removed. Trace lookup/sharing errors warn without failing the sample suite.
 
-## Remote audits and cleanup
+## Focused tests, remote audits, and cleanup
+
+Use the narrowest test boundary that exercises the change before running the full suite:
+
+```bash
+make test TEST_FILE=tests/unit_tests/test_builder.py
+make test TEST_FILE=tests/unit_tests/tools/test_move_files.py
+```
+
+`tests/unit_tests/test_builder.py` covers the builder's supported-file copying and build-tree behavior. `tests/unit_tests/tools/test_move_files.py` covers `docs mv` dry runs, actual moves, inbound links, links inside the moved document, notebooks, Git worktrees, and ambiguous route cases. There are no unit tests for the Mint server itself; use the generated-site Make checks for that integration boundary. `make test` runs pytest with network sockets disabled except Unix sockets, so commands that require live services belong in the sample runner or an explicitly configured integration workflow rather than the default test command.
 
 `uv run python scripts/check_onboarding_models.py` reads configured onboarding snippets from GitHub or `--repo-dir`, reports stale model IDs without editing, and exits 0 when current, 1 for stale IDs, or 2 when its registry or inputs cannot be read.
 
