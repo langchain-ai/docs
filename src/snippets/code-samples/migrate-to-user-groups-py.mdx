@@ -11,6 +11,9 @@ With --consolidate, legacy groups whose members are identical become one user
 group that holds all of their workspace roles. Its name and IdP group name are
 the workspace:role pairs sorted and joined by spaces; create that IdP group
 with the listed members before it can sync.
+
+To change the first cut, edit the dry-run report and pass it back with --plan:
+the user groups in that file are created as written.
 """
 
 import argparse
@@ -148,6 +151,10 @@ def main():
     parser.add_argument("--prefix", default="LS")
     parser.add_argument("--consolidate", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--plan",
+        help="report from an earlier dry run; its user groups are created as written",
+    )
     args = parser.parse_args()
 
     info, _ = request("GET", "/api/v1/orgs/current/info")
@@ -180,6 +187,12 @@ def main():
     planned = plan_user_groups(
         groups, args.consolidate, sep, workspace_names, role_names
     )
+    if args.plan:
+        with open(args.plan) as f:
+            planned = json.load(f)["user_groups"]
+        for entry in planned:
+            entry.pop("status", None)
+            entry.pop("user_group_id", None)
 
     existing_page, _ = request("GET", USER_GROUPS)
     existing = {g["name"]: g for g in existing_page.get("items", existing_page)}
@@ -188,6 +201,7 @@ def main():
         "mode": mode,
         "separator": sep,
         "consolidate": args.consolidate,
+        "plan": args.plan,
         "dry_run": args.dry_run,
         "user_groups": planned,
         "idp_groups_to_create": [],
