@@ -129,10 +129,11 @@ SSO Groups Sync: names are rebuilt from each member's current workspace roles.
 Org-role-only groups are not part of the migration. No members are added;
 the next SCIM change or SSO login fills each user group.
 
-With --consolidate, legacy groups whose members are identical become one user
-group that holds all of their workspace roles. Its name and IdP group name are
-the workspace:role pairs sorted and joined by spaces, cut to 255 characters;
-create that IdP group with the listed members before it can sync.
+Legacy groups whose members are identical become one user group that holds
+all of their workspace roles. Its name and IdP group name are the
+workspace:role pairs sorted and joined by spaces, cut to 255 characters;
+create that IdP group with the listed members before it can sync. With
+--one-per-group, every legacy group becomes its own user group instead.
 
 To change the first cut, edit the dry-run report and pass it back with --plan:
 the user groups in that file are created as written.
@@ -316,7 +317,7 @@ def generate_report(planned, existing, args, mode, sep, skipped, members, org_ro
     report = {
         "mode": mode,
         "separator": sep,
-        "consolidate": args.consolidate,
+        "consolidate": not args.one_per_group,
         "plan": args.plan,
         "dry_run": args.dry_run,
         "user_groups": planned,
@@ -385,7 +386,11 @@ def main():
         "--prefix",
         help="text before the organization role in your SSO group names, including its delimiter; default LS plus the separator",
     )
-    parser.add_argument("--consolidate", action="store_true")
+    parser.add_argument(
+        "--one-per-group",
+        action="store_true",
+        help="create one user group per legacy group instead of merging identical member lists",
+    )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
         "--plan",
@@ -421,7 +426,7 @@ def main():
         mode, args.prefix, sep, members, org_roles, workspaces, ws_roles
     )
     planned = plan_user_groups(
-        groups, args.consolidate, sep, workspace_names, role_names
+        groups, not args.one_per_group, sep, workspace_names, role_names
     )
     if args.plan:
         with open(args.plan) as f:
