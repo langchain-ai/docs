@@ -176,7 +176,7 @@ def finish_checkout(thread_id: str, payment_intent_id: str, status: str) -> dict
             # an unrecorded payment as unknown.
             logging.exception("Authorizing payment intent %s failed", payment_intent_id)
     return agent.invoke(
-        Command(resume={"status": status}),
+        Command(resume={"status": status, "payment_intent_id": payment_intent_id}),
         {"configurable": {"thread_id": thread_id}},
     )
 ```
@@ -196,7 +196,8 @@ npm install --save-exact @aws/buyer-approval-sdk-agentcore-payments
 ```
 
 ```javascript
-// startPayment and finishCheckout call your backend's start_payment and finish_checkout
+// paymentIntentId is the checkout this page was opened for.
+// startPayment and finishCheckout call your backend's start_payment and finish_checkout.
 import { captureBuyerApproval } from "@aws/buyer-approval-sdk-agentcore-payments";
 
 const approval = await captureBuyerApproval({
@@ -205,16 +206,16 @@ const approval = await captureBuyerApproval({
 });
 
 if (approval.status !== "CONFIRMED") {
-  await finishCheckout(approval.status === "REJECTED" ? "rejected" : "expired");
+  await finishCheckout(paymentIntentId, approval.status === "REJECTED" ? "rejected" : "expired");
 } else {
-  const { clientSecret, publishableKey } = await startPayment(); // calls start_payment
+  const { clientSecret, publishableKey } = await startPayment(paymentIntentId);
   const stripe = Stripe(publishableKey); // from Stripe.js
   const elements = stripe.elements({ clientSecret });
   elements.create("payment").mount("#payment-element");
 
   document.getElementById("pay").addEventListener("click", async () => {
     const { error } = await stripe.confirmPayment({ elements, redirect: "if_required" });
-    if (!error) await finishCheckout("completed");
+    if (!error) await finishCheckout(paymentIntentId, "completed");
   });
 }
 ```
@@ -234,18 +235,18 @@ Authorize and resume with `"completed"` only after `stripe.confirmPayment` succe
 | `failed` | The payment failed, or AgentCore refused to create the payment intent (the error is in your logs) |
 | `unknown` | AgentCore has not recorded the payment, the payment intent could not be read or cancelled, or it is in an unexpected status, so the buyer may have been charged. See [Reconcile unfinished checkouts](#reconcile-unfinished-checkouts) |
 
-An empty cart, a pricing error, or more than one `create_checkout` call in one message returns only an `error`. No payment intent is created.
+An empty cart, a pricing error, or more than one `create_checkout` call in one message returns only an `error`. So does another `create_checkout` call after a checkout is paid, until you invoke the agent with new input, such as the buyer's next message. Resuming the agent does not count. No payment intent is created.
 
-LangGraph [runs a tool again from the start](/oss/langgraph/interrupts#side-effects-called-before-interrupt-must-be-idempotent) on resume, but checkout does not reprice the cart or create a second payment intent. While a checkout is paused, send the thread only `Command(resume=...)`: a new message leaves the payment intent open and payable.
+LangGraph [runs a tool again from the start](/oss/langgraph/interrupts#side-effects-called-before-interrupt-must-be-idempotent) on resume, but checkout does not reprice the cart or create a second payment intent. While a checkout is paused, send the thread only `Command(resume=...)`: a new message leaves the payment intent open and payable. Include the `payment_intent_id` that the checkout page was opened for in the resume value, as `finish_checkout` does: send it from the page rather than looking up which checkout is paused. If it names a different payment intent than the paused one, the tool applies no status: the outcome is `unknown`, and `create_checkout` reads the paused payment intent again before it starts another checkout. If the status was `"completed"`, `create_checkout` also refuses another checkout until you invoke the agent with new input.
 
 ## Reconcile unfinished checkouts
 
 A buyer can pay without the checkout finishing, for example when the browser closes before `finish_checkout` runs or authorization fails. The payment intent then still reads `INITIATED`, and the agent stays paused or `create_checkout` reports `unknown`. AgentCore Payments has no API that lists payment intents, so store each `payment_intent_id` and its thread ID when the agent pauses.
 
-For each stored checkout that has not finished, call `backend.authorize_payment_intent` within 15 minutes of the buyer's approval, for example from a periodic job. It does not charge the buyer again. If it succeeds and the agent is still paused, resume it with `"completed"`. If it raises a `PaymentError` whose `code` is `ConflictException`, the buyer has not paid or the approval has lapsed: check the payment in Stripe. Retry other errors.
+For each stored checkout that has not finished, call `backend.authorize_payment_intent` within 15 minutes of the buyer's approval, for example from a periodic job. It does not charge the buyer again. If it succeeds and the agent is still paused on that payment intent (the interrupt's `payment_intent_id`), resume it with `"completed"` and the payment intent ID, as `finish_checkout` does. If it raises a `PaymentError` whose `code` is `ConflictException`, the buyer has not paid or the approval has lapsed: check the payment in Stripe. Retry other errors.
 
 While a checkout in a thread is `unknown`, `create_checkout` reads it again before it starts another checkout in that thread:
-- **Paid**: The tool tells the model that the earlier checkout was paid, and starts nothing. A later call starts a new checkout.
+- **Paid**: The tool tells the model that the earlier checkout was paid, and starts nothing. After you invoke the agent with new input, a later call starts a new checkout.
 - **Not paid**: The earlier payment intent is closed, or it is open and the tool cancels it. The new checkout starts.
 - **Still unconfirmed**: For example, the payment intent still reads `INITIATED` although your backend resumed the agent with `"completed"`, the cancellation fails because the buyer paid, or the payment intent cannot be read or is in an unexpected status. The tool does not start a checkout. It never cancels an `INITIATED` payment intent that your backend reported as `"completed"`. If the payment can no longer be recorded, for example because the approval lapsed, resolve it in Stripe and continue the conversation in a new thread.
 
