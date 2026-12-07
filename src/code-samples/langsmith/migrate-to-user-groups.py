@@ -131,8 +131,8 @@ the next SCIM change or SSO login fills each user group.
 
 With --consolidate, legacy groups whose members are identical become one user
 group that holds all of their workspace roles. Its name and IdP group name are
-the workspace:role pairs sorted and joined by spaces; create that IdP group
-with the listed members before it can sync.
+the workspace:role pairs sorted and joined by spaces, cut to 255 characters;
+create that IdP group with the listed members before it can sync.
 
 To change the first cut, edit the dry-run report and pass it back with --plan:
 the user groups in that file are created as written.
@@ -155,6 +155,7 @@ HEADERS = {
     "Content-Type": "application/json",
 }
 USER_GROUPS = "/api/v1/platform/orgs/current/user-groups"
+MAX_NAME_LENGTH = 255
 BUILTIN_ORG_ROLES = {
     "organizationadmin",
     "organizationoperator",
@@ -288,7 +289,7 @@ def plan_user_groups(groups, consolidate, sep, workspace_names, role_names):
             (workspace_names[w], role_names[r], w, r) for _, w, r, _ in cluster
         )
         name = (
-            " ".join(f"{w}{sep}{r}" for w, r, _, _ in grants)
+            " ".join(f"{w}{sep}{r}" for w, r, _, _ in grants)[:MAX_NAME_LENGTH]
             if merged
             else cluster[0][0]
         )
