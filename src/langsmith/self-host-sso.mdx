@@ -73,7 +73,7 @@ To replace the identity provider:
 1. Select **Save**.
 
 <Warning>
-LangSmith matches each member to their account by the subject (`sub`) claim from the identity provider. Members keep their accounts only if the new identity provider sends them the same `sub` as the previous one. Otherwise, they cannot sign in until their login is reset.
+LangSmith matches each member to their account by the subject (`sub`) claim from the identity provider. Members keep their accounts only if the new identity provider sends them the same `sub` as the previous one. Otherwise, they cannot sign in until you [move them to the new identity provider](#move-members-to-a-new-identity-provider).
 </Warning>
 
 ### Recover from a broken identity provider
@@ -87,6 +87,64 @@ platformBackend:
       - name: OAUTH_IGNORE_STORED_IDP_CONFIG
         value: "true"
 ```
+
+## Move members to a new identity provider
+
+If the new identity provider sends a different `sub` for a member, set the member's SCIM `externalId` to the new value. The member's next sign-in then reaches their existing account, with the same organization and workspace access. This works for every member, whether or not SCIM created their account, and whether you changed the identity provider in the UI or in `values.yaml`.
+
+Before you start, you need:
+
+- A [SCIM bearer token](/langsmith/user-management#step-3-generate-scim-bearer-token). You don't need to connect SCIM in your identity provider.
+- Each member's `sub` from the new identity provider. If [`ISSUER_SUB_CLAIM_OVERRIDES`](#override-sub-claim) applies to the new issuer, use that claim instead. For example, Microsoft Entra ID uses `oid` by default.
+
+The member must still belong to the organization. Update members after you switch: once updated, a member can no longer sign in through the previous identity provider.
+
+The examples below use `LANGSMITH_URL` for your LangSmith URL, such as `https://langsmith.yourdomain.com`, and `SCIM_TOKEN` for the SCIM bearer token.
+
+To update one member:
+
+1. Look up the member's SCIM ID by email:
+
+    ```bash
+    curl -G "$LANGSMITH_URL/scim/v2/Users" \
+      -H "Authorization: Bearer $SCIM_TOKEN" \
+      --data-urlencode 'filter=userName eq "alice@example.com"'
+    ```
+
+    The `id` field in `Resources` is the SCIM ID. It is not the LangSmith user ID.
+
+1. Set the member's `externalId` to their new `sub`:
+
+    ```bash
+    curl -X PATCH "$LANGSMITH_URL/scim/v2/Users/$SCIM_ID" \
+      -H "Authorization: Bearer $SCIM_TOKEN" \
+      -H "Content-Type: application/scim+json" \
+      -d '{
+        "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+        "Operations": [{"op": "replace", "path": "externalId", "value": "<new-sub>"}]
+      }'
+    ```
+
+To update many members, run the same two requests for each row of a CSV file with `email,new_sub` lines:
+
+```bash
+while IFS=, read -r email new_sub; do
+  new_sub=${new_sub%$'\r'}
+  scim_id=$(curl -sG "$LANGSMITH_URL/scim/v2/Users" \
+    -H "Authorization: Bearer $SCIM_TOKEN" \
+    --data-urlencode "filter=userName eq \"$email\"" | jq -r '.Resources[0].id // empty')
+  if [ -z "$scim_id" ]; then
+    echo "not found: $email"
+    continue
+  fi
+  curl -s -o /dev/null -w "$email %{http_code}\n" -X PATCH "$LANGSMITH_URL/scim/v2/Users/$scim_id" \
+    -H "Authorization: Bearer $SCIM_TOKEN" \
+    -H "Content-Type: application/scim+json" \
+    -d "{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"replace\",\"path\":\"externalId\",\"value\":\"$new_sub\"}]}"
+done < members.csv
+```
+
+If your identity provider provisions users to LangSmith through SCIM, its next sync may update `externalId` for you. Check a few members before running the script.
 
 ## Provider setup
 
