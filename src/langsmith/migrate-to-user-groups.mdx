@@ -12,7 +12,7 @@ import VerifyAccessPy from '/snippets/code-samples/verify-access-py.mdx';
 This guide creates one user group per legacy workspace group with a script, then renames the IdP groups at your own pace. Nobody's access changes until you rename a group.
 
 <Note>
-User groups do not set organization roles. Groups that only set an organization role, such as `LS:Organization Admins`, are not part of this migration. Keep them. For the organization role a synced member receives when no `LS:` group sets one, refer to [Sync behavior](/langsmith/user-groups#sync-behavior).
+User groups do not set organization roles. A workspace group such as `LS:Organization User:Prod:Editor` sets the member's organization role too, and that role goes away when the group no longer follows the naming convention. Step 6 keeps it. Groups that only set an organization role, such as `LS:Organization Admins`, are not part of this migration. Keep them. For the organization role a synced member receives when no `LS:` group sets one, refer to [Sync behavior](/langsmith/user-groups#sync-behavior).
 </Note>
 
 <Note>
@@ -34,7 +34,7 @@ Group names come from each member's stored SCIM groups, so the script knows the 
 LangSmith reads the groups claim at login and does not store it. The script rebuilds each name from members' current workspace roles as `LS:<organization role>:<workspace>:<workspace role>`, using the organization's [separator](/langsmith/user-management#configure-custom-separator). Two consequences:
 
 - A workspace role that did not come from a group, such as a manual add or the JIT default, still produces a user group. Its IdP group matches nothing, so it stays empty and grants nobody anything. Delete it or leave it.
-- Groups spelled differently from the rebuilt name never match. If your groups use a prefix other than `LS`, pass `--prefix`. Check the dry run against your IdP before running.
+- Groups spelled differently from the rebuilt name never match. If the text before the organization role is not `LS` plus the separator, pass it as `--prefix`, for example `--prefix "Groups-"`. Check the dry run against your IdP before running.
 
 ### Fewer user groups with `--consolidate`
 
@@ -83,7 +83,7 @@ python3 migrate_to_user_groups.py --dry-run > plan.json
 python3 migrate_to_user_groups.py > migration-report.json
 ```
 
-Safe to rerun. A user group that already exists is reported as `exists` and left alone. Use the same flags as the dry run, or `--plan plan.json` to apply an edited plan.
+Safe to rerun. A user group that already exists is reported as `exists`, and any workspace role or IdP link an interrupted run left out is added. Use the same flags as the dry run, or `--plan plan.json` to apply an edited plan.
 
 </Step>
 <Step title="Confirm nothing changed">
@@ -104,6 +104,13 @@ SCIM fills each user group when a member's groups next change. SSO Groups Sync f
 <Warning>
 Do not add members by hand to a synced user group. The next sync resets its members to the IdP group.
 </Warning>
+
+</Step>
+<Step title="Keep organization roles">
+
+For each organization role that your workspace groups grant, add those members to an IdP group named `LS:<organization role>`, such as `LS:Organization User`. That form is valid under the naming convention and sets only the organization role.
+
+Without it, a member whose only `LS:` groups were workspace groups changes role at cutover: to Organization Viewer under SSO Groups Sync, to Organization User under SCIM.
 
 </Step>
 <Step title="Cut over the groups">

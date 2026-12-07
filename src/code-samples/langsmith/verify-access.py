@@ -116,8 +116,18 @@ def get(path, query=None):
         return json.load(response), response.headers
 
 
-def items(page):
-    return page.get("items", page) if isinstance(page, dict) else page
+def list_all(path):
+    """Follow next_cursor until the user-group endpoint has no more pages."""
+    results, cursor = [], None
+    while True:
+        query = {"page_size": 100}
+        if cursor:
+            query["cursor"] = cursor
+        page, _ = get(path, query)
+        results.extend(page["items"])
+        cursor = page.get("next_cursor")
+        if not cursor:
+            return results
 
 
 def get_members():
@@ -142,12 +152,12 @@ def snapshot():
     roles = {r["id"]: r["display_name"] for r in get("/api/v1/orgs/current/roles")[0]}
     workspaces = {t["id"]: t["display_name"] for t in get("/api/v1/workspaces")[0]}
     group_roles = {}
-    for group in items(get(USER_GROUPS)[0]):
+    for group in list_all(USER_GROUPS):
         grants = [
             (workspaces[g["workspace_id"]], roles[g["role_id"]])
-            for g in items(get(f"{USER_GROUPS}/{group['id']}/workspaces")[0])
+            for g in list_all(f"{USER_GROUPS}/{group['id']}/workspaces")
         ]
-        for member in items(get(f"{USER_GROUPS}/{group['id']}/members")[0]):
+        for member in list_all(f"{USER_GROUPS}/{group['id']}/members"):
             for workspace, role in grants:
                 group_roles.setdefault(member["identity_id"], {}).setdefault(
                     workspace, set()
