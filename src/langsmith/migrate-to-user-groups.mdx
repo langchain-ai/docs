@@ -36,6 +36,12 @@ LangSmith reads the groups claim at login and does not store it. The script rebu
 - A workspace role that did not come from a group, such as a manual add or the JIT default, still produces a user group. Its IdP group matches nothing, so it stays empty and grants nobody anything. Delete it or leave it.
 - Groups spelled differently from the rebuilt name never match. If your groups use a prefix other than `LS`, pass `--prefix`. Check the dry run against your IdP before running.
 
+### Fewer user groups with `--consolidate`
+
+One user group per legacy group can be many user groups. With `--consolidate`, legacy groups whose members are identical become one user group that holds all of their workspace roles. For example, `LS:Organization User:Prod:Editor` and `LS:Organization User:Staging:Admin` with the same members become one user group named `Prod:Editor Staging:Admin`. Groups that share only some members are not merged.
+
+A merged user group needs an IdP group of the same name, which does not exist yet. The report lists each one under `idp_groups_to_create` with its members. Create those IdP groups before the sync step; until then, the legacy groups keep granting access directly. Rename the user groups afterwards if you like.
+
 ## Prerequisites
 
 - [User Groups](/langsmith/user-groups) enabled for your organization.
@@ -66,7 +72,7 @@ python3 verify_access.py > access-before.json
 python3 migrate_to_user_groups.py --dry-run > plan.json
 ```
 
-`plan.json` lists each user group to create, its workspace and role, and the members its IdP group holds today. `affected_members` lists the same per person.
+`plan.json` lists each user group to create, its workspace roles, and the members its IdP group holds today. `affected_members` lists the same per person. Add `--consolidate` to preview merged user groups instead.
 
 </Step>
 <Step title="Run the migration">
@@ -75,7 +81,7 @@ python3 migrate_to_user_groups.py --dry-run > plan.json
 python3 migrate_to_user_groups.py > migration-report.json
 ```
 
-Safe to rerun. A user group that already exists is reported as `exists` and left alone.
+Safe to rerun. A user group that already exists is reported as `exists` and left alone. Use the same flags as the dry run.
 
 </Step>
 <Step title="Confirm nothing changed">
@@ -88,6 +94,8 @@ Expect `access unchanged` and exit code 0.
 
 </Step>
 <Step title="Wait for a sync">
+
+If you used `--consolidate`, first create the IdP groups listed under `idp_groups_to_create` in `migration-report.json`, with the members shown.
 
 SCIM fills each user group when a member's groups next change. SSO Groups Sync fills it at each member's next login.
 

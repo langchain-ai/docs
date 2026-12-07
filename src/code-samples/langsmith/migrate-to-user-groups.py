@@ -117,6 +117,11 @@ SCIM: group names come from each member's stored SCIM groups.
 SSO Groups Sync: names are rebuilt from each member's current workspace roles.
 Org-role-only groups are not part of the migration. No members are added;
 the next SCIM change or SSO login fills each user group.
+
+With --consolidate, legacy groups whose members are identical become one user
+group that holds all of their workspace roles. Its name and IdP group name are
+the workspace:role pairs sorted and joined by spaces; create that IdP group
+with the listed members before it can sync.
 """
 
 import argparse
@@ -183,8 +188,9 @@ def parse_scim_name(name, sep, org_roles, workspaces, ws_roles):
     return None
 
 
-def desired_groups(mode, prefix, sep, members, org_roles, workspaces, ws_roles):
-    desired, skipped = {}, []
+def legacy_groups(mode, prefix, sep, members, org_roles, workspaces, ws_roles):
+    """Return {legacy name: (workspace_id, role_id, member emails)} and skipped names."""
+    groups, skipped = {}, []
     if mode == "scim":
         names = sorted({g["name"] for m in members for g in m.get("scim_groups") or []})
         for name in names:
@@ -195,7 +201,7 @@ def desired_groups(mode, prefix, sep, members, org_roles, workspaces, ws_roles):
                     for m in members
                     if name in {g["name"] for g in m.get("scim_groups") or []}
                 )
-                desired[name] = (*target, emails)
+                groups[name] = (*target, emails)
             elif len(name.split(sep)) > 2:
                 skipped.append(name)
     else:
@@ -204,17 +210,54 @@ def desired_groups(mode, prefix, sep, members, org_roles, workspaces, ws_roles):
                 name = sep.join(
                     [prefix, m["role_name"], w["workspace_name"], w["role_name"]]
                 )
-                entry = desired.setdefault(name, (w["workspace_id"], w["role_id"], []))
+                entry = groups.setdefault(name, (w["workspace_id"], w["role_id"], []))
                 entry[2].append(m["email"])
-        for entry in desired.values():
+        for entry in groups.values():
             entry[2].sort()
-    return desired, skipped
+    return groups, skipped
+
+
+def plan_user_groups(groups, consolidate, sep, workspace_names, role_names):
+    """Turn legacy groups into the user groups to create, merging identical member sets."""
+    clusters = {}
+    for name, (workspace_id, role_id, emails) in sorted(groups.items()):
+        key = tuple(emails) if consolidate else name
+        clusters.setdefault(key, []).append((name, workspace_id, role_id, emails))
+
+    planned = []
+    for cluster in clusters.values():
+        merged = len(cluster) > 1
+        grants = sorted(
+            (workspace_names[w], role_names[r], w, r) for _, w, r, _ in cluster
+        )
+        name = (
+            " ".join(f"{w}{sep}{r}" for w, r, _, _ in grants)
+            if merged
+            else cluster[0][0]
+        )
+        planned.append(
+            {
+                "name": name,
+                "idp_group_name": name,
+                "grants": [
+                    {"workspace": w, "role": r, "workspace_id": wid, "role_id": rid}
+                    for w, r, wid, rid in grants
+                ],
+                "members_from_idp_group": cluster[0][3],
+                "merged_from": [legacy for legacy, _, _, _ in cluster]
+                if merged
+                else [],
+                "idp_group_to_create": merged,
+            }
+        )
+    return sorted(planned, key=lambda g: g["name"])
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["scim", "sso", "auto"], default="auto")
     parser.add_argument("--prefix", default="LS")
+    parser.add_argument("--consolidate", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -231,76 +274,89 @@ def main():
         for r in roles
         if r["access_scope"] == "workspace"
     }
+    role_names = {
+        r["id"]: r["display_name"] for r in roles if r["access_scope"] == "workspace"
+    }
     tenants, _ = request("GET", "/api/v1/workspaces")
     workspaces = {t["display_name"]: t["id"] for t in tenants}
+    workspace_names = {v: k for k, v in workspaces.items()}
     members = get_members()
 
     mode = args.mode
     if mode == "auto":
         mode = "scim" if any(m.get("scim_groups") for m in members) else "sso"
-    desired, skipped = desired_groups(
+    groups, skipped = legacy_groups(
         mode, args.prefix, sep, members, org_roles, workspaces, ws_roles
+    )
+    planned = plan_user_groups(
+        groups, args.consolidate, sep, workspace_names, role_names
     )
 
     existing_page, _ = request("GET", USER_GROUPS)
     existing = {g["name"]: g for g in existing_page.get("items", existing_page)}
 
-    workspace_names = {v: k for k, v in workspaces.items()}
-    role_names = {
-        r["id"]: r["display_name"] for r in roles if r["access_scope"] == "workspace"
-    }
     report = {
         "mode": mode,
         "separator": sep,
+        "consolidate": args.consolidate,
         "dry_run": args.dry_run,
-        "user_groups": [],
+        "user_groups": planned,
+        "idp_groups_to_create": [],
         "skipped": skipped,
         "affected_members": {},
     }
-    for name, (workspace_id, role_id, emails) in sorted(desired.items()):
-        entry = {
-            "name": name,
-            "idp_group_name": name,
-            "workspace": workspace_names[workspace_id],
-            "role": role_names[role_id],
-            "members_from_idp_group": emails,
-            "status": "exists"
-            if name in existing
-            else ("planned" if args.dry_run else "created"),
-        }
-        for email in emails:
-            report["affected_members"].setdefault(email, []).append(
+    for entry in planned:
+        entry["status"] = (
+            "exists"
+            if entry["name"] in existing
+            else ("planned" if args.dry_run else "created")
+        )
+        if entry["idp_group_to_create"]:
+            report["idp_groups_to_create"].append(
                 {
-                    "user_group": name,
-                    "workspace": entry["workspace"],
-                    "role": entry["role"],
+                    "name": entry["idp_group_name"],
+                    "members": entry["members_from_idp_group"],
                 }
             )
-        report["user_groups"].append(entry)
+        for email in entry["members_from_idp_group"]:
+            report["affected_members"].setdefault(email, []).append(
+                {
+                    "user_group": entry["name"],
+                    "grants": [
+                        g["workspace"] + " / " + g["role"] for g in entry["grants"]
+                    ],
+                }
+            )
+        summary = ", ".join(g["workspace"] + " / " + g["role"] for g in entry["grants"])
+        count = len(entry["members_from_idp_group"])
         if entry["status"] != "created":
             print(
-                f"{entry['status']}: {name} -> {entry['workspace']} / {entry['role']} ({len(emails)} members)",
+                f"{entry['status']}: {entry['name']} -> {summary} ({count} members)",
                 file=sys.stderr,
             )
             continue
         print(
-            f"creating {name} -> {entry['workspace']} / {entry['role']} ({len(emails)} members)",
-            file=sys.stderr,
+            f"creating {entry['name']} -> {summary} ({count} members)", file=sys.stderr
         )
         group, _ = request(
             "POST",
             USER_GROUPS,
-            {"name": name, "description": f"Migrated from IdP group {name}"},
+            {
+                "name": entry["name"],
+                "description": "Migrated from IdP group "
+                + ", ".join(entry["merged_from"] or [entry["name"]]),
+            },
         )
-        request(
-            "POST",
-            f"{USER_GROUPS}/{group['id']}/workspaces",
-            {"workspace_id": workspace_id, "role_id": role_id},
-        )
+        for g in entry["grants"]:
+            request(
+                "POST",
+                f"{USER_GROUPS}/{group['id']}/workspaces",
+                {"workspace_id": g["workspace_id"], "role_id": g["role_id"]},
+            )
         request(
             "PATCH",
             f"{USER_GROUPS}/{group['id']}",
-            {"idp_group_name": name, "idp_sync_enabled": True},
+            {"idp_group_name": entry["idp_group_name"], "idp_sync_enabled": True},
         )
         entry["user_group_id"] = group["id"]
 
