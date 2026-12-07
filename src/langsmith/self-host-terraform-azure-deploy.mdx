@@ -11,7 +11,7 @@ The install runs in two stages:
 1. **Infrastructure**: Terraform provisions AKS, Postgres, Redis, Blob Storage, Key Vault, cert-manager, KEDA, and ingress.
 2. **Application**: Helm installs the LangSmith chart against the cluster.
 
-After the base install, enable optional add-ons (Agent Server hosting, Fleet, Insights, Polly, SmithDB, and the LLM Gateway) and SSO by setting flags and redeploying.
+After the base install, enable optional add-ons (Agent Server hosting, Fleet, Insights, [Ask Engine](/langsmith/ask-engine), SmithDB, and the LLM Gateway) and SSO by setting flags and redeploying.
 
 <Note>
 These pages follow the module's `v0.17.*` release tags, which deploy the LangSmith Helm chart 0.17 line. In a module tag, the first two numbers name the chart line and the last number is the module revision, so `v0.17.4` still deploys the newest 0.17 chart patch. The `v0.16.*` tags deploy chart 0.16. They have no LLM Gateway or SSO flags and federate 8 Workload Identity ServiceAccounts instead of 10. From v0.16.56, they deploy SmithDB only with `langsmith_helm_chart_version` set to `~0.17.0`. A deployment that has run chart 0.17 cannot return to 0.16.
@@ -564,20 +564,22 @@ make deploy
 Do not set `config.agentBuilder.encryptionKey` inline in `values-overrides.yaml`. An inline value overrides the key in `langsmith-config-secret` and creates a mismatch.
 </Warning>
 
-### Insights and Polly
+<a id="insights-and-polly"></a>
 
-Two features, independent of each other; enable either one without the other. Polly runs on Agent Server, so set `enable_deployments = true` with it. The deploy scripts do not check this.
+### Insights and Ask Engine
+
+Two features, independent of each other; enable either one without the other. Ask Engine (`polly`) runs on Agent Server, so set `enable_deployments = true` with it. The deploy scripts do not check this.
 
 - **Insights**: AI-powered trace analytics. Surfaces patterns and anomalies in LangSmith traces. Runs as static `standalone-insights` api-server and queue pods. The overlay sets top-level `insights.enabled: true`.
-- **Polly**: AI-powered evaluation and monitoring agent. Runs as static `standalone-polly` api-server and queue pods. The overlay sets top-level `polly.enabled: true`.
+- **Ask Engine** (formerly LangSmith Chat and Polly): Conversational trace investigation, evaluation, and prompt assistant. Runs as static `standalone-polly` api-server and queue pods. The overlay sets top-level `polly.enabled: true`.
 
 No `terraform apply` needed; run `make init-values && make deploy`.
 
 ```hcl
 # infra/terraform.tfvars
-enable_deployments = true    # Polly runs on Agent Server
+enable_deployments = true    # Ask Engine (polly) runs on Agent Server
 enable_insights    = true    # Insights analytics
-enable_polly       = true    # Polly AI evaluation agent
+enable_polly       = true    # Ask Engine (formerly LangSmith Chat and Polly)
 ```
 
 ```bash
@@ -590,7 +592,7 @@ The Insights overlay only turns the feature on. The ClickHouse connection lives 
 Verify:
 
 ```bash
-# Static Insights and Polly pods
+# Static Insights and Ask Engine (polly) pods
 kubectl get pods -n langsmith | grep -E "clickhouse|standalone-insights|standalone-polly"
 
 # Confirm Insights is enabled in Helm values
@@ -602,7 +604,7 @@ helm get values langsmith -n langsmith | grep -A3 insights
 **Encryption keys must never change after first enable.** Changing `insights_encryption_key` or `polly_encryption_key` permanently corrupts all existing encrypted data. There is no recovery path. These keys live in Key Vault and never rotate automatically.
 </Warning>
 
-If the Polly UI shows `Unable to connect to LangGraph server` after the first enable, the frontend started before the `langsmith-polly-config` ConfigMap existed. Run `kubectl rollout restart deployment langsmith-frontend -n langsmith`.
+If the Ask Engine panel shows `Unable to connect to LangGraph server` after the first enable, the frontend started before the `langsmith-polly-config` ConfigMap existed. Run `kubectl rollout restart deployment langsmith-frontend -n langsmith`.
 
 ### SmithDB
 
@@ -693,7 +695,7 @@ To enable SSO:
 | Base install | Core LangSmith (backend, frontend, queue, ingest-queue, clickhouse, etc.) | ~17 |
 | Agent Server hosting | `host-backend`, `listener`, `operator` | ~20 |
 | Fleet | `fleet-tool-server`, `fleet-trigger-server`, and Fleet's in-cluster Redis | Varies |
-| Insights and Polly | `standalone-insights` and `standalone-polly` api-server and queue pods | Varies |
+| Insights and Ask Engine | `standalone-insights` and `standalone-polly` api-server and queue pods | Varies |
 | LLM Gateway | `agent-gateway`, plus `presidio-analyzer` with PII redaction | Varies |
 
 ## Ingress controllers
