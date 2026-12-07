@@ -18,7 +18,7 @@ AgentCore Payments checkout middleware is useful for the following:
 
 **Prerequisites:**
 - An AWS account with Amazon Bedrock AgentCore access
-- A configured **PaymentManager** with a **PaymentConnector** of type `Stripe`. Its credential provider needs your Stripe publishable key, which the checkout page uses to initialize Stripe.js
+- A configured **PaymentManager** with a **PaymentConnector** of type `Stripe`. Checkout supports only Stripe payment connectors. The connector's credential provider needs your Stripe publishable key, which the checkout page uses to initialize Stripe.js
 - A checkout page that shows the AgentCore buyer approval widget and the Stripe Payment Element
 - A [checkpointer](/oss/langgraph/checkpointers#checkpointer-libraries), because the checkout tool pauses the agent with an [interrupt](/oss/langgraph/interrupts)
 - Python 3.11 or later
@@ -49,6 +49,8 @@ CATALOG = {"TSHIRT": "25.00", "STICKERS": "5.00"}
 
 def price_cart(items):
     """Your price lookup. This is the only place amounts come from."""
+    if sum(item.quantity for item in items) > 10:  # the model sets quantities
+        raise ValueError("at most 10 items per order")
     lines = []
     for item in items:
         if item.sku not in CATALOG:
@@ -179,7 +181,7 @@ def finish_checkout(thread_id: str, payment_intent_id: str, status: str) -> dict
 
 Unless the buyer approved the payment intent, `initiate_payment_intent` raises `BuyerApprovalNotConfirmedError`, a subclass of `PaymentError` from `bedrock_agentcore.payments`, and does not start the payment. Approval is valid for 15 minutes: call `initiate_payment_intent` within it, and authorize as soon as the buyer pays. After it lapses, `initiate_payment_intent` raises a `PaymentError` whose `code` is `ConflictException`. Resume with `"expired"` and start a new checkout.
 
-Give the agent an IAM role that can only create, read, and cancel payment intents and create buyer approval URLs. Give `AgentCorePaymentsCheckoutBackend` a separate role that can read, initiate, authorize, and capture payment intents: it reads a payment intent before it starts or captures the payment. Both classes accept a `boto3_session` for this. With bearer token authentication, pass `AgentCorePaymentsCheckoutBackend` its own `bearer_token` or `token_provider`.
+Give the agent an IAM role that can only create, read, and cancel payment intents and create buyer approval URLs. Give `AgentCorePaymentsCheckoutBackend` a separate role that can read, initiate, authorize, and capture payment intents: it reads a payment intent before it starts or captures the payment. Both classes accept a `boto3_session` for this. With bearer token authentication, pass `AgentCorePaymentsCheckoutBackend` its own `bearer_token` or `token_provider`: a `boto3_session` alone does not replace the config's token. Without credentials of its own, the backend logs a warning.
 
 <Warning>
 Do not log or store the buyer approval URL or Stripe's payment data, and do not add them to agent state or messages.
@@ -228,11 +230,22 @@ Authorize and resume with `"completed"` only after `stripe.confirmPayment` succe
 | `completed` | The buyer paid. The payment is captured, or authorized when you capture later |
 | `cancelled`, `rejected`, `expired`, `not_completed` | The buyer did not finish, and the payment intent is closed |
 | `failed` | The payment failed, or AgentCore refused to create the payment intent (the error is in your logs) |
-| `unknown` | AgentCore has not recorded the payment, the payment intent could not be read or cancelled, or it is in an unexpected status, so the buyer may have been charged. The model is told not to start a new checkout. Call `backend.authorize_payment_intent` to record it (it does not charge again), or check the payment in Stripe if that raises `PaymentError` |
+| `unknown` | AgentCore has not recorded the payment, the payment intent could not be read or cancelled, or it is in an unexpected status, so the buyer may have been charged. See [Reconcile unfinished checkouts](#reconcile-unfinished-checkouts) |
 
 An empty cart, a pricing error, or more than one `create_checkout` call in one message returns only an `error`. No payment intent is created.
 
 LangGraph [runs a tool again from the start](/oss/langgraph/interrupts#side-effects-called-before-interrupt-must-be-idempotent) on resume, but checkout does not reprice the cart or create a second payment intent. While a checkout is paused, send the thread only `Command(resume=...)`: a new message leaves the payment intent open and payable.
+
+## Reconcile unfinished checkouts
+
+A buyer can pay without the checkout finishing, for example when the browser closes before `finish_checkout` runs or authorization fails. The payment intent then still reads `INITIATED`, and the agent stays paused or `create_checkout` reports `unknown`. AgentCore Payments has no API that lists payment intents, so store each `payment_intent_id` and its thread ID when the agent pauses.
+
+For each stored checkout that has not finished, call `backend.authorize_payment_intent` within 15 minutes of the buyer's approval, for example from a periodic job. It does not charge the buyer again. If it succeeds and the agent is still paused, resume it with `"completed"`. If it raises a `PaymentError` whose `code` is `ConflictException`, the buyer has not paid or the approval has lapsed: check the payment in Stripe. Retry other errors.
+
+While a checkout in a thread is `unknown`, `create_checkout` reads it again before it starts another checkout in that thread:
+- **Paid**: The tool tells the model that the earlier checkout was paid, and starts nothing. A later call starts a new checkout.
+- **Not paid**: The earlier payment intent is closed, or the tool cancels it. The new checkout starts.
+- **Still unconfirmed**: For example, AgentCore refuses the cancellation because the buyer paid, or the payment intent cannot be read. The tool does not start a checkout. If the payment can no longer be recorded, for example because the approval lapsed, resolve it in Stripe and continue the conversation in a new thread.
 
 ## Built-in checkout tools
 
@@ -241,7 +254,7 @@ The middleware registers these tools (available to the agent):
 | Tool | Description |
 |------|-------------|
 | `create_checkout` | Takes SKUs and quantities, then runs the checkout described above |
-| `get_payment_intent` | Returns a payment's status, amounts, and captures |
+| `get_payment_intent` | Returns the status, amounts, and captures of a payment that `create_checkout` started in the same thread |
 
 ## Capture later
 
@@ -269,7 +282,7 @@ if result["capture"]["status"] == "CAPTURED":
 | `payment_manager_arn` | `str` | *required* | ARN of the payment manager resource |
 | `payment_connector_id` | `str` | *required* | ID of the Stripe payment connector |
 | `merchant_name` | `str` | *required* | Merchant name shown to the buyer in the approval widget |
-| `price_resolver` | `Callable` | *required* | Takes the cart as `list[CheckoutItem]` and returns `totalAmount`, plus optional `lineItems`, `amountBreakdown`, and other checkout fields such as `referenceId`. Amount values are decimal strings, such as `"25.00"`. Raise `ValueError` to reject a cart; the model sees its message. Must be synchronous |
+| `price_resolver` | `Callable` | *required* | Takes the cart as `list[CheckoutItem]` and returns `totalAmount`, plus optional `lineItems`, `amountBreakdown`, and other checkout fields such as `referenceId`. Amount values are decimal strings, such as `"25.00"`. Raise `ValueError` to reject a cart, such as an unknown SKU or a quantity your store does not allow; the model sets quantities and sees the message. Must be synchronous |
 | `merchant_website` | `str \| None` | `None` | Merchant website shown to the buyer |
 | `capture_strategy` | `str \| CaptureStrategy` | `"INSTANT"` | `"INSTANT"` captures at authorization. `"FUTURE"` authorizes now; your backend captures later |
 | `user_id` | `str \| None` | `None` | Buyer ID. Required for SigV4 auth; not sent with bearer token, where the service reads the buyer from the JWT. Fixed per middleware and backend, so create one per buyer |
