@@ -1,16 +1,18 @@
 ---
-type: documentation route model
-title: Versioning and Navigation
-description: Explains how source ownership, lifecycle navigation, and the documentation builder map authored files to public Python, JavaScript, and unversioned routes. Covers redirects, preprocessing, page validation, and safe verification.
+type: route and versioning model
+title: Route and Versioning Model
+description: Explains how authored source, navigation, language-specific builds, unversioned products, and redirects combine to produce public documentation routes. Covers link rewriting, validation, and safe change workflows.
 tags: [documentation, routing, versioning, navigation, redirects]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-d0cdf44431684bdedf34705a
     resource: repo://pipeline/core/builder.py
   - id: openwiki-source-06a4c757b1153b7de4f47a0e
     resource: repo://pipeline/preprocessors/markdown_preprocessor.py
+  - id: openwiki-source-8d071ef0669cd8d2d79c6c15
+    resource: repo://pipeline/tools/links.py
   - id: openwiki-source-3988d52ac8d59fd5a6618960
     resource: repo://scripts/check_removed_pages_redirects.py
   - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
@@ -23,10 +25,12 @@ sources:
     resource: repo://tests/unit_tests/test_builder.py
   - id: openwiki-source-f260e53bc2ed7f10cc38d28f
     resource: repo://tests/unit_tests/test_conditional_fences.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+  - id: openwiki-source-eed181414ab9190a75c7447b
+    resource: repo://tests/unit_tests/tools/test_move_files.py
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
-# Versioning and Navigation
+# Route and Versioning Model
 
 The repository has separate contracts for authored content, public routes, navigation, and redirects. `AGENTS.md` is the authority for the lifecycle menu model and says to edit `src/` rather than Mintlify `build/`; `src/docs.json` is the authority for reader-facing placement and redirects. Directory names are useful ownership hints, but they do not prove where a page appears or whether a language sibling is emitted.
 
@@ -124,6 +128,12 @@ The switcher is navigation convenience, not artifact validation. It does not pro
 `scripts/check_removed_pages_redirects.py` recursively extracts page strings from products, tabs, dropdowns, and groups in `docs.json`. It maps direct paths to `src/{path}.mdx` or `.md`, and maps `oss/python/...` and `oss/javascript/...` navigation paths to shared `src/oss/...` sources. A missing source is an error even when a navigation path looks plausible.
 
 For a change, the script compares the base and head navigation sets. A removed page needs a `redirects` entry only when none of its candidate source files still exists; a source that remains reachable does not require a redirect. Redirect matching supports exact paths and `:path*` prefix wildcards. The redirect destination should be an emitted canonical route—redirects do not make missing artifacts valid.
+
+## Moving pages without breaking route forms
+
+`pipeline/tools/links.py` treats a source move as a route migration, not just a filesystem rename. It computes every public form that can reach the source, including shared OSS unversioned and language-prefixed forms, language-owned OSS forms, Managed Deep Agents language variants, and unversioned products. It rewrites navigation entries and redirect destinations while deliberately leaving redirect `source` keys unchanged. The route rewriter preserves anchors, trailing slashes, and link titles, and matches exact normalized routes rather than arbitrary prose.
+
+The move tool is conservative when route ownership is ambiguous. For example, an unversioned link to a language-owned OSS page is left alone if a counterpart source could also answer it; a language form with no equivalent at the destination is also left unchanged and logged. Relative Markdown links are updated separately, and external, mailto, and fragment-only links are not rewritten. The focused tests in `tests/unit_tests/tools/test_move_files.py` cover these route forms, ambiguity rules, `docs.json` source-versus-destination handling, anchors, and relative links.
 
 ## Safe change and verification workflow
 

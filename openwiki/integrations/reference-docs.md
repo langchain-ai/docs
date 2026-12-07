@@ -3,34 +3,17 @@ type: integration boundary
 title: Reference Documentation Integration
 description: Maps ownership and lifecycle for the Agent Server, LangSmith REST, Tool Gateway, and Control Plane OpenAPI inputs. It also explains Mintlify navigation, deployment-generated pages, refresh entrypoints, and the limits of local validation.
 tags: [api-reference, openapi, mintlify, langsmith, documentation-operations]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
 sources:
-  - id: openwiki-source-759309714d08144a07e1b2e0
-    resource: repo://.github/ISSUE_TEMPLATE/04-reference-docs.yml
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
-  - id: openwiki-source-164e2da859b5277df81c7d94
-    resource: repo://.github/workflows/ci.yml
   - id: openwiki-source-5153f86e64d6ee0b305f72b3
     resource: repo://.github/workflows/refresh-langsmith-openapi.yml
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
-  - id: openwiki-source-e52f38a56cc76188818237f7
-    resource: repo://packages.yml
-  - id: openwiki-source-17f3856bce97f37118963062
-    resource: repo://pipeline/preprocessors/handle_auto_links.py
-  - id: openwiki-source-dca59d03b9433eea9242c2e4
-    resource: repo://pipeline/preprocessors/link_map.py
-  - id: openwiki-source-0539c4d1a36abb10d1ed2fa9
-    resource: repo://pipeline/tools/partner_pkg_table.py
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-  - id: openwiki-source-0a0a6c8d7a88288e6b6b9b5b
-    resource: repo://scripts/check_cross_refs.py
   - id: openwiki-source-49f717adb7cc59501f5c17ac
     resource: repo://scripts/filter_mint_broken_links.py
   - id: openwiki-source-697851c98229599f97376bfb
@@ -49,7 +32,10 @@ sources:
     resource: repo://tests/unit_tests/test_check_cross_refs.py
   - id: openwiki-source-38d325b9c51f3c8dfd528917
     resource: repo://tests/unit_tests/test_filter_mint_broken_links.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-07T08:08:02.485Z
 ---
 
 # Reference Documentation Integration
@@ -103,7 +89,7 @@ Mintlify generates endpoint pages at deployment from declarations in `src/docs.j
 | Agent Server API | `src/langsmith/agent-server-openapi.json` | Committed here, but synchronized by the private `langchainplus` monorepo's `langgraph-api-sync-openapi.yml`, which copies `langgraph-api/api/openapi.json` into update PRs. The standalone `langgraph-api` repository is archived. | Deploy → Get started → Reference; `langsmith/agent-server-api/` |
 | Control Plane API | No local file; `https://api.host.langchain.com/openapi.json` | Fetched by Mintlify at deployment. Correct the service-owned remote source rather than committing a copy. | Deploy → Get started → Reference; `/api-reference/` |
 | LangSmith REST API | `src/langsmith/langsmith-platform-openapi.json` | Committed derived input, refreshed by `.github/workflows/refresh-langsmith-openapi.yml` from `https://api.smith.langchain.com/openapi.json` after repository policy processing. Do not edit by hand. | Monitor → Reference; `langsmith/smith-api/` |
-| Tool Gateway API | `src/langsmith/tool-gateway-openapi.json` | Committed specification with its own source and update path; it is outside the scheduled LangSmith REST refresh workflow. | Agent Governance → Tool Gateway → Reference; `langsmith/tool-gateway-api/` |
+| Tool Gateway API | `src/langsmith/tool-gateway-openapi.json` | Committed specification owned in this repository; it is outside the scheduled LangSmith REST refresh workflow, so changes require an explicit repository update rather than the LangSmith refresh job. | Agent Governance → Tool Gateway → Reference; `langsmith/tool-gateway-api/` |
 
 ```mermaid
 flowchart LR
@@ -139,7 +125,7 @@ By default the processor fetches `https://api.smith.langchain.com/openapi.json`,
 
 The processor hides configured Fleet, feedback, internal, infrastructure, metrics, health, and selected system operations; groups and orders tags; and normalizes operation titles. Visible non-sandbox v2 operations receive `(v2)` labels. Existing Beta and v2 markers are removed before normalized markers are reapplied, making repeated processing idempotent. Policy belongs in `scripts/process_langsmith_openapi.py`, not in the generated JSON.
 
-The workflow uses a GitHub App token, stages only `src/langsmith/langsmith-platform-openapi.json`, reuses an open `chore/refresh-langsmith-openapi` PR when available, and makes no commit when the generated file is unchanged. A changed file is committed to the standing branch for human review; the workflow never merges. Treat that PR as the publication boundary for externally sourced reference changes.
+The workflow uses a GitHub App token, stages only `src/langsmith/langsmith-platform-openapi.json`, reuses an open `chore/refresh-langsmith-openapi` PR when available, and makes no commit when the generated file is unchanged. A changed file is committed to the standing branch; approvals are dismissed after new commits, and a newly created refresh PR is configured for auto-merge after its required checks and approval rule pass. Treat the PR and its merge as the publication boundary for externally sourced reference changes.
 
 ## Validation limits and failure boundaries
 
