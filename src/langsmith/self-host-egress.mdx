@@ -12,9 +12,10 @@ Self-hosted LangSmith stores platform data in your environment. Unless you are r
 
 | Telemetry | What it sends | Required |
 |-----------|---------------|----------|
-| [Billing](#billing-telemetry) | License verification, subscription/usage reporting, and contract usage lookups | Yes |
+| [Billing](#billing-telemetry) | License verification, subscription/usage reporting, and usage and contract lookups | Yes |
 | [Operational](#operational-telemetry) | Logs, metrics, and traces for support diagnostics | No, can be disabled |
 | [Usage](#usage-telemetry) | Anonymized usage metrics, plus organization security contact email addresses | No, can be disabled |
+| [Model price sync](#model-price-sync) | License key, to pull LangChain's default model prices | No, can be disabled |
 
 <Warning>
 **Egress to `https://beacon.langchain.com` is required.** Refer to the [allowlisting IP section](/langsmith/cloud-ip-allowlist#allowlisting-ip-addresses) for static IP addresses, if needed.
@@ -36,6 +37,7 @@ Billing telemetry **cannot be disabled**. If you need to run without any egress,
 
 - **License verification**: Validates your LangSmith license key at startup and periodically thereafter.
 - **Subscription/usage reporting**: Reports platform usage metrics for billing purposes according to the entitlements in your order.
+- **Usage graph lookup**: Fetches monthly billable usage when a user opens the [usage graph](/langsmith/view-usage#usage-graph). For the data this returns to your instance, refer to [Usage graph](#usage-graph).
 - **Contract usage lookup**: Fetches your contract's commitments and usage when a user opens the [Contract usage](/langsmith/view-usage#contract-usage) page. For the data this returns to your instance, refer to [Contract usage](#contract-usage).
 
 ### What we collect
@@ -101,6 +103,39 @@ Billing telemetry **cannot be disabled**. If you need to run without any egress,
   "inserted_count": 1 //Number of transactions successfully ingested
 }
 ```
+
+#### Usage graph
+
+On instances with an online license, the [usage graph](/langsmith/view-usage#usage-graph) reads monthly billable usage from this endpoint. LangSmith calls it each time a user opens the usage graph and does not cache the response.
+
+**Endpoint:** `POST beacon.langchain.com/v1/beacon/usage`
+
+**Request:**
+
+The dates are illustrative.
+
+```json
+{
+  "license": "<YOUR_LICENSE_KEY>",
+  "starting_on": "2026-11-01T00:00:00+00:00",
+  "ending_before": "2026-12-01T00:00:00+00:00",
+  "on_current_plan": true
+}
+```
+
+**Response:**
+
+The response is a list with one entry per billable metric per month. The following table lists the fields each entry currently includes. This endpoint is internal, so its fields can change between LangSmith versions.
+
+| Field | Description |
+| --- | --- |
+| `customer_id` | LangChain billing customer ID for your license. |
+| `billable_metric_id`, `billable_metric_name` | The billable metric the entry counts. |
+| `start_timestamp`, `end_timestamp` | Start and end of the month. |
+| `value` | Usage for the month. |
+| `groups` | Usage per workspace ID, for metrics counted per workspace. |
+
+The response covers every instance that uses your license key, so `groups` can include workspace IDs from your other instances. Each instance shows only the workspaces the current user can read.
 
 #### Contract usage
 
@@ -531,6 +566,58 @@ Disabling usage telemetry stops all usage snapshots, so LangChain keeps any secu
 <Warning>
 Disabling usage telemetry does **not** affect billing or operational telemetry. License verification and subscription/usage reporting will continue to function normally.
 </Warning>
+
+## Model price sync
+
+Self-hosted instances on LangSmith v0.18 or later pull LangChain's default model prices from beacon every hour, on the hour. Without the sync, new and changed model prices reach your instance only in a LangSmith release. [Cost tracking](/langsmith/cost-tracking) uses these prices to compute LLM costs from token counts.
+
+The sync runs only on instances with an online license. Offline (air-gapped) instances receive model prices in releases.
+
+### What it does
+
+The instance writes the returned prices to its model pricing table as defaults that apply to every workspace. It skips prices that are already present and unchanged. If beacon is unreachable, the instance keeps its current prices and retries at the next hour.
+
+### How to disable
+
+Set `ENABLE_MODEL_PRICE_SYNC_CRON` to `false` in `queue.deployment.extraEnv`:
+
+```yaml
+queue:
+  deployment:
+    extraEnv:
+      - name: ENABLE_MODEL_PRICE_SYNC_CRON
+        value: "false"
+```
+
+With the sync disabled, your instance still receives default model prices in each release.
+
+### Example payloads
+
+**Endpoint:** `POST beacon.langchain.com/v1/beacon/model-prices`
+
+**Request:**
+
+```json
+{
+  "license_key": "<YOUR_LICENSE_KEY>",
+  "supports_token_thresholds": true
+}
+```
+
+**Response:**
+
+The response is an object with an `items` list of prices and a `next_cursor` that is always `null`. The prices are LangChain's defaults and are the same for every customer. The following table lists the fields each price currently includes. This endpoint is internal, so its fields can change between LangSmith versions.
+
+| Field | Description |
+| --- | --- |
+| `name` | Model name. |
+| `provider` | Model provider. |
+| `match_path`, `match_pattern` | Where in a run LangSmith looks for the model name, and the pattern it matches. |
+| `prompt_cost`, `completion_cost` | Price per input and output token, as decimal strings. |
+| `prompt_cost_details`, `completion_cost_details` | Per-token-type price breakdowns, such as cached tokens. |
+| `start_time` | Date from which the price applies. |
+| `prompt_tokens_above` | Input-token threshold above which a tiered price applies. |
+| `priority_order` | Order in which LangSmith evaluates prices that match the same model. |
 
 ## GitHub for Engine
 
