@@ -16,10 +16,85 @@ If your data plane has a private endpoint, [connect to its network](/langsmith/b
 
 ## Create an Agent Server
 
-In LangSmith, switch to the workspace on your BYOC data plane. Start a new Agent Server deployment and choose a source:
+In LangSmith, switch to the workspace on your BYOC data plane and start a new deployment from **Agent Servers**. Choose a source:
 
 - **Docker image**: Use [`langgraph build`](/langsmith/cli#build) to package your application. Push the image to a registry your data plane can access, then enter its path in **Image Path**.
-- **GitHub repository**: If your data plane supports GitHub builds, select the repository and branch to build in your data plane.
+- **GitHub repository**: [Enable GitHub builds](#deploy-from-github) to build from source in your data plane.
+
+## Enable optional deployment features
+
+LangChain enables these features on each data plane. Check the prerequisites below and [contact LangChain support](https://support.langchain.com) with your organization ID, data plane name, and the features you want. If a feature requires Terraform changes, update your existing BYOC module configuration, run `terraform apply`, and confirm to support that the changes are in place. Terraform grants permissions or creates supporting resources. It does not turn on the feature in LangSmith.
+
+If you bring your own IAM (BYOIAM), check the requirements for your cloud:
+
+| Feature | AWS with BYOIAM | Azure with BYOIAM | Google Cloud with BYOIAM |
+| --- | --- | --- | --- |
+| [GitHub builds](#deploy-from-github) | Set `deployment_builds = true`. | Set `deployment_builds = true` on the active data plane. | Set `deployment_builds = true`. |
+| [Scale to zero](#enable-scale-to-zero) | No extra Terraform setting. | Confirm eligibility with support. | Set `scale_to_zero = true`. |
+| [Dedicated deployments](#enable-dedicated-deployments) | Set `dedicated_deployments = true`. | Set `dedicated_deployments = true` on the data plane. | Set `dedicated_deployments = true`. |
+| [Monitoring and logs](#enable-monitoring-and-logs) | Not supported. | Set `deployment_observability = true` on the data plane. | Not supported. |
+| [Custom namespaces](#deploy-to-a-custom-namespace) | No Terraform change. | No Terraform change. | No Terraform change. |
+
+Use the [AWS BYOIAM module](https://github.com/langchain-ai/terraform/tree/v0.18.9/modules/byoc/aws/byoiam), [Azure access module](https://github.com/langchain-ai/terraform/tree/v0.18.9/modules/byoc/azure/langsmith-byoc-access), or [Google Cloud service account module](https://github.com/langchain-ai/terraform/tree/v0.18.9/modules/byoc/gcp/langsmith-byoc-service-account) at a release that includes the inputs you need, such as v0.18.9.
+
+### Deploy from GitHub
+
+GitHub deployments build your application image inside the data plane. For BYOIAM, apply `deployment_builds = true` first. In Azure, set it under the active data plane's `data_planes` entry and keep `reduced_access = false` until builds are ready. Ensure the `Microsoft.ContainerRegistry` resource provider is registered. If you restrict outbound access, allow the data plane to reach GitHub and the package registries your build uses.
+
+After LangChain enables GitHub builds, an administrator of the organization that owns the data plane configures a Deployments GitHub App. The app is shared by all workspaces on that data plane. To set it up and deploy:
+
+1. Start a deployment and select **Source** > **GitHub repository**. Select **Configure GitHub App**.
+2. In **Set up Deployments GitHub App**, select **Create app on GitHub**. Use the URLs, repository permissions, and event subscriptions shown in the dialog. Keep the webhook active and SSL verification enabled.
+3. Generate a client secret and a private key in the app's GitHub settings. Enter the app details and credentials in LangSmith, using the same webhook secret in both places. Save the configuration.
+4. Install the app on the GitHub account or organization that owns the repository and grant it access to that repository. Return to LangSmith and select the repository.
+5. Enter the branch or tag in **Git Ref (Branch or Tag)** and the repository-relative [configuration file path](/langsmith/cli#configuration-file) in **LangGraph API config file**. For a branch, optionally select **Automatically update deployment on push to branch**. Submit the deployment.
+
+GitHub must be able to reach the webhook URL for automatic updates on push. Browser access over a VPN does not make that URL reachable from GitHub. If GitHub cannot reach it, create revisions manually or deploy a Docker image.
+
+### Enable scale to zero
+
+Serverless deployments scale to zero after an idle period and start again on an incoming request. The first request after an idle period can take longer. Serverless deployments share a PostgreSQL server in the data plane.
+
+Before LangChain enables scale to zero:
+
+- **Google Cloud with BYOIAM**: Apply `scale_to_zero = true` to create the service account that manages serverless deployment databases.
+- **AWS with customer-managed DNS**: Add a wildcard DNS record for `*.<data-plane-hostname>` that resolves to the same internal Network Load Balancer as the data plane hostname. Keep the existing hostname record.
+- **All clouds**: Check that your cloud account has capacity and quota for an additional PostgreSQL server. If you have a custom networking or autoscaling configuration, ask support to confirm compatibility.
+
+After enablement, start a deployment and set **Deployment type** to **Serverless**. For an Agent Server running LangGraph API, use version 0.13.0 or later and choose the idle period under **Scale down after**. Do not select a deployment listener or a custom namespace. Test the deployment URL from a network that can reach your data plane.
+
+### Enable dedicated deployments
+
+Dedicated deployments stay on and get a separate managed PostgreSQL instance. They start on the Small compute tier. To enable dedicated deployments:
+
+1. If you use BYOIAM, apply `dedicated_deployments = true` before LangChain enables the feature.
+2. On Azure, provide support with a non-overlapping IPv4 CIDR in your data plane's virtual network for the PostgreSQL subnet. Use a `/26` or larger subnet, sized for the number of databases you expect.
+3. After LangChain enables the feature, start a deployment and select **Dedicated** without selecting a deployment listener.
+4. To change compute or database tiers after creation, open the deployment and go to **Settings** > **Scaling**.
+
+On AWS, dedicated databases use the data plane's PostgreSQL security groups, including any [security groups you supply](/langsmith/byoc-byovpc-aws). If you plan to turn off dedicated deployments, delete the deployments before asking LangChain to disable the feature or removing Terraform permissions. Otherwise, their databases can keep running and incurring charges.
+
+### Enable monitoring and logs
+
+Deployment monitoring adds infrastructure metrics and searchable deployment logs. The telemetry stays in your cloud environment and incurs cloud-provider charges. AWS and Google Cloud do not support this feature with BYOIAM.
+
+Complete the steps for your cloud:
+
+- **AWS**: Confirm that you use the current AWS provisioning role, including its observability permissions. If your data plane uses AWS Network Firewall with domain filtering, allow `aps-workspaces.<region>.amazonaws.com` in its domain rules. LangSmith uses CloudWatch Logs and Amazon Managed Service for Prometheus.
+- **Azure**: Set `deployment_observability = true` in the data plane's `data_planes` entry and apply Terraform. Follow the access module instructions to register the resource providers. If Container Insights already sends logs to another workspace, coordinate with support before changing that setup. LangSmith uses Log Analytics and Azure Monitor. This works with and without BYOIAM.
+- **Google Cloud**: Set `deployment_observability = true` and apply Terraform. Use a project dedicated to LangSmith because the permissions for managing log sinks apply to the project. Ask support to confirm the Cloud Logging bucket name and whether you need to create it. If required, create the bucket in your data plane's project and region, then tell support it is ready. LangSmith uses Cloud Logging and Managed Service for Prometheus. If container logs must stay in the data plane's region, also set `regional_container_logs = true` and ask support to enable regional container logs.
+
+After enablement, open the deployment's **Monitoring** tab for metrics. To inspect logs, open a revision from **Overview** > **Revisions** and select **Server** for runtime logs or **Build** for build logs when available. Coordinate with support before removing Terraform permissions.
+
+### Deploy to a custom namespace
+
+Custom namespaces let you place deployments in workspace-specific Kubernetes namespaces. They are available on AWS, Azure, and Google Cloud without a Terraform change. You cannot use a custom namespace for a Serverless deployment or a deployment that uses a listener.
+
+To deploy to a custom namespace:
+
+1. Send support the workspace IDs and the namespace names to allow for each workspace. Do not request system namespaces or reuse a namespace across workspaces on the same data plane.
+2. After LangChain provisions the namespaces, start a deployment in the workspace and select **Kubernetes namespace**. If you leave the default selected, the deployment uses the data plane's installation namespace.
+3. Submit the deployment. You cannot change its namespace after creation. To move it, create a new deployment in the target namespace. Delete deployments in a namespace before asking support to remove it from the workspace's allowed list.
 
 ## Use your deployment
 
