@@ -15,6 +15,9 @@ create that IdP group with the listed members before it can sync. With
 
 To change the first cut, edit the dry-run report and pass it back with --plan:
 the user groups in that file are created as written.
+
+--delete-empty REPORT deletes the user groups named in that report that have
+no members, and nothing else. Run it after a sync and before cutover.
 """
 
 import argparse
@@ -257,6 +260,29 @@ def create_user_group(entry):
     return group["id"]
 
 
+def delete_empty(report_path, dry_run):
+    """Delete user groups the report names that have no members; leave every other group alone."""
+    with open(report_path) as f:
+        names = [g["name"] for g in json.load(f)["user_groups"]]
+    existing = {g["name"]: g for g in list_all(USER_GROUPS)}
+    result = {"dry_run": dry_run, "deleted": [], "kept": [], "not_found": []}
+    for name in names:
+        group = existing.get(name)
+        if group is None:
+            result["not_found"].append(name)
+            continue
+        members = list_all(f"{USER_GROUPS}/{group['id']}/members")
+        if members:
+            result["kept"].append({"name": name, "members": len(members)})
+            continue
+        print(f"{'would delete' if dry_run else 'deleting'} {name}", file=sys.stderr)
+        if not dry_run:
+            request("DELETE", f"{USER_GROUPS}/{group['id']}")
+        result["deleted"].append(name)
+    json.dump(result, sys.stdout, indent=2)
+    print()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["scim", "sso", "auto"], default="auto")
@@ -271,10 +297,18 @@ def main():
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
+        "--delete-empty",
+        metavar="REPORT",
+        help="delete the user groups named in this report that have no members",
+    )
+    parser.add_argument(
         "--plan",
         help="report from an earlier dry run; its user groups are created as written",
     )
     args = parser.parse_args()
+    if args.delete_empty:
+        delete_empty(args.delete_empty, args.dry_run)
+        return
 
     info, _ = request("GET", "/api/v1/orgs/current/info")
     sep = info.get("scim_group_name_separator") or ":"
