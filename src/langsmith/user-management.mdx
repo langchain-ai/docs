@@ -9,7 +9,7 @@ import SaasRegionUrls from '/snippets/langsmith/saas-region-urls.mdx';
 
 Organization Admins control who can sign in to a LangSmith organization and what each user can do in its workspaces. This page covers three independent features, all available on the Enterprise plan:
 
-- [Access control](#set-up-access-control): Create custom roles and assign roles to workspace members. Without it, every user has the `Admin` role.
+- [Access control](#set-up-access-control): Create custom organization and workspace roles, and assign roles to members.
 - [SAML SSO](#set-up-saml-sso-for-your-organization) or [OIDC SSO](#set-up-oidc-sso-for-your-organization): Let users sign in through your identity provider (IdP) on LangSmith Cloud. Self-hosted deployments use [OAuth2.0 and OIDC](/langsmith/self-host-sso) instead.
 - [SCIM provisioning](#set-up-scim-for-your-organization): Add, update, and remove users and their roles automatically from your IdP.
 
@@ -25,7 +25,7 @@ RBAC (Role-Based Access Control) is a feature that is only available to Enterpri
 You may find it helpful to read the [Administration overview](/langsmith/administration-overview) page before setting up access control.
 </Check>
 
-LangSmith relies on RBAC to manage user permissions within a [workspace](/langsmith/administration-overview#workspaces). This allows you to control who can access your LangSmith workspace and what they can do within it. Users with the `workspaces:manage` permission can manage workspace settings, and users with the `workspaces:manage-members` permission can add, remove, and update workspace members. The built-in Workspace Admin role includes both permissions.
+LangSmith relies on RBAC to manage user permissions within a [workspace](/langsmith/administration-overview#workspaces). This allows you to control who can access your LangSmith workspace and what they can do within it. Users with `workspaces:settings:manage` or `workspaces:manage` can change workspace settings. The independent `workspaces:manage-members` permission allows adding, removing, and updating workspace members. The built-in Workspace Admin role includes these permissions. Other administrative actions have their own granular grants.
 
 For a complete reference of workspace roles and their permissions, refer to the [Role-based access control](/langsmith/rbac#workspace-roles) guide. For specific operations each role can perform, refer to the [Organization and workspace operations reference](/langsmith/organization-workspace-operations).
 
@@ -37,19 +37,17 @@ By default, LangSmith comes with a set of system roles:
 - `Viewer`: has read-only access to all resources within the workspace.
 - `Editor`: has full permissions except for workspace management (adding/removing users, changing roles, configuring service keys).
 
-If these do not fit your access model, `Organization Admins` can create custom roles to suit your needs.
+[Organization Admins and Organization Operators](/langsmith/rbac#organization-roles) can create custom roles with either organization or workspace scope. Organization roles grant organization-level permissions. Workspace roles control resources within a workspace. Custom organization roles do not grant workspace access.
 
-To create a role, go to **Settings** > **Roles**. Note that new roles that you create will be usable across all workspaces within your organization.
+To create a role, go to **Settings** > **Organization** > **Roles (RBAC)**, click **Create role**, and select a **Scope**. Enter the role name and description, choose permissions, and click **Create**. The scope cannot change after creation.
 
-Click on the **Create Role** button to create a new role. A **Create role** form will open.
-
-![Create Role](/langsmith/images/create-role.png)
-
-Assign permissions for the different LangSmith resources that you want to control access to.
+For permission exclusions and defaults, refer to [Custom roles](/langsmith/rbac#custom-roles).
 
 ### Assign a role to a user
 
-Once you have your roles set up, you can assign them to users. To assign a role to a user, navigate to the `Workspace members` tab in the `Workspaces` section of the [Organization settings page](https://smith.langchain.com/settings)
+Assign an organization role in Organization **Settings** > **Members**, when inviting a member or editing an existing member. New custom organization roles start restricted, so only Organization Admins and Organization Operators can assign them until an administrator removes the restriction.
+
+Organization roles and workspace roles are separate assignments. To assign a workspace role, navigate to the `Workspace members` tab in the `Workspaces` section of the [Organization settings page](https://smith.langchain.com/settings).
 
 Each user will have a **Role** dropdown that you can use to assign a role to them.
 
@@ -126,7 +124,7 @@ For IdP-specific configuration steps, refer to one of the following:
 1. In your IdP: Configure a SAML application with the following details, then copy the metadata URL or XML for step 3.
 
    <Note>
-   The following URLs depend on whether your organization is on the GCP US, GCP EU, GCP APAC, AWS US, or Azure US cloud region. Ensure you select the correct link.
+   The following URLs depend on your LangSmith organization's region, not on the cloud your IdP runs on. To find your region, match the address where you open LangSmith to the [Regions table](/langsmith/cloud#regions). For example, an organization that uses Entra ID and opens LangSmith at `smith.langchain.com` uses the GCP US URLs.
    </Note>
 
    1. Single sign-on URL (or ACS URL):
@@ -143,8 +141,19 @@ For IdP-specific configuration steps, refer to one of the following:
    1. Fill in either the `SAML metadata URL` or `SAML metadata XML`.
    2. Select the `Default workspace role` and `Default workspaces`. New users logging in via SSO will be added to the specified workspaces with the selected role.
 
+      - With [JIT provisioning](#just-in-time-jit-provisioning) on, every new user who signs in through SSO gets this role. Choose the role most users need, such as `Viewer` or `Editor`.
+      - To give specific users a different role, assign roles from IdP groups with [SCIM](#set-up-scim-for-your-organization) or [SSO Groups Sync](#sso-groups-sync-alternative). Both read the role from a group name that follows the [group naming convention](#group-naming-convention).
       - `Default workspace role` and `Default workspaces` are editable. The updated settings will apply to new users only, not existing users.
       - `SAML metadata URL` and `SAML metadata XML` are editable without deleting and recreating the SSO configuration. The new metadata must have the same entity ID as the current configuration. Edit them when cryptographic keys are rotated or expire, or when the metadata URL changes but the IdP stays the same.
+
+### Sign in for the first time
+
+How a user signs in for the first time depends on how they were added to the organization:
+
+- **Not provisioned through SCIM** (for example, added through JIT provisioning): On a first sign-in, email lookup on the sign-in page does not find the user's organization. Open LangSmith from your IdP or use the unique login URL from **Settings** > **Login & Provisioning** > **SSO**.
+- **Provisioned through SCIM**: Any sign-in method works, including opening LangSmith from your IdP, email lookup on the sign-in page, or the unique login URL.
+
+If prompted, the user verifies their email address through the link LangSmith emails them.
 
 ### SAML Attribute Mapping
 
@@ -203,6 +212,10 @@ For additional information, see Microsoft's [documentation](https://learn.micros
 
 4. Update the **Basic SAML Configuration**:
 
+   <Note>
+   Use the row for your LangSmith organization's region. Using Entra ID does not necessarily mean your organization is in the Azure US region. The Azure US URLs apply only if you open LangSmith at `azure.smith.langchain.com`. Refer to [Initial configuration](#initial-configuration) to find your region.
+   </Note>
+
    1. `Identifier (Entity ID)`:
       <SaasRegionUrls prefix="auth" suffix="/auth/v1/sso/saml/metadata" />
 
@@ -212,13 +225,14 @@ For additional information, see Microsoft's [documentation](https://learn.micros
    3. Leave `Relay State`, `Logout Url`, and `Sign on URL` empty.
    4. Click **Save**.
 
-5. Ensure required claims are present with **Namespace**: `http://schemas.xmlsoap.org/ws/2005/05/identity/claims`:
+5. Under **Attributes & Claims**, set the `Unique User Identifier (Name ID)` claim to `user.objectid` and the `Name identifier format` to `Persistent`. If you set up [SCIM](#set-up-scim-for-your-organization), the SCIM `externalId` must match this value. For the requirements, refer to [NameID format](#nameid-format).
+
+6. Ensure the following claims are present with **Namespace**: `http://schemas.xmlsoap.org/ws/2005/05/identity/claims`:
 
    1. `sub`: `user.objectid`.
    2. `emailaddress`: `user.userprincipalname` or `user.mail` (if using the latter, ensure all users have the `Email` field filled in under `Contact Information`).
-   3. (Optional) For SCIM, see the [setup documentation](/langsmith/user-management) for specific instructions about `Unique User Identifier (Name ID)`.
 
-6. On the SAML-based Sign-on page, under **SAML Certificates**, copy the **App Federation Metadata URL**.
+7. On the SAML-based Sign-on page, under **SAML Certificates**, copy the **App Federation Metadata URL**.
 
 **Step 3: Set up LangSmith SSO configuration**
 
@@ -313,6 +327,10 @@ Have a user with access sign in via the unique login URL from **Settings** > **L
 For additional information, see Okta's [documentation](https://help.okta.com/en-us/content/topics/apps/apps_app_integration_wizard_saml.htm).
 
 **Step 1: Create and configure the Okta SAML application**
+
+<Note>
+Use the URLs for your LangSmith organization's region. Refer to [Initial configuration](#initial-configuration) to find your region.
+</Note>
 
 <div id="via-okta-integration-network">
     <b>Via Okta Integration Network (recommended)</b>
@@ -534,17 +552,22 @@ LangSmith maps a group to access by its name:
 Renaming groups is **not** supported via SCIM. Group names are persistent because they must match role names and/or workspace names in LangSmith.
 </Warning>
 
-A group name tells LangSmith which organization role to grant and, optionally, which workspace role to grant in which workspace. Each group name takes one of two forms:
+On self-hosted LangSmith, the [custom organization role version requirement](/langsmith/rbac#custom-roles) applies to both SCIM and SSO group sync.
+
+A group name tells LangSmith which organization role to grant and, optionally, which workspace role to grant in which workspace. Group names use the following forms:
 
 | Group type | Format | Grants |
 | --- | --- | --- |
 | Organization Admin | `<prefix>Organization Admin` or `<prefix>Organization Admins` | `Organization Admin`, plus `Admin` in every workspace |
 | Workspace | `<prefix><org_role><separator><workspace><separator><workspace_role>` | The organization role, plus the workspace role in the named workspace |
+| Custom organization role | `LS<separator><custom_org_role>` | The custom organization role, without workspace access |
+| Custom organization role and workspace | `LS<separator><custom_org_role><separator><workspace><separator><workspace_role>` | The custom organization role, plus the workspace role in the named workspace |
 
 Each part of the format works as follows:
 
-- **`<prefix>`** (optional): Any text before the organization role name, such as `LS:` or `Groups-`.
-- **`<org_role>`**: An organization role name, such as `Organization User`. You can omit the spaces in this part, so `OrganizationUser` matches `Organization User`. This helps with IdPs that disallow spaces in group names.
+- **`<prefix>`** (optional for built-in roles): Any text before a built-in organization role name, such as `LS:` or `Groups-`. Custom organization roles use `LS` followed by the separator instead.
+- **`<org_role>`**: A built-in organization role name, such as `Organization User`. You can omit spaces in built-in names, so `OrganizationUser` matches `Organization User`.
+- **`<custom_org_role>`**: The display name of an existing custom organization role. Custom names match case-insensitively, ignore surrounding whitespace, and preserve internal spaces. Custom organization roles require the `LS` prefix followed by the configured separator, unlike built-in organization roles. Create the role in LangSmith before provisioning its group.
 - **`<separator>`**: A colon (`:`) by default. You can [configure a custom separator](#configure-custom-separator) for your organization.
 - **`<workspace>`**: The workspace name as it appears in LangSmith. Spaces are literal characters here, so `ProdTeam` does not match `Prod Team`. If the workspace name contains the separator, such as `my-team` with separator `-`, LangSmith tries every possible split to find a valid workspace and role.
 - **`<workspace_role>`**: A workspace role name: `Admin`, `Editor`, `Viewer`, or the name of a [custom role](/langsmith/rbac#custom-roles). Matching ignores case, but spaces are literal characters here too. The full UI label, such as `Workspace Editor`, does not match. With SCIM, LangSmith rejects a group whose role name does not match, and your IdP reports a provisioning error for that group. With [SSO Groups Sync](#sso-groups-sync-alternative), LangSmith skips the group and reports no error.
@@ -624,10 +647,18 @@ Once SCIM is running, LangSmith applies the following rules: Role precedence dec
 
 #### Role precedence
 
-When a user belongs to multiple groups for the same workspace, the following precedence applies:
+SCIM and SSO Groups Sync resolve organization roles and workspace roles independently. Each user receives one organization role and one direct role per workspace, rather than a union of the permissions from every matching role.
 
-1. **Organization Admin groups** take highest precedence. Users in these groups will be `Admin` in all workspaces.
-2. **Most recently created workspace-specific group** takes precedence over other workspace groups.
+| Scope | Precedence, highest first |
+|-------|---------------------------|
+| Organization | Organization Admin, Organization Operator, custom organization role, Organization User, Organization Viewer, Organization Restricted |
+| Workspace | Workspace Admin, custom workspace role, Workspace Editor, Workspace Viewer |
+
+For multiple custom roles at the same scope, the case-insensitive display name sorts A–Z, with the lowest role ID breaking ties. Group creation time does not affect precedence. Organization Admin still grants Workspace Admin in every workspace.
+
+Renaming a custom role can change which role wins at the next sync. Existing SCIM groups retain their stored role mappings after a role rename. For SSO Groups Sync, update the IdP group names to match the new role name.
+
+In self-hosted LangSmith versions before v0.18, SCIM instead selected the custom role from the most recently created group, and SSO Groups Sync used the order of groups in the token claim.
 
 <Note>
 When a group is deleted or a user is removed from a group, their access is updated according to their remaining group membership, following the precedence rules.
@@ -891,7 +922,7 @@ SSO Groups Sync is a simpler alternative to [SCIM](#set-up-scim-for-your-organiz
 
 #### When to use SSO Groups Sync vs. SCIM
 
-SSO Groups Sync and SCIM can technically coexist (each only manages identities tagged with its own provisioning method), but we recommend choosing **one mechanism per organization**, not both, to avoid confusing precedence behavior.
+SSO Groups Sync and SCIM can technically coexist, but neither is limited to the assignments it created. SCIM can take over any assignment, including one that SSO Groups Sync manages. SSO Groups Sync leaves SCIM-managed assignments unchanged. We recommend choosing **one mechanism per organization**, not both, to avoid confusing precedence behavior.
 
 | | SSO Groups Sync | SCIM |
 | --- | --- | --- |
@@ -995,7 +1026,7 @@ Google's SAML SSO does not natively emit Google Group memberships as a SAML attr
 
 #### Group naming examples
 
-Group names follow the [SCIM naming convention](#group-naming-convention). The `<workspace_role>` segment accepts both built-in roles and [custom workspace roles](/langsmith/rbac#custom-roles) by name.
+Group names follow the [SCIM naming convention](#group-naming-convention), including custom organization roles with the required `LS` prefix. The `<workspace_role>` segment accepts both built-in and [custom workspace roles](/langsmith/rbac#custom-roles) by name.
 
 | Intent | Example group name |
 | --- | --- |
@@ -1010,7 +1041,8 @@ Group names follow the [SCIM naming convention](#group-naming-convention). The `
 - **Naming convention**: Group names follow the same format as SCIM (e.g., `LS:Organization Admins` for org admins, `LS:Organization User:Production:Editor` for workspace-scoped). See [Group naming convention](#group-naming-convention) for the full format. The separator is configured per-org via [`scim_group_name_separator`](#configure-custom-separator), which you can set only through the API, and is shared with SCIM.
 - **Malformed group names**: Group names that do not match the convention are skipped silently (logged) and do not block login for valid groups. A group that matches a [synced user group](/langsmith/user-groups#sync-user-group-members-from-your-identity-provider) is not skipped. It adds the user to that user group.
 - **Login gate**: When **Require matching group to sign in** is enabled and the SSO token contains zero matching groups, login is blocked and the user sees a Forbidden page. If every user is blocked, check that the groups attribute reaches LangSmith (for SAML on cloud, see [SAML Attribute Mapping](#saml-attribute-mapping)). A group that matches a synced user group counts as a matching group.
-- **Precedence**: SSO Groups Sync does not modify SCIM-sourced, manually assigned, or JIT-provisioned memberships. It is fully authoritative for its own assignments and replaces them on each login based on the token's group membership.
+- **Precedence**: SSO Groups Sync leaves SCIM-managed assignments unchanged. At sign-in, a matching IdP role group can replace an organization or workspace role assigned manually or through JIT provisioning. SSO Groups Sync then manages that assignment and can revoke it if the user no longer matches a group that grants the role. Revoking the organization membership also removes the user's workspace memberships and personal access tokens in that organization.
+- **Role conflicts**: Organization and workspace roles use the same [role precedence](#role-precedence) as SCIM, including custom roles.
 - **Org admin propagation**: If a user receives an org admin role from their groups, they are granted workspace admin in all workspaces (same as SCIM behavior).
 
 #### Things to note

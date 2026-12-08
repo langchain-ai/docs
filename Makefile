@@ -6,12 +6,12 @@ all: help
 dev:
 	@echo "Starting development mode..."
 	npm install
-	PYTHONPATH=$(CURDIR) uv run pipeline dev
+	PYTHONPATH="$(CURDIR)" uv run pipeline dev
 
 build:
 	@echo "Building documentation..."
 	npm install
-	PYTHONPATH=$(CURDIR) uv run pipeline build
+	PYTHONPATH="$(CURDIR)" uv run pipeline build
 
 # Offline zip via Mintlify (https://www.mintlify.com/docs/deploy/export).
 # Must run from build/: docs.json paths are oss/python/... and oss/javascript/... but sources live under src/oss/... until the pipeline emits build/oss/{python,javascript}/...
@@ -209,8 +209,8 @@ check-openapi: build
 code-snippets:
 	@echo "Extracting code snippets..."
 	@mkdir -p src/code-samples-generated
-	@PYTHONPATH=$(CURDIR) python scripts/extract_code_snippets.py
-	@PYTHONPATH=$(CURDIR) python scripts/generate_code_snippet_mdx.py
+	@PYTHONPATH="$(CURDIR)" python scripts/extract_code_snippets.py
+	@PYTHONPATH="$(CURDIR)" python scripts/generate_code_snippet_mdx.py
 
 # Run code samples. By default runs all; pass FILES to test specific paths.
 #   make test-code-samples
@@ -223,7 +223,7 @@ code-snippets:
 # experiment-runs-query-*) stay serialized within their group.
 test-code-samples:
 	@if [ -f src/code-samples/package.json ]; then (cd src/code-samples && npm install --silent); fi
-	@FILES="$(FILES)" PYTHONPATH=$(CURDIR) uv run python scripts/test_code_samples.py
+	@FILES="$(FILES)" PYTHONPATH="$(CURDIR)" uv run python scripts/test_code_samples.py
 
 # Run code samples with LangSmith tracing, update public share links in
 # src/code-samples/trace-links.json, then regenerate snippet MDX so docs show
@@ -238,12 +238,12 @@ update-code-sample-traces:
 	@CODE_SAMPLE_TRACING=1 \
 	LANGSMITH_PROJECT="$${LANGSMITH_PROJECT:-docs-code-samples}" \
 	FILES="$(FILES)" \
-	PYTHONPATH=$(CURDIR) uv run python scripts/test_code_samples.py
+	PYTHONPATH="$(CURDIR)" uv run python scripts/test_code_samples.py
 	@$(MAKE) code-snippets
 
 # Check that all @[ref] cross-references in source files resolve against link_map.py
 check-cross-refs:
-	@PYTHONPATH=$(CURDIR) uv run python scripts/check_cross_refs.py
+	@PYTHONPATH="$(CURDIR)" uv run python scripts/check_cross_refs.py
 
 # Report files in src/ that nothing uses (pages excluded). See scripts/check_orphaned_files.py
 check-orphans:

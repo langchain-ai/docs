@@ -3,9 +3,6 @@ type: documentation metadata workflow
 title: Integration Listing Automation
 description: How integration metadata becomes hosted or external listings, generated download tables, and the Python provider overview. Covers URL safety, ownership boundaries, scheduled refreshes, and CI validation.
 tags: [integrations, documentation, metadata, automation, validation]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-8bdd8b6031ea08044f515d8c
     resource: repo://.agents/skills/submit-integration/SKILL.md
@@ -13,6 +10,8 @@ sources:
     resource: repo://.github/ISSUE_TEMPLATE/06-integration-submission.yml
   - id: openwiki-source-1bf310cf2d4f8606635de732
     resource: repo://.github/workflows/check-external-doc-links.yml
+  - id: openwiki-source-67b847f2c6d57526390e4981
+    resource: repo://.github/workflows/check-integration-repos.yml
   - id: openwiki-source-164e2da859b5277df81c7d94
     resource: repo://.github/workflows/ci.yml
   - id: openwiki-source-1ca506cf29eca9b87a087220
@@ -21,10 +20,14 @@ sources:
     resource: repo://.github/workflows/integration-submission.yml
   - id: openwiki-source-4de47c60d7e3210385c34d35
     resource: repo://.github/workflows/update-package-downloads.yml
+  - id: openwiki-source-79442ab91a322ea32d40eebf
+    resource: repo://.robin/auto-approve-rules/integration-listings.md
   - id: openwiki-source-e52f38a56cc76188818237f7
     resource: repo://packages.yml
   - id: openwiki-source-0539c4d1a36abb10d1ed2fa9
     resource: repo://pipeline/tools/partner_pkg_table.py
+  - id: openwiki-source-bbd7fe20e2563e842ee80a78
+    resource: repo://scripts/check_integration_repos.py
   - id: openwiki-source-ac5a96b2eaef63c5d8d74d9a
     resource: repo://scripts/check-legacy-doc-links.sh
   - id: openwiki-source-0d19fa2f26e6485d05a6b929
@@ -41,7 +44,10 @@ sources:
     resource: repo://src/oss/contributing/publish-langchain.mdx
   - id: openwiki-source-7be0fdefc402d868b9f2fdca
     resource: repo://tests/unit_tests/test_refresh_integration_downloads.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-07T08:08:02.485Z
 ---
 
 # Integration Listing Automation
@@ -196,6 +202,29 @@ flowchart TD
 This workflow separates read-only generation from the job permitted to write a branch and pull request.
 
 The package refresher detects duplicate package names, avoids refetching a package updated in the previous 24 hours, records a missing Pepy badge as zero, and timestamps refreshed records. The same scheduled workflow also looks for external entries at the 50,000-download threshold. It is a dry run without both `LINEAR_API_KEY` and `LINEAR_TEAM_KEY`; with both configured, it creates Linear follow-up only after searching by a stable title fragment so changing counts do not create duplicate open issues.
+
+## Weekly repository/link evidence cleanup is a separate flow
+
+`check-integration-repos.yml` is not another way to submit a listing. It runs Mondays at 09:15 UTC (or by manual dispatch), scans the `repo` values already recorded in `packages.yml`, and uses `scripts/check_integration_repos.py` to classify evidence. First-party `langchain-ai/*` packages are skipped. A missing GitHub repository is not enough to remove a third-party integration: the checker looks for a live replacement on PyPI project URLs, the npm `repository` field, or an external `docs_url`; it also preserves entries with a live GitLab project or partner documentation. A discovered third-party GitHub replacement can update `packages.yml` and listing hrefs. Permanent documentation redirects (301/308) can update the external URL and matching links.
+
+Only when no live GitHub, GitLab, or partner-docs home remains does the checker fully delist the package from `packages.yml`, matching external YAML rows, download-table rows, and an unshared provider card. Network failures are reported as errors rather than treated as proof of a dead integration. This is evidence-based maintenance of existing records, not privileged issue-text execution and not the maintainer-authorized submission flow above.
+
+When changes exist, the workflow snapshots the generated edits, restores or creates the standing `chore/dead-integration-repos` branch, and either appends to its existing repository PR or force-pushes and opens a new **draft** PR. It includes an evidence table and does nothing when the scan produces no changes. Review this PR as a cleanup proposal; do not apply `integration-run` to make it process an issue.
+
+```mermaid
+flowchart TD
+    Weekly["Monday scan or manual dispatch"] --> RepoScan["Check packages.yml repository links"]
+    RepoScan --> Evidence{"Alternate live evidence?"}
+    Evidence -- "Replacement GitHub" --> Retarget["Update repo and listing hrefs"]
+    Evidence -- "GitLab or partner docs" --> Attention["Report attention; keep listing"]
+    Evidence -- "None" --> Delist["Remove package and associated listing surfaces"]
+    Retarget --> Draft["Update standing draft PR"]
+    Attention --> Draft
+    Delist --> Draft
+    RepoScan -- "No changes" --> NoDraft["No PR"]
+```
+
+This lifecycle is deliberately isolated from the issue workflow: untrusted issue text can only reach privileged submission automation after maintainer authorization, while the weekly scan operates on checked-in package metadata.
 
 ## External-contributor PR policy
 
