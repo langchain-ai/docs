@@ -1,0 +1,779 @@
+---
+title: Interrupt patterns
+description: Common human-in-the-loop patterns with LangGraph interrupts, including approvals, tool review, and validation.
+sidebarTitle: Patterns
+---
+
+import LanggraphInterruptsMultiplePy from '/snippets/code-samples/langgraph-interrupts-multiple-py.mdx';
+import LanggraphInterruptsHitlStreamPy from '/snippets/code-samples/langgraph-interrupts-hitl-stream-py.mdx';
+import LanggraphInterruptsHitlStreamJs from '/snippets/code-samples/langgraph-interrupts-hitl-stream-js.mdx';
+import LanggraphInterruptsApprovalPy from '/snippets/code-samples/langgraph-interrupts-approval-py.mdx';
+import LanggraphInterruptsReviewPy from '/snippets/code-samples/langgraph-interrupts-review-py.mdx';
+import LanggraphInterruptsValidateConditionalEdgePatternPy from '/snippets/code-samples/langgraph-interrupts-validate-conditional-edge-pattern-py.mdx';
+import LanggraphInterruptsValidateConditionalEdgePatternJs from '/snippets/code-samples/langgraph-interrupts-validate-conditional-edge-pattern-js.mdx';
+import LanggraphInterruptsValidateConditionalEdgePy from '/snippets/code-samples/langgraph-interrupts-validate-conditional-edge-py.mdx';
+
+Interrupts unlock pause-and-wait workflows. This page covers common patterns built on [`interrupt()`](/oss/langgraph/interrupts). For the primitive contract (pause, resume, response schemas, and rules), see [Interrupts](/oss/langgraph/interrupts).
+
+For policy-driven tool approval on LangChain agents, see [Human-in-the-loop](/oss/langchain/human-in-the-loop).
+
+## Patterns
+
+- [Stream with human-in-the-loop interrupts](#stream-with-human-in-the-loop-hitl-interrupts)
+- [Handling multiple interrupts](#handling-multiple-interrupts)
+- [Approve or reject](#approve-or-reject)
+- [Review and edit state](#review-and-edit-state)
+- [Interrupts in tools](#interrupts-in-tools)
+- [Validating human input](#validating-human-input)
+
+### Stream with human-in-the-loop (HITL) interrupts
+
+When building interactive agents with human-in-the-loop workflows, you can use [event streaming](/oss/langgraph/event-streaming) to consume message chunks and state snapshots concurrently while handling interrupts.
+
+Use the typed projections returned by `graph.stream_events(..., version="v3")` in a loop until the run finishes:
+- Stream AI responses token-by-token via `stream.messages`
+- Observe per-step state snapshots via `stream.values`
+- Detect interrupts via `stream.interrupted` and read their payloads from `stream.interrupts`
+- Resume execution by calling `stream_events` again with `Command(resume=...)` and repeat until `stream.interrupted` is false
+
+:::python
+<LanggraphInterruptsHitlStreamPy />
+
+- **`stream.messages`**: Chat-model output as content blocks; iterate each `message.text` for token deltas. For nested subgraphs, read message chunks from `stream.subgraphs[*].messages`.
+- **`stream.values`**: Full state snapshots after each step
+- **`stream.interrupted` / `stream.interrupts`**: After each run, check whether the graph paused; read payloads from `stream.interrupts`
+- **`Command(resume=...)`**: Pass as the next `stream_events` input to resume; loop until the run completes without interrupting
+:::
+
+:::js
+<LanggraphInterruptsHitlStreamJs />
+
+- **`stream.messages`**: Chat-model output as content blocks; iterate `message.text` for token deltas. For nested subgraphs, read message chunks from `stream.subgraphs[*].messages`.
+- **`stream.values`**: Full state snapshots after each step
+- **`stream.interrupted` / `stream.interrupts`**: After each run, check whether the graph paused; read payloads from `stream.interrupts`
+- **`Command(resume=...)`**: Pass as the next `streamEvents` input to resume; loop until the run completes without interrupting
+:::
+
+### Handling multiple interrupts
+
+When parallel branches interrupt simultaneously (for example, fan-out to multiple nodes that each call `interrupt()`), you may need to resume multiple interrupts in a single invocation.
+When resuming multiple interrupts with a single invocation, map each interrupt ID to its resume value.
+This ensures each response is paired with the correct interrupt at runtime.
+
+:::python
+
+<LanggraphInterruptsMultiplePy />
+
+:::
+
+:::js
+```typescript
+import {
+  Annotation,
+  Command,
+  END,
+  INTERRUPT,
+  MemorySaver,
+  START,
+  StateGraph,
+  interrupt,
+  isInterrupted,
+} from "@langchain/langgraph";
+
+const State = Annotation.Root({
+  vals: Annotation<string[]>({
+    reducer: (left, right) =>
+      left.concat(Array.isArray(right) ? right : [right]),
+    default: () => [],
+  }),
+});
+
+function nodeA(_state: typeof State.State) {
+  const answer = interrupt("question_a") as string;
+  return { vals: [`a:${answer}`] };
+}
+
+function nodeB(_state: typeof State.State) {
+  const answer = interrupt("question_b") as string;
+  return { vals: [`b:${answer}`] };
+}
+
+const graph = new StateGraph(State)
+  .addNode("a", nodeA)
+  .addNode("b", nodeB)
+  .addEdge(START, "a")
+  .addEdge(START, "b")
+  .addEdge("a", END)
+  .addEdge("b", END)
+  .compile({ checkpointer: new MemorySaver() });
+
+const config = { configurable: { thread_id: "1" } };
+
+async function main() {
+  // Step 1: invoke - both parallel nodes hit interrupt() and pause
+  const interruptedResult = await graph.invoke({ vals: [] }, config);
+  console.log(interruptedResult);
+  /*
+  {
+    vals: [],
+    __interrupt__: [
+      { id: '...', value: 'question_a' },
+      { id: '...', value: 'question_b' }
+    ]
+  }
+  */
+
+  // Step 2: resume all pending interrupts at once
+  const resumeMap: Record<string, string> = {};
+  if (isInterrupted(interruptedResult)) {
+    for (const i of interruptedResult[INTERRUPT]) {
+      if (i.id != null) {
+        resumeMap[i.id] = `answer for ${i.value}`;
+      }
+    }
+  }
+  const result = await graph.invoke(new Command({ resume: resumeMap }), config);
+
+  console.log("Final state:", result);
+  //> Final state: { vals: ['a:answer for question_a', 'b:answer for question_b'] }
+}
+
+main().catch(console.error);
+```
+:::
+
+### Approve or reject
+
+One of the most common uses of interrupts is to pause before a critical action and ask for approval. For example, you might want to ask a human to approve an API call, a database change, or any other important decision.
+
+:::python
+```python
+from typing import Literal
+from langgraph.types import interrupt, Command
+
+def approval_node(state: State) -> Command[Literal["proceed", "cancel"]]:
+    # Pause execution; payload shows up on stream.interrupts (with stream_events) or result["__interrupt__"] (with invoke)
+    is_approved = interrupt({
+        "question": "Do you want to proceed with this action?",
+        "details": state["action_details"]
+    })
+
+    # Route based on the response
+    if is_approved:
+        return Command(goto="proceed")  # Runs after the resume payload is provided
+    else:
+        return Command(goto="cancel")
+```
+:::
+
+:::js
+```typescript
+import { interrupt, Command } from "@langchain/langgraph";
+
+const approvalNode: typeof State.Node = (state) => {
+  // Pause execution; payload surfaces in result.__interrupt__
+  const isApproved = interrupt({
+    question: "Do you want to proceed?",
+    details: state.actionDetails
+  });
+
+  // Route based on the response
+  if (isApproved) {
+    return new Command({ goto: "proceed" }); // Runs after the resume payload is provided
+  } else {
+    return new Command({ goto: "cancel" });
+  }
+}
+```
+:::
+
+:::python
+When you resume the graph, pass `True` to approve or `False` to reject:
+```python
+# To approve
+graph.stream_events(Command(resume=True), config=config, version="v3").output
+
+# To reject
+graph.stream_events(Command(resume=False), config=config, version="v3").output
+```
+:::
+
+:::js
+When you resume the graph, pass `true` to approve or `false` to reject:
+```typescript
+// To approve
+await graph.invoke(new Command({ resume: true }), config);
+
+// To reject
+await graph.invoke(new Command({ resume: false }), config);
+```
+:::
+
+<Accordion title="Full example">
+    :::python
+
+    <LanggraphInterruptsApprovalPy />
+
+    :::
+
+    :::js
+
+    ```typescript
+    import {
+      Command,
+      MemorySaver,
+      START,
+      END,
+      StateGraph,
+      StateSchema,
+      interrupt,
+    } from "@langchain/langgraph";
+    import * as z from "zod";
+
+    const State = new StateSchema({
+      actionDetails: z.string(),
+      status: z.enum(["pending", "approved", "rejected"]).nullable(),
+    });
+
+    const graphBuilder = new StateGraph(State)
+      .addNode("approval", async (state) => {
+        // Expose details so the caller can render them in a UI
+        const decision = interrupt({
+          question: "Approve this action?",
+          details: state.actionDetails,
+        });
+        return new Command({ goto: decision ? "proceed" : "cancel" });
+      }, { ends: ['proceed', 'cancel'] })
+      .addNode("proceed", () => ({ status: "approved" }))
+      .addNode("cancel", () => ({ status: "rejected" }))
+      .addEdge(START, "approval")
+      .addEdge("proceed", END)
+      .addEdge("cancel", END);
+
+    // Use a more durable checkpointer in production
+    const checkpointer = new MemorySaver();
+    const graph = graphBuilder.compile({ checkpointer });
+
+    const config = { configurable: { thread_id: "approval-123" } };
+    const initial = await graph.invoke(
+      { actionDetails: "Transfer $500", status: "pending" },
+      config,
+    );
+    console.log(initial.__interrupt__);
+    // [{ value: { question: ..., details: ... } }]
+
+    // Resume with the decision; true routes to proceed, false to cancel
+    const resumed = await graph.invoke(new Command({ resume: true }), config);
+    console.log(resumed.status); // -> "approved"
+    ```
+    :::
+
+</Accordion>
+
+### Review and edit state
+
+Sometimes you want to let a human review and edit part of the graph state before continuing. This is useful for correcting LLMs, adding missing information, or making adjustments.
+
+:::python
+```python
+from langgraph.types import interrupt
+
+def review_node(state: State):
+    # Pause and show the current content for review (payload surfaces on stream.interrupts)
+    edited_content = interrupt({
+        "instruction": "Review and edit this content",
+        "content": state["generated_text"]
+    })
+
+    # Update the state with the edited version
+    return {"generated_text": edited_content}
+```
+:::
+
+:::js
+```typescript
+import { interrupt } from "@langchain/langgraph";
+
+const reviewNode: typeof State.Node = (state) => {
+  // Pause and show the current content for review (surfaces in result.__interrupt__)
+  const editedContent = interrupt({
+    instruction: "Review and edit this content",
+    content: state.generatedText
+  });
+
+  // Update the state with the edited version
+  return { generatedText: editedContent };
+}
+```
+:::
+
+When resuming, provide the edited content:
+
+:::python
+```python
+graph.stream_events(
+    Command(resume="The edited and improved text"),  # Value becomes the return from interrupt()
+    config=config,
+    version="v3",
+).output
+```
+:::
+
+:::js
+```typescript
+await graph.invoke(
+  new Command({ resume: "The edited and improved text" }), // Value becomes the return from interrupt()
+  config
+);
+```
+:::
+
+<Accordion title="Full example">
+    :::python
+
+    <LanggraphInterruptsReviewPy />
+
+    :::
+
+    :::js
+
+    ```typescript
+    import {
+      Command,
+      MemorySaver,
+      START,
+      END,
+      StateGraph,
+      StateSchema,
+      interrupt,
+    } from "@langchain/langgraph";
+    import * as z from "zod";
+
+    const State = new StateSchema({
+      generatedText: z.string(),
+    });
+
+    const builder = new StateGraph(State)
+      .addNode("review", async (state) => {
+        // Ask a reviewer to edit the generated content
+        const updated = interrupt({
+          instruction: "Review and edit this content",
+          content: state.generatedText,
+        });
+        return { generatedText: updated };
+      })
+      .addEdge(START, "review")
+      .addEdge("review", END);
+
+    const checkpointer = new MemorySaver();
+    const graph = builder.compile({ checkpointer });
+
+    const config = { configurable: { thread_id: "review-42" } };
+    const initial = await graph.invoke({ generatedText: "Initial draft" }, config);
+    console.log(initial.__interrupt__);
+    // [{ value: { instruction: ..., content: ... } }]
+
+    // Resume with the edited text from the reviewer
+    const finalState = await graph.invoke(
+      new Command({ resume: "Improved draft after review" }),
+      config,
+    );
+    console.log(finalState.generatedText); // -> "Improved draft after review"
+    ```
+    :::
+
+</Accordion>
+
+### Interrupts in tools
+
+Place @[`interrupt`] inside a tool when that tool should pause for approval whenever it runs. For policy-driven tool approval on LangChain agents (approve, edit, reject by tool name), prefer [Human-in-the-loop](/oss/langchain/human-in-the-loop) middleware, which builds on the same primitive.
+
+First, define a tool that uses @[`interrupt`]:
+
+:::python
+```python
+from langchain.tools import tool
+from langgraph.types import interrupt
+
+@tool
+def send_email(to: str, subject: str, body: str):
+    """Send an email to a recipient."""
+
+    # Pause before sending; payload surfaces on stream.interrupts when using event streaming
+    response = interrupt({
+        "action": "send_email",
+        "to": to,
+        "subject": subject,
+        "body": body,
+        "message": "Approve sending this email?"
+    })
+
+    if response.get("action") == "approve":
+        # Resume value can override inputs before executing
+        final_to = response.get("to", to)
+        final_subject = response.get("subject", subject)
+        final_body = response.get("body", body)
+        return f"Email sent to {final_to} with subject '{final_subject}'"
+    return "Email cancelled by user"
+```
+:::
+
+:::js
+```typescript
+import { tool } from "@langchain/core/tools";
+import { interrupt } from "@langchain/langgraph";
+import * as z from "zod";
+
+const sendEmailTool = tool(
+  async ({ to, subject, body }) => {
+    // Pause before sending; payload surfaces in result.__interrupt__
+    const response = interrupt({
+      action: "send_email",
+      to,
+      subject,
+      body,
+      message: "Approve sending this email?",
+    });
+
+    if (response?.action === "approve") {
+      // Resume value can override inputs before executing
+      const finalTo = response.to ?? to;
+      const finalSubject = response.subject ?? subject;
+      const finalBody = response.body ?? body;
+      return `Email sent to ${finalTo} with subject '${finalSubject}'`;
+    }
+    return "Email cancelled by user";
+  },
+  {
+    name: "send_email",
+    description: "Send an email to a recipient",
+    schema: z.object({
+      to: z.string(),
+      subject: z.string(),
+      body: z.string(),
+    }),
+  },
+);
+```
+:::
+
+This approach is useful when you want the approval logic to live with the tool itself, making it reusable across different parts of your graph. The LLM can call the tool naturally, and the interrupt will pause execution whenever the tool is invoked, allowing you to approve, edit, or cancel the action.
+
+<Accordion title="Full example">
+    :::python
+
+    ```python
+    import sqlite3
+    import operator
+    from typing import TypedDict, Annotated, Literal
+    from langchain.tools import tool
+    from langchain_anthropic import ChatAnthropic
+    from langgraph.checkpoint.sqlite import SqliteSaver
+    from langgraph.graph import StateGraph, START, END
+    from langgraph.types import Command, interrupt
+    from langchain.messages import AnyMessage, SystemMessage, ToolMessage
+
+
+    class AgentState(TypedDict):
+        messages: Annotated[list[AnyMessage], operator.add]
+
+
+    @tool
+    def send_email(to: str, subject: str, body: str):
+        """Send an email to a recipient."""
+
+        # Pause before sending; payload surfaces on stream.interrupts when using event streaming
+        response = interrupt({
+            "action": "send_email",
+            "to": to,
+            "subject": subject,
+            "body": body,
+            "message": "Approve sending this email?",
+        })
+
+        if response.get("action") == "approve":
+            final_to = response.get("to", to)
+            final_subject = response.get("subject", subject)
+            final_body = response.get("body", body)
+
+            # Actually send the email (your implementation here)
+            print(f"[send_email] to={final_to} subject={final_subject} body={final_body}")
+            return f"Email sent to {final_to}"
+
+        return "Email cancelled by user"
+
+
+    model = ChatAnthropic(model="claude-sonnet-4-6").bind_tools([send_email])
+    tools_by_name = {"send_email": send_email}
+
+
+    def agent_node(state: AgentState):
+        # LLM may decide to call the tool; interrupt pauses before sending
+        result = model.invoke(state["messages"])
+        return {"messages": [result]}
+
+    def tool_node(state: AgentState):
+        """Performs the tool call"""
+        result = []
+        for tool_call in state["messages"][-1].tool_calls:
+            tool = tools_by_name[tool_call["name"]]
+            observation = tool.invoke(tool_call["args"])
+            result.append(ToolMessage(content=observation, tool_call_id=tool_call["id"]))
+        return {"messages": result}
+
+    def should_continue(state: AgentState) -> Literal["tool_node", END]:
+        """Decide if we should continue the loop or stop based upon whether the LLM made a tool call"""
+        messages = state["messages"]
+        last_message = messages[-1]
+
+        if last_message.tool_calls:
+            return "tool_node"
+        return END
+
+    builder = StateGraph(AgentState)
+    builder.add_node("agent", agent_node)
+    builder.add_node("tool_node", tool_node)
+
+    builder.add_edge(START, "agent")
+    builder.add_conditional_edges("agent", should_continue, ["tool_node", END])  # Routes to "tools" or END
+    builder.add_edge("tool_node", "agent")  # Loop back after tools
+
+    checkpointer = SqliteSaver(
+        sqlite3.connect("tool-approval.db", check_same_thread=False)
+    )
+    graph = builder.compile(checkpointer=checkpointer)
+
+    config = {"configurable": {"thread_id": "email-workflow"}}
+    initial = graph.stream_events(
+        {
+            "messages": [
+                {"role": "user", "content": "Send an email to alice@example.com about the meeting"}
+            ]
+        },
+        config=config,
+        version="v3",
+    )
+    initial.output  # drive the stream to completion
+    print(initial.interrupts)  # -> (Interrupt(value={'action': 'send_email', ...}),)
+
+    # Resume with approval and optionally edited arguments
+    resumed = graph.stream_events(
+        Command(resume={"action": "approve", "subject": "Updated subject"}),
+        config=config,
+        version="v3",
+    )
+    print(resumed.output["messages"][-1])  # -> Tool result returned by send_email
+    ```
+    :::
+
+    :::js
+
+    ```typescript
+    import { tool } from "@langchain/core/tools";
+    import { ChatAnthropic } from "@langchain/anthropic";
+    import {
+      Command,
+      MemorySaver,
+      START,
+      END,
+      StateGraph,
+      StateSchema,
+      MessagesValue,
+      interrupt,
+    } from "@langchain/langgraph";
+    import { ToolNode } from "@langchain/langgraph/prebuilt";
+    import { AIMessage } from "@langchain/core/messages";
+    import * as z from "zod";
+
+    const sendEmailTool = tool(
+      async ({ to, subject, body }) => {
+        // Pause before sending; payload surfaces in result.__interrupt__
+        const response = interrupt({
+          action: "send_email",
+          to,
+          subject,
+          body,
+          message: "Approve sending this email?",
+        });
+
+        if (response?.action === "approve") {
+          const finalTo = response.to ?? to;
+          const finalSubject = response.subject ?? subject;
+          const finalBody = response.body ?? body;
+          console.log("[sendEmailTool]", finalTo, finalSubject, finalBody);
+          return `Email sent to ${finalTo}`;
+        }
+        return "Email cancelled by user";
+      },
+      {
+        name: "send_email",
+        description: "Send an email to a recipient",
+        schema: z.object({
+          to: z.string(),
+          subject: z.string(),
+          body: z.string(),
+        }),
+      },
+    );
+
+    const model = new ChatAnthropic({ model: "claude-sonnet-4-6" }).bindTools([sendEmailTool]);
+    const toolNode = new ToolNode([sendEmailTool]);
+
+    const State = new StateSchema({
+      messages: MessagesValue,
+    });
+
+    const agent: typeof State.Node = async (state) => {
+      // LLM may decide to call the tool; interrupt pauses before sending
+      const response = await model.invoke(state.messages);
+      return { messages: [response] };
+    };
+
+    const shouldContinue = (state: typeof State.State) => {
+      // Route to the tools node if the LLM made a tool call
+      const lastMessage = state.messages.at(-1);
+      if (AIMessage.isInstance(lastMessage) && lastMessage.tool_calls?.length) {
+        return "tools";
+      }
+      return END;
+    };
+
+    const graphBuilder = new StateGraph(State)
+      .addNode("agent", agent)
+      .addNode("tools", toolNode)
+      .addEdge(START, "agent")
+      .addConditionalEdges("agent", shouldContinue, ["tools", END])
+      .addEdge("tools", "agent"); // Loop back after tools
+
+    const checkpointer = new MemorySaver();
+    const graph = graphBuilder.compile({ checkpointer });
+
+    const config = { configurable: { thread_id: "email-workflow" } };
+    const initial = await graph.invoke(
+      {
+        messages: [
+          { role: "user", content: "Send an email to alice@example.com about the meeting" },
+        ],
+      },
+      config,
+    );
+    console.log(initial.__interrupt__); // -> [{ value: { action: 'send_email', ... } }]
+
+    // Resume with approval and optionally edited arguments
+    const resumed = await graph.invoke(
+      new Command({
+        resume: { action: "approve", subject: "Updated subject" },
+      }),
+      config,
+    );
+    console.log(resumed.messages.at(-1)); // -> Tool result returned by send_email
+    ```
+    :::
+
+</Accordion>
+
+### Validating human input
+
+Sometimes you need to validate input from humans and re-prompt if the value is invalid. The recommended approach is to call `interrupt()` **once per node invocation**, return from the node with the error message stored in state, and use a **conditional edge** to loop back to the node until a valid value is provided.
+
+<Warning>
+
+**Avoid `while True` + `interrupt()` loops inside a single node.** Because the node re-runs from the beginning on every resume (see [Rules of interrupts](/oss/langgraph/interrupts#rules-of-interrupts)), a loop that calls `interrupt()` multiple times causes each resume to replay all previous iterations: the first resume replays 1 iteration, the second replays 2, and so on.
+
+</Warning>
+
+:::python
+The correct pattern:
+
+1. Store the re-prompt question in state (e.g. `pending_question`).
+2. In the node, call `interrupt()` **exactly once**, passing the current question from state.
+3. If the answer is invalid, return the updated `pending_question` so the next invocation re-prompts.
+4. Use `add_conditional_edges` to route back to the node until a valid value is collected.
+
+<LanggraphInterruptsValidateConditionalEdgePatternPy />
+
+In this example, an invalid answer causes the node to return the updated question. During the same graph run, the conditional edge invokes the node again, and this new invocation pauses at `interrupt()`. On a later resume, the node still restarts from the beginning, so any code before `interrupt()` runs again. See [Rules of interrupts](/oss/langgraph/interrupts#rules-of-interrupts).
+
+:::
+
+:::js
+The correct pattern:
+
+1. Store the re-prompt question in state (e.g. `pendingQuestion`).
+2. In the node, call `interrupt()` **exactly once**, passing the current question from state.
+3. If the answer is invalid, return the updated `pendingQuestion` so the next invocation re-prompts.
+4. Use `addConditionalEdges` to route back to the node until a valid value is collected.
+
+<LanggraphInterruptsValidateConditionalEdgePatternJs />
+
+In this example, an invalid answer causes the node to return the updated question. During the same graph run, the conditional edge invokes the node again, and this new invocation pauses at `interrupt()`. On a later resume, the node still restarts from the beginning, so any code before `interrupt()` runs again. See [Rules of interrupts](/oss/langgraph/interrupts#rules-of-interrupts).
+
+:::
+
+<Accordion title="Full example">
+    :::python
+
+    <LanggraphInterruptsValidateConditionalEdgePy />
+
+    :::
+
+    :::js
+
+    ```typescript
+    import {
+      Command,
+      MemorySaver,
+      START,
+      END,
+      StateGraph,
+      StateSchema,
+      interrupt,
+    } from "@langchain/langgraph";
+    import * as z from "zod";
+
+    const State = new StateSchema({
+      age: z.number().nullable(),
+      pendingQuestion: z.string().nullable(),
+    });
+
+    const builder = new StateGraph(State)
+      .addNode("collectAge", (state) => {
+        const question = state.pendingQuestion ?? "What is your age?";
+        const answer = interrupt(question); // called exactly once per invocation
+
+        if (typeof answer === "number" && answer > 0) {
+          return { age: answer, pendingQuestion: null };
+        }
+        return { pendingQuestion: `'${answer}' is not a valid age. Please enter a positive number.` };
+      })
+      .addEdge(START, "collectAge")
+      .addConditionalEdges("collectAge", (state) =>
+        state.age !== null ? END : "collectAge"
+      );
+
+    const checkpointer = new MemorySaver();
+    const graph = builder.compile({ checkpointer });
+
+    const config = { configurable: { thread_id: "form-1" } };
+    const first = await graph.invoke({ age: null, pendingQuestion: null }, config);
+    console.log(first.__interrupt__); // -> [{ value: "What is your age?", ... }]
+
+    // Provide invalid data; the node re-prompts via the conditional edge
+    const retry = await graph.invoke(new Command({ resume: "thirty" }), config);
+    console.log(retry.__interrupt__); // -> [{ value: "'thirty' is not a valid age...", ... }]
+
+    // Provide valid data; route returns END and the graph finishes
+    const final = await graph.invoke(new Command({ resume: 30 }), config);
+    console.log(final.age); // -> 30
+    ```
+    :::
+
+</Accordion>
+
+
+## See also
+
+- [Interrupts](/oss/langgraph/interrupts)
+- [Event streaming](/oss/langgraph/event-streaming)
+- [Human-in-the-loop](/oss/langchain/human-in-the-loop) in LangChain
+- [Checkpointers](/oss/langgraph/checkpointers)
