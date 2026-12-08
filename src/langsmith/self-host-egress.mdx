@@ -12,7 +12,7 @@ Self-hosted LangSmith stores platform data in your environment. Unless you are r
 
 | Telemetry | What it sends | Required |
 |-----------|---------------|----------|
-| [Billing](#billing-telemetry) | License verification and subscription/usage reporting | Yes |
+| [Billing](#billing-telemetry) | License verification, subscription/usage reporting, and contract usage lookups | Yes |
 | [Operational](#operational-telemetry) | Logs, metrics, and traces for support diagnostics | No, can be disabled |
 | [Usage](#usage-telemetry) | Anonymized usage metrics, plus organization security contact email addresses | No, can be disabled |
 
@@ -36,6 +36,7 @@ Billing telemetry **cannot be disabled**. If you need to run without any egress,
 
 - **License verification**: Validates your LangSmith license key at startup and periodically thereafter.
 - **Subscription/usage reporting**: Reports platform usage metrics for billing purposes according to the entitlements in your order.
+- **Contract usage lookup**: Fetches your contract's commitments and usage when a user opens the [Contract usage](/langsmith/view-usage#contract-usage) page. For the data this returns to your instance, refer to [Contract usage](#contract-usage).
 
 ### What we collect
 
@@ -100,6 +101,38 @@ Billing telemetry **cannot be disabled**. If you need to run without any egress,
   "inserted_count": 1 //Number of transactions successfully ingested
 }
 ```
+
+#### Contract usage
+
+The `ingest-traces` response only confirms ingestion. LangChain combines the usage that every instance reports under your license key with your contract terms. The [Contract usage](/langsmith/view-usage#contract-usage) page reads that combined view back from a separate endpoint, so every instance that uses the same license key shows the same contract data.
+
+LangSmith calls this endpoint only when a user opens the Contract usage page. The instance caches the response in Redis for up to one hour. Offline (air-gapped) licenses cannot call this endpoint, so the Contract usage page has no data in offline mode.
+
+**Endpoint:** `POST beacon.langchain.com/v1/beacon/contract-status`
+
+**Request:**
+
+```json
+{
+  "license_key": "<YOUR_LICENSE_KEY>"
+}
+```
+
+**Response:**
+
+The response contains contract and billing data only. It does not contain traces, run data, or user information. The following table lists the fields the response currently includes. This endpoint is internal, so its fields can change between LangSmith versions.
+
+| Field | Description |
+| --- | --- |
+| `type` | Contract type: `prepaid`, `unlimited`, or `null` when no contract is found. |
+| `contract_name` | Name of the active contract. |
+| `contract_start`, `contract_end` | Start and end dates of the active contract. |
+| `has_upcoming_contract` | Whether a renewal contract is scheduled after the active one. |
+| `balances` | One entry per prepaid commitment or credit: `name`, `credit_type`, `balance_type`, `priority`, `commitment`, `used`, `remaining`, `start_date`, and `end_date`. |
+| `usage` | Contract-period totals: `total_usage`, `total_credits`, and `total_overages`. |
+| `monthly_usage` | Usage per month, as `month` (`YYYY-MM`) and `amount`, with an optional per-product breakdown in `by_product`. |
+| `product_rates` | Entitled products, each with `name`, `price`, and `unit`. |
+| `unlimited_products` | Products with unlimited usage on the contract. |
 
 ## Operational telemetry
 
