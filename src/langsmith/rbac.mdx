@@ -340,7 +340,7 @@ Some workspace administration operations have no action-specific permission and 
 | `workspaces:settings:manage` | Change the workspace name, handle, experience, feature default models, and agent types |
 | `workspaces:retention:manage` | Change workspace data-retention settings, together with `organization:retention:manage` |
 | `workspaces:usage-controls:manage` | Manage workspace usage limits, together with `organization:usage-controls:manage` |
-| `workspaces:security-policy:manage` | Revoke public shares and manage feature model and provider restrictions |
+| `workspaces:security-policy:manage` | Revoke public shares, manage feature model and provider restrictions, and set Agent Server [inbound IP allowlists](/langsmith/deployment-ip-allowlist) |
 | `workspaces:resource-tags:manage` | Manage resource tag definitions, values, and assignments |
 | `workspaces:integrations:manage` | Manage workspace integration controls, agent authorization OAuth providers, and integration destinations; Fleet OAuth providers use `deployments:*` permissions instead |
 | `workspaces:integrations:read` | Read protected integration identity-provider metadata |
