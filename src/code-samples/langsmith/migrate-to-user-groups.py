@@ -84,10 +84,6 @@ class _Stub(_Handler):
             return self._send(_TENANTS)
         if path.endswith("/orgs/current/members"):
             return self._send(_MEMBERS, [("X-Members-List-All-Workspaces", "true")])
-        if path.endswith("/user-groups/ug-0/members"):
-            return self._send({"items": [], "next_cursor": None})
-        if path.endswith("/user-groups/ug-x/members"):
-            return self._send({"items": [{"identity_id": "i-a"}], "next_cursor": None})
         if path.endswith("/user-groups"):
             if "cursor=p2" in self.path:
                 return self._send(
@@ -112,11 +108,6 @@ class _Stub(_Handler):
 
     do_POST = _record
     do_PATCH = _record
-
-    def do_DELETE(self):
-        _CALLS.append(("DELETE", self.path, None))
-        self.send_response(204)
-        self.end_headers()
 
     def log_message(self, *args):
         pass
@@ -147,9 +138,6 @@ create that IdP group with the listed members before it can sync. With
 Without --execute the script only reports. To change the first cut, edit that
 report and pass it back with --plan:
 the user groups in that file are created as written.
-
---delete-empty REPORT deletes the user groups named in that report that have
-no members, and nothing else. Run it after a sync and before cutover.
 """
 
 import argparse
@@ -393,29 +381,6 @@ def create_user_group(entry):
     return group["id"]
 
 
-def delete_empty(report_path, dry_run):
-    """Delete user groups the report names that have no members; leave every other group alone."""
-    with open(report_path) as f:
-        names = [g["name"] for g in json.load(f)["user_groups"]]
-    existing = {g["name"]: g for g in list_all(USER_GROUPS)}
-    result = {"dry_run": dry_run, "deleted": [], "kept": [], "not_found": []}
-    for name in names:
-        group = existing.get(name)
-        if group is None:
-            result["not_found"].append(name)
-            continue
-        members = list_all(f"{USER_GROUPS}/{group['id']}/members")
-        if members:
-            result["kept"].append({"name": name, "members": len(members)})
-            continue
-        print(f"{'would delete' if dry_run else 'deleting'} {name}", file=sys.stderr)
-        if not dry_run:
-            request("DELETE", f"{USER_GROUPS}/{group['id']}")
-        result["deleted"].append(name)
-    json.dump(result, sys.stdout, indent=2)
-    print()
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["scim", "sso", "auto"], default="auto")
@@ -434,19 +399,10 @@ def main():
         help="make changes; without it the script only reports what it would do",
     )
     parser.add_argument(
-        "--delete-empty",
-        metavar="REPORT",
-        help="delete the user groups named in this report that have no members",
-    )
-    parser.add_argument(
         "--plan",
         help="report from an earlier dry run; its user groups are created as written",
     )
     args = parser.parse_args()
-    if args.delete_empty:
-        delete_empty(args.delete_empty, not args.execute)
-        return
-
     info, _ = request("GET", "/api/v1/orgs/current/info")
     sep = info.get("scim_group_name_separator") or ":"
     roles, _ = request("GET", "/api/v1/orgs/current/roles")
@@ -515,27 +471,8 @@ if __name__ == "__main__":
 # :snippet-end:
 # :remove-start:
 assert _CALLS == [], _CALLS
-_report = {
-    "user_groups": [
-        {"name": "LS:Organization User:Prod:Editor"},
-        {"name": "Unrelated"},
-        {"name": "Missing"},
-    ]
-}
-_report_path = _os.path.join(
-    _os.path.dirname(_os.path.abspath(__file__)), ".delete-empty-report.json"
-)
-with open(_report_path, "w") as _f:
-    _json.dump(_report, _f)
-_sys.argv = [_sys.argv[0], "--delete-empty", _report_path]
-main()
-assert _CALLS == [], _CALLS
-_sys.argv = [_sys.argv[0], "--delete-empty", _report_path, "--execute"]
-main()
-_os.remove(_report_path)
 _sys.stdout = _real_stdout
 _server.shutdown()
-assert [c[1].rsplit("/", 1)[1] for c in _CALLS if c[0] == "DELETE"] == ["ug-0"], _CALLS
 print(
     "✓ migrate-to-user-groups validated: one user group for the workspace group, none for the org-only group"
 )
