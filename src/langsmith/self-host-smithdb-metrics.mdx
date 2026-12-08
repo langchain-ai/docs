@@ -4,7 +4,7 @@ sidebarTitle: Essential metrics
 description: The SmithDB, LangSmith, and infrastructure metrics to monitor on self-hosted LangSmith, what they measure, and how to use them.
 ---
 
-This page lists the metrics worth watching for each component and how to read them. The section for each metric tells you how to use it. For scrape and export configuration, see [Configure SmithDB observability](/langsmith/self-host-smithdb-observability). To find the cause of a problem, see [Diagnose common SmithDB issues](/langsmith/self-host-smithdb-common-issues).
+This page lists the metrics worth watching for each component and how to read them. For the components and terms, see [SmithDB architecture](/langsmith/self-host-smithdb-architecture). For scrape and export configuration, see [Configure SmithDB observability](/langsmith/self-host-smithdb-observability). To find the cause of a problem, see [Diagnose common SmithDB issues](/langsmith/self-host-smithdb-common-issues).
 
 For the tabbed Datadog and Grafana dashboards and their collection requirements, see [Monitor self-hosted LangSmith with Datadog or Grafana](/langsmith/self-host-observability-dashboards). For Grafana installations without native tabs, the [standalone SmithDB dashboard](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/examples/langsmith-observability/components/smithdb/grafana.json) uses Classic format. For a list of all metrics, see [Self-hosted telemetry metrics](/langsmith/self-host-telemetry-metrics).
 
@@ -94,9 +94,9 @@ Query: The ingest queue reports this metric. Use the increase, summed across pod
 
 *Histogram*
 
-Time until new data is durable in SmithDB. It starts when runs arrive at SmithDB ingestion. It ends when SmithDB has written them to object storage and recorded the segment in the metastore. Ingestion collects the runs of the same partition (tenant, project, and day) from all requests, and flushes them together as one segment. SmithDB records one value for each partition in a request.
+Time until new runs are durable in SmithDB. It starts when runs arrive at SmithDB ingestion. It ends when SmithDB has written them to object storage and recorded the segment in the metastore.
 
-The value includes the wait for the flush, so a median of approximately 0.5 to 0.7 seconds is healthy. If the median increases, flushes are slow, usually because object storage ([`object_store_op_duration`](#object_store_op_duration)) or the [metastore](#metastore-connections-cpu-and-storage) is slow. When writes are slow, ingest queue workers wait, and the Redis backlog increases.
+Ingestion collects runs for a short time before it writes them, so a median of approximately 0.5 to 0.7 seconds is healthy. If the median increases, writes are slow, usually because object storage ([`object_store_op_duration`](#object_store_op_duration)) or the [metastore](#metastore-connections-cpu-and-storage) is slow. When writes are slow, ingest queue workers wait, and the Redis backlog increases.
 
 Query: Use the median (p50).
 
@@ -104,7 +104,7 @@ Query: Use the median (p50).
 
 *Counter*
 
-Completed and failed flushes to object storage. If the rate of successful flushes (`status="success"`) drops to 0 while runs arrive, writes do not reach object storage. A continuous rate of failed flushes (`status="failure"`) means that object storage or the metastore has errors.
+Completed and failed flushes. A flush writes new runs from an ingestion pod to object storage as a segment. If the rate of successful flushes (`status="success"`) drops to 0 while runs arrive, writes do not reach object storage. A continuous rate of failed flushes (`status="failure"`) means that object storage or the metastore has errors.
 
 Query: Use the rate, summed across pods. Split by `status` (`success` or `failure`).
 
@@ -138,7 +138,7 @@ Query: Select the query pods with the pod or Deployment label that your collecto
 
 *Histogram*
 
-Scan partitions that a query must open. A scan partition is approximately one segment or a group of segments. The more scan partitions a query opens, the slower it is and the more memory it needs. Compaction merges small segments, so queries open fewer scan partitions. If the p99 increases while traffic is stable, compaction is usually late.
+Scan partitions that a query must open. A scan partition is one segment or a group of segments that the query reads as one unit. The more scan partitions a query opens, the slower it is and the more memory it needs. Compaction merges small segments, so queries open fewer scan partitions. If the p99 increases while traffic is stable, compaction is usually late.
 
 Query: Use p99.
 
@@ -154,7 +154,7 @@ Query: Use the rate, summed across pods.
 
 *Gauge*
 
-Requests that wait because a query pod is at its memory limit. New requests wait in the admission queue of the pod, which has 100 places. Long waits make queries slow. The request timeout of the query pod includes the wait. A request that waits longer fails with status `4` (timed out). The timeout is 30 seconds by default, and 2 minutes for the [`run-rules` pool](/langsmith/self-host-smithdb-architecture#query-pools). If the pod has no memory limit, the value always stays at 0.
+Requests that wait because a query pod is at its memory limit. New requests wait in the admission queue of the pod. Long waits make queries slow. The request timeout of the query pod includes the wait. A request that waits longer fails with status `4` (timed out). The timeout is 30 seconds by default, and 2 minutes for the [`run-rules` pool](/langsmith/self-host-smithdb-architecture#query-pools). If the pod has no memory limit, the value always stays at 0.
 
 Query: Use max across query pods to find the pod with the longest queue.
 
@@ -268,7 +268,7 @@ Migration Job pods report these metrics during a [historical migration](/langsmi
 
 Migration tasks by kind and status. The `kind` label is `run` or `feedback`. The `status` label is `pending`, `running`, `completed`, or `failed`. The progress is the `completed` count, compared with the total of all statuses. Any `failed` task stops the migration.
 
-Query: Every pod reports the same value for the whole migration. The value comes from the migration task database (TaskDB) and changes every two minutes. Use max across pods, not sum.
+Query: Every pod reports the same value for the whole migration. The value changes every two minutes. Use max across pods, not sum.
 
 ### `migration_jobs`
 
@@ -276,7 +276,7 @@ Query: Every pod reports the same value for the whole migration. The value comes
 
 Migration jobs by kind and status. Run jobs finish as `promoted`, and feedback jobs finish as `validated`. `failed` and `validation_failed` are failures and stop the migration. All other statuses mean that the job is still in progress.
 
-Query: Every pod reports the same value for the whole migration. The value comes from TaskDB and changes every two minutes. Use max across pods, not sum.
+Query: Every pod reports the same value for the whole migration. The value changes every two minutes. Use max across pods, not sum.
 
 ### `migration_run_tasks_completed_total`
 
@@ -294,14 +294,9 @@ Rows in the run tasks that a pod completed. ClickHouse counts the rows when the 
 
 Query: Use the rate, summed across pods.
 
-## Terms
+## See also
 
-For the terms of the architecture, such as task and segment, see [SmithDB architecture](/langsmith/self-host-smithdb-architecture#terms).
-
-| Term | Meaning |
-|---|---|
-| Partition | The runs of one tenant, one project, and one day. SmithDB ingestion writes each partition to its own segments. |
-| Scan partition | One unit of work that a query reads, approximately one segment or a group of segments. It is not the same as a partition. |
-| Flush | SmithDB ingestion writes data to object storage as a segment. |
-| Admission queue | Where new queries wait when the memory of a query pod is at its limit. |
-| Compaction job | One unit of compaction work: it merges segments, writes feedback into files, or removes expired and deleted data. The scheduler plans jobs. Workers run them. |
+- [Recommended SmithDB alerts](/langsmith/self-host-smithdb-alerts)
+- [Diagnose common SmithDB issues](/langsmith/self-host-smithdb-common-issues)
+- [Configure SmithDB observability](/langsmith/self-host-smithdb-observability)
+- [SmithDB architecture](/langsmith/self-host-smithdb-architecture)
