@@ -245,11 +245,11 @@ update-code-sample-traces:
 check-cross-refs:
 	@PYTHONPATH=$(CURDIR) uv run python scripts/check_cross_refs.py
 
-# Report files in src/ that no page, nav entry, or config uses
+# Report files in src/ that nothing uses (pages excluded). See scripts/check_orphaned_files.py
 check-orphans:
 	@uv run python scripts/check_orphaned_files.py
 
-# Delete the orphaned files that are safe to delete (never pages), then report what remains
+# Delete those files, keeping any that another file still mentions, then report what remains
 clean-orphans:
 	@uv run python scripts/check_orphaned_files.py --fix
 

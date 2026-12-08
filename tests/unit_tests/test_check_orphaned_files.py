@@ -221,3 +221,115 @@ def test_prune_trace_links_only_for_deleted_samples(tmp_path: Path) -> None:
         "snippets": {"retain": {"source": retained}},
         "skipped_multi_snippet": {retained: ["active"]},
     }
+
+
+def test_mention_keeps_a_file_the_walk_misses(tmp_path: Path) -> None:
+    """A published URL the walk cannot resolve still keeps the image."""
+    files = _repo(
+        tmp_path,
+        {
+            "src/langsmith/home.mdx": "![A](https://docs.langchain.com/images/a.png)",
+            "src/images/a.png": "",
+        },
+    )
+    report = find_orphans(tmp_path, files, [])
+    assert report.deletable == []
+    assert report.kept == {"src/images/a.png": ["src/langsmith/home.mdx"]}
+
+
+def test_mention_must_match_whole_path_segments(tmp_path: Path) -> None:
+    """A longer path that ends with the same segments is a different file."""
+    files = _repo(
+        tmp_path,
+        {
+            "src/langsmith/home.mdx": "![A](/oss/images/a.png)",
+            "src/oss/images/a.png": "",
+            "src/images/a.png": "",
+        },
+    )
+    report = find_orphans(tmp_path, files, [])
+    assert report.deletable == ["src/images/a.png"]
+    assert report.kept == {}
+
+
+def test_mentions_from_deleted_files_do_not_count(tmp_path: Path) -> None:
+    """A chain of unused files is deleted together."""
+    files = _repo(
+        tmp_path,
+        {
+            "src/snippets/unused.mdx": "![A](/images/a.png)",
+            "src/images/a.png": "",
+        },
+    )
+    report = find_orphans(tmp_path, files, [])
+    assert report.deletable == ["src/images/a.png", "src/snippets/unused.mdx"]
+    assert report.kept == {}
+
+
+def test_kept_file_keeps_what_it_mentions(tmp_path: Path) -> None:
+    """Keeping a file for a mention also keeps the files it mentions."""
+    files = _repo(
+        tmp_path,
+        {
+            "notes/plan.md": "Reuse /snippets/unused.mdx later.",
+            "src/snippets/unused.mdx": "![A](/images/a.png)",
+            "src/images/a.png": "",
+        },
+    )
+    report = find_orphans(tmp_path, files, [])
+    assert report.deletable == []
+    assert report.kept == {
+        "src/images/a.png": ["src/snippets/unused.mdx"],
+        "src/snippets/unused.mdx": ["notes/plan.md"],
+    }
+
+
+def test_mention_of_generated_snippet_keeps_its_sample(tmp_path: Path) -> None:
+    """A code sample is kept when a file names a snippet it generates."""
+    files = _repo(
+        tmp_path,
+        {
+            "notes/plan.md": "See /snippets/code-samples/demo-py.mdx.",
+            "src/code-samples/demo.py": "# :snippet-start: demo-py\nx = 1\n",
+        },
+    )
+    report = find_orphans(tmp_path, files, [])
+    assert report.deletable == []
+    assert report.kept == {"src/code-samples/demo.py": ["notes/plan.md"]}
+
+
+def test_generated_and_binary_files_do_not_count_as_mentions(tmp_path: Path) -> None:
+    """Mentions in openwiki/, build/, or a binary file do not keep a file."""
+    files = _repo(
+        tmp_path,
+        {
+            "openwiki/index.md": "/images/a.png",
+            "build/images/page.mdx": "/images/a.png",
+            "src/images/a.png": "",
+        },
+    )
+    (tmp_path / "src/images/b.png").write_bytes(b"\0/images/a.png")
+    report = find_orphans(tmp_path, [*files, "src/images/b.png"], [])
+    assert report.deletable == ["src/images/a.png", "src/images/b.png"]
+    assert report.kept == {}
+
+
+def test_mention_of_path_with_space(tmp_path: Path) -> None:
+    """A path containing a space is matched as written."""
+    files = _repo(
+        tmp_path,
+        {
+            "notes/plan.md": "Old screenshot: src/images/old shot.png",
+            "src/images/old shot.png": "",
+        },
+    )
+    report = find_orphans(tmp_path, files, [])
+    assert report.kept == {"src/images/old shot.png": ["notes/plan.md"]}
+
+
+def test_format_report_lists_kept_files_and_mentions(tmp_path: Path) -> None:
+    """The report names each kept file and the files that mention it."""
+    report = check_orphaned_files.Report(kept={"src/images/a.png": ["notes/plan.md"]})
+    text = format_report(report)
+    assert "Kept because another file mentions it (1)" in text
+    assert "  src/images/a.png\n    mentioned in notes/plan.md" in text

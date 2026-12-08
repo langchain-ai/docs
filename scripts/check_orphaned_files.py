@@ -15,11 +15,23 @@ page uses count as used while the page exists.
 Files with uncommitted changes, untracked files, and the files they use count
 as used, so a local run never deletes work in progress.
 
-The check reports two kinds of orphan:
+Before a file counts as deletable, a second, independent check searches every
+other file in the repository for the file's path as plain text: its repository
+path (``src/images/a.png``), its site path (``/images/a.png``), its published URL
+(``docs.langchain.com/images/a.png``), and, for a code sample, the paths of the
+snippets it generates. Any mention keeps the file. The second check shares no
+code with the reference walk, so a reference form the walk does not understand
+keeps the file instead of deleting it. See ``confirm_unmentioned``.
+
+The check reports three kinds of orphan:
 
 - **Deletable**: images, videos, snippets, generated code-sample snippets with no
   source, code samples whose snippets no page uses, and diagram sources with no
   used export. ``--fix`` deletes these.
+- **Kept because another file mentions it**: the walk found no use, but the
+  plain-text search found the path. ``--fix`` keeps these. Remove a stale
+  mention to let the next run delete the file, or add a real use to the
+  exceptions file.
 - **Unused code-sample snippets**: generated MDX for a snippet whose sample is
   still in use. Remove the ``:snippet-start:`` block from the sample, run
   ``make code-snippets``, then delete the MDX file. Deleting only the MDX is not
@@ -82,18 +94,37 @@ RELATIVE_LINK_RE = re.compile(
 )
 SNIPPET_START_RE = re.compile(r":snippet-start:\s*([\w.-]+)")
 
+# The independent mention check (confirm_unmentioned) splits text into runs of
+# characters that can make up a path or URL, then matches whole path segments.
+PATH_TOKEN_RE = re.compile(r"[\w./%:@+~-]+")
+PATH_SEGMENT_CHAR_RE = re.compile(r"[\w-]")
+DOCS_ORIGIN = "docs.langchain.com"
+# Generated output and agent-written indexes name files because they exist, not
+# because anything uses them, so their mentions do not count.
+MENTION_SKIPPED_PREFIXES = ("build/", "openwiki/")
+# The trace manifest is pruned along with the samples it lists, and the
+# exceptions file is applied before this check.
+MENTION_SKIPPED_FILES = {TRACE_MANIFEST, EXCEPTIONS_FILE}
+BINARY_SNIFF_BYTES = 8192
+
 
 @dataclass
 class Report:
     """Orphans found in one run, grouped by what fixes them."""
 
     deletable: list[str] = field(default_factory=list)
+    # Walk found no use, but another file mentions the path: file -> mentioners.
+    kept: dict[str, list[str]] = field(default_factory=dict)
     unused_snippets: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def total(self) -> int:
         """Return the number of orphaned files."""
-        return len(self.deletable) + sum(len(v) for v in self.unused_snippets.values())
+        return (
+            len(self.deletable)
+            + len(self.kept)
+            + sum(len(v) for v in self.unused_snippets.values())
+        )
 
 
 def list_files(repo_root: Path, *args: str) -> list[str]:
@@ -257,6 +288,113 @@ def _reach(
     return reachable
 
 
+def read_text(repo_root: Path, path: str) -> str | None:
+    """Return a file's text, or None for a binary or unreadable file."""
+    try:
+        data = (repo_root / path).read_bytes()
+    except OSError:
+        return None
+    if b"\0" in data[:BINARY_SNIFF_BYTES]:
+        return None
+    return data.decode("utf-8", errors="ignore")
+
+
+def mention_forms(path: str, text: str | None = None) -> set[str]:
+    """Return the strings that name a src/ file when written in another file.
+
+    ``text`` is the file's own content. For a code sample it supplies the
+    ``:snippet-start:`` names, so a mention of a generated snippet keeps the
+    sample that generates it.
+    """
+    site_path = path.removeprefix("src")
+    forms = {path, site_path, DOCS_ORIGIN + site_path}
+    forms |= {urllib.parse.quote(form) for form in forms}
+    if text and path.startswith("src/code-samples/"):
+        for snippet in generated_snippets(path, text):
+            forms |= mention_forms(snippet)
+    return forms
+
+
+def _starts_segment(token: str, index: int) -> bool:
+    """Return whether ``token[index:]`` starts at a path-segment boundary.
+
+    This stops ``/images/a.png`` from matching inside ``/oss/images/a.png``.
+    """
+    return index == 0 or not PATH_SEGMENT_CHAR_RE.match(token[index - 1])
+
+
+def find_mentions(
+    texts: dict[str, str], forms_of: dict[str, set[str]]
+) -> dict[str, set[str]]:
+    """Return, for each candidate, the files whose text mentions one of its forms.
+
+    A form matches only as a whole trailing run of path segments: the token must
+    end with the form, and the form must start a segment. A form containing a
+    space cannot fall inside one token, so it is matched as a plain substring.
+    """
+    by_last_segment: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    spaced: list[tuple[str, str]] = []
+    for candidate, forms in forms_of.items():
+        for form in forms:
+            if " " in form:
+                spaced.append((form, candidate))
+            else:
+                by_last_segment[form.rsplit("/", 1)[-1]].append((form, candidate))
+
+    mentions: dict[str, set[str]] = defaultdict(set)
+    for path, text in texts.items():
+        for raw in PATH_TOKEN_RE.findall(text):
+            token = raw.rstrip(".:")
+            for form, candidate in by_last_segment.get(token.rsplit("/", 1)[-1], ()):
+                if token.endswith(form) and _starts_segment(
+                    token, len(token) - len(form)
+                ):
+                    mentions[candidate].add(path)
+        for form, candidate in spaced:
+            if form in text:
+                mentions[candidate].add(path)
+    return mentions
+
+
+def confirm_unmentioned(
+    repo_root: Path, files: list[str], candidates: list[str]
+) -> tuple[list[str], dict[str, list[str]]]:
+    """Split deletion candidates into those no other file mentions and those kept.
+
+    This is the second, independent check. It ignores how the site resolves
+    references and asks only whether a candidate's path appears as text in any
+    other file, inside src/ or out. A mention from a file that is itself being
+    deleted does not count, so a chain of unused files is deleted together. A
+    candidate kept because of a mention can in turn keep the candidates it
+    mentions; the loop repeats until nothing changes.
+
+    Returns the candidates to delete and a map from each kept candidate to the
+    files that mention it.
+    """
+    texts = {
+        path: text
+        for path in files
+        if not path.startswith(MENTION_SKIPPED_PREFIXES)
+        and path not in MENTION_SKIPPED_FILES
+        and (text := read_text(repo_root, path)) is not None
+    }
+    forms_of = {c: mention_forms(c, texts.get(c)) for c in candidates}
+    mentions = find_mentions(texts, forms_of)
+
+    to_delete = set(candidates)
+    while kept_now := {
+        c for c in to_delete if any(m not in to_delete for m in mentions[c])
+    }:
+        to_delete -= kept_now
+
+    kept = {
+        c: sorted(m for m in mentions[c] if m not in to_delete and m != c)
+        for c in candidates
+        if c not in to_delete
+    }
+    return sorted(to_delete), kept
+
+
 def find_orphans(
     repo_root: Path,
     files: list[str],
@@ -327,6 +465,9 @@ def find_orphans(
             report.unused_snippets.setdefault(sample, []).append(f)
         else:
             report.deletable.append(f)
+    report.deletable, report.kept = confirm_unmentioned(
+        repo_root, files, report.deletable
+    )
     return report
 
 
@@ -339,6 +480,18 @@ def format_report(report: Report) -> str:
         lines.append(f"Deletable ({len(report.deletable)}). To clean up, run:")
         lines.append(f"    {CLEAN_COMMAND}")
         lines += [f"  {f}" for f in report.deletable]
+        lines.append("")
+    if report.kept:
+        lines.append(
+            f"Kept because another file mentions it ({len(report.kept)}). Nothing "
+            "uses these as far as the site can tell, but their path appears in the "
+            "files listed under each. If a mention is stale, remove it and the next "
+            "cleanup deletes the file. If it is a real use, add the file to "
+            f"{EXCEPTIONS_FILE}:"
+        )
+        for path, mentioners in sorted(report.kept.items()):
+            lines.append(f"  {path}")
+            lines += [f"    mentioned in {m}" for m in mentioners]
         lines.append("")
     if report.unused_snippets:
         count = sum(len(v) for v in report.unused_snippets.values())
