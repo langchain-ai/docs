@@ -260,9 +260,8 @@ HOSTING_RE = re.compile(r"\breconciler\b|\bother customers\b", re.IGNORECASE)
 # Self-hosted installations have their own changelog. An entry that mentions them goes
 # to the rewrite step, which drops a self-hosted-only change and strips self-hosted
 # detail from a change that also reaches Cloud.
-SELF_HOSTED_RE = re.compile(
-    r"\bself-hosted\b|\bHelm\b|\binstance admins?\b", re.IGNORECASE
-)
+# Helm is not matched: BYOC data planes also set Helm values.
+SELF_HOSTED_RE = re.compile(r"\bself-hosted\b|\binstance admins?\b", re.IGNORECASE)
 # An entry that says only some workspaces have the change describes something most
 # readers cannot use yet. It is left out, not rewritten: dropping the phrase would
 # announce it as available.
@@ -1067,7 +1066,7 @@ ENTRY_RULES = """Rules:
 - Leave out details no customer can see or set: LangChain's own host settings, server
   metrics and logs, control loops, how LangChain rolls out its own images, and how a
   change protects other customers. Keep the change itself, stated as what the customer
-  sees. Settings that BYOC and self-hosted operators set are customer-facing.
+  sees. Settings that BYOC operators set are customer-facing.
 - Describe only what works now. Do not announce a feature together with a note that
   it fails until something else ships; leave that part out.
 - Qualify every version number with its product: "Agent Server 0.16.2", not "release 0.16.2".
