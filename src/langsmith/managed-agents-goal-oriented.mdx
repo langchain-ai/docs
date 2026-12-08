@@ -1,186 +1,182 @@
 ---
 title: Work toward a goal over time
 sidebarTitle: Goals
-description: Let an agent decide when work needs follow-up and schedule its own progress checks until the work is done.
+description: Store multi-turn goals in user memory and enforce follow-through with a shared per-user heartbeat.
 ---
 
 import ManagedDeepAgentsPublicBetaNote from '/snippets/langsmith/managed-agents-public-beta-note.mdx';
 
-Some work cannot finish in one turn: a contract waits for signature, a pull request waits on review, or an announcement has not been published yet. A goal-oriented agent does what it can immediately, then schedules its own follow-up checks when progress depends on outside events. On each check, it moves the work forward and stops the schedule once the goal is met.
+Some requests cannot finish in one turn: getting a contract signed, waiting for a pull request review, or coordinating meeting times. Like Claude Code `/goal` or Muse Goals, a goal-oriented agent tracks an outcome over time and messages the person only when something changes or needs input.
+
+You do not hardcode goals in the agent definition. Instead, the agent creates and updates a markdown file in [user memory](/langsmith/managed-agents-memory) whenever a person asks for an outcome that needs follow-through, and a recurring [heartbeat](/langsmith/managed-agents-heartbeats) enforces progress. Sharing one per-user heartbeat across all active goals avoids hitting [schedule limits](/langsmith/managed-agents-schedules#schedule-limits) and keeps goal state in one directory.
 
 <ManagedDeepAgentsPublicBetaNote />
 
-:::python
-<Note>
-This Python example requires `managed-deepagents>=0.10.4` and the matching `mda` CLI.
-</Note>
-:::
+## How it works
 
-:::js
-<Note>
-This TypeScript example requires `managed-deepagents` version 0.10.4 or later and the matching `mda` CLI.
-</Note>
-:::
+| Piece | Where it lives | Purpose |
+| --- | --- | --- |
+| **Goal files** | `/memories/user/goals/<slug>.md` | Created and updated dynamically by the agent at runtime; store each goal's status, desired outcome, current state, next step, and optional `next_check`. |
+| **Goals skill** | `skills/goals/SKILL.md` | Defines the goal schema, heartbeat check procedure, quiet-by-default replies, and approval rules. |
+| **Enforcement loop** | [Heartbeats](/langsmith/managed-agents-heartbeats) | One shared hourly heartbeat per person wakes the agent to inspect active goal files and advance them. |
 
-<img
-  className="block dark:hidden"
-  src="/langsmith/images/managed-agents-goals-light.png"
-  alt="Mock Slack thread in #deals-ops showing Goal Agent checking a vendor contract, scheduling daily progress checks with check_progress, reporting a mid-week update, and calling stop_checking once countersigned."
-/>
+## Add the goals skill and instructions
 
-<img
-  className="hidden dark:block"
-  src="/langsmith/images/managed-agents-goals-dark.png"
-  alt="Mock Slack thread in #deals-ops showing Goal Agent checking a vendor contract, scheduling daily progress checks with check_progress, reporting a mid-week update, and calling stop_checking once countersigned."
-/>
+Put the goal file schema and check loop in a [skill](/langsmith/managed-agents-skills) so the rules load only when working on goals or during a heartbeat:
 
-## Add the schedule tools
+```markdown skills/goals/SKILL.md expandable
+---
+name: goals
+description: "Track multi-turn outcomes in /memories/user/goals/ and advance them during hourly heartbeats."
+---
 
-Give the agent two [tools](/langsmith/managed-agents-tools) that wrap [runtime schedules](/langsmith/managed-agents-schedules#create-schedules-at-runtime). `check_progress` starts an agent-owned recurring check in the current channel thread, and `stop_checking` deletes it:
+# Goals
 
-:::js
-With `managed-deepagents` 0.10.4, use npm: pnpm can resolve incompatible LangChain versions. Install the tools' dependencies:
+A goal has a concrete finish line, such as getting a meeting booked, getting a
+review approved, or waiting for a release. For recurring work without an end
+state (such as a weekly summary), use a dedicated schedule or playbook instead.
 
-```bash
-npm install langchain zod
+## Records
+
+When a person asks for an outcome that needs follow-through, create one file per
+goal at `/memories/user/goals/<slug>.md` with frontmatter fields `status`
+(`active`, `paused`, `completed`, `abandoned`), `created`, `updated`, and
+optional `next_check` (ISO 8601 timestamp with UTC offset). Include sections for
+`Desired outcome`, `Context`, `Current state`, `Next step`, and
+`Last heartbeat`. Keep a short pointer to this directory in
+`/memories/user/AGENTS.md` rather than duplicating the list.
+
+## Each heartbeat
+
+1. List `/memories/user/goals/`. If empty or missing, reply `[quiet]`.
+2. Read `active` goals whose `next_check` is absent or in the past. Skip
+   `paused`, `completed`, and `abandoned` goals.
+3. Verify current state with your tools. Do not assume progress.
+4. Advance work only within existing authorization. Ask before sending
+   messages, booking, or taking irreversible actions, even if the goal file
+   mentions them.
+5. Update `Current state`, `Next step`, `Last heartbeat`, and `updated`. Mark
+   verified outcomes `completed` and revise `next_check` when waiting.
+6. Send a short DM for meaningful progress, completion, or a blocker. Do not
+   repeat a question already waiting on the person. Otherwise reply `[quiet]`.
 ```
-:::
 
-:::python
-```python tools/goals.py
-from langchain.tools import tool
-from managed_deepagents import ManagedDeepAgentRuntime
-
-OWNER = {"type": "agent"}
-
-
-@tool
-async def check_progress(goal: str, cron: str, runtime: ManagedDeepAgentRuntime) -> str:
-    """Check back on unfinished work in this thread on a cron schedule, until you stop it."""
-    item = await runtime.schedules.create(
-        owner=OWNER,
-        cron=cron,
-        new_thread=False,
-        prompt=f"Check progress on this goal: {goal}",
-    )
-    return f"Checking progress with schedule {item['id']}."
-
-
-@tool
-async def stop_checking(schedule_id: str, runtime: ManagedDeepAgentRuntime) -> str:
-    """Stop checking progress on a goal that is met or abandoned."""
-    await runtime.schedules.delete(schedule_id, owner=OWNER)
-    return f"Stopped schedule {schedule_id}."
-```
-:::
-
-:::js
-```ts tools/goals.ts
-import { tool } from "langchain";
-import type { ManagedDeepAgentRuntime } from "managed-deepagents";
-import { z } from "zod";
-
-const owner = { type: "agent" } as const;
-
-export const checkProgress = tool(
-  async ({ goal, cron }, runtime) => {
-    const { schedules } = runtime as typeof runtime & Pick<ManagedDeepAgentRuntime, "schedules">;
-    const item = await schedules!.create({
-      owner,
-      cron,
-      newThread: false,
-      prompt: `Check progress on this goal: ${goal}`,
-    });
-    return `Checking progress with schedule ${item.id}.`;
-  },
-  {
-    name: "check_progress",
-    description: "Check back on unfinished work in this thread on a cron schedule, until you stop it.",
-    schema: z.object({ goal: z.string(), cron: z.string() }),
-  },
-);
-
-export const stopChecking = tool(
-  async ({ scheduleId }, runtime) => {
-    const { schedules } = runtime as typeof runtime & Pick<ManagedDeepAgentRuntime, "schedules">;
-    await schedules!.delete(scheduleId, { owner });
-    return `Stopped schedule ${scheduleId}.`;
-  },
-  {
-    name: "stop_checking",
-    description: "Stop checking progress on a goal that is met or abandoned.",
-    schema: z.object({ scheduleId: z.string() }),
-  },
-);
-```
-:::
-
-Register the tools alongside the quickstart model and web search tool:
-
-:::python
-```python agent.py
-from managed_deepagents import define_deep_agent
-
-from tools.goals import check_progress, stop_checking
-
-agent = define_deep_agent(
-    name="goal-agent",
-    model="openai:gpt-6.1-sol",
-    tools=[{"type": "web_search"}, check_progress, stop_checking],
-)
-```
-:::
-
-:::js
-```ts agent.ts
-import { defineDeepAgent, type DefineDeepAgentConfig } from "managed-deepagents";
-
-import { checkProgress, stopChecking } from "./tools/goals";
-
-export const agent = defineDeepAgent({
-  name: "goal-agent",
-  model: "openai:gpt-6.1-sol",
-  tools: [
-    { type: "web_search_preview" },
-    checkProgress,
-    stopChecking,
-  ] as DefineDeepAgentConfig["tools"],
-});
-```
-:::
-
-## Write the instructions
-
-Use `instructions.md` to tell the agent when to schedule follow-ups on its own, and customize the examples and check cadence to match your workflow:
+Keep `instructions.md` brief and direct:
 
 ```markdown instructions.md
-## Follow through
+# Goal agent
 
-Finish every request in the current turn when possible. If the work depends on
-something outside your control, such as an approval, review, or publication,
-define what "done" looks like and pick a check interval. Call check_progress
-and end your turn instead of waiting.
+Finish every request in the current turn when possible. For an outcome that
+needs follow-through, follow the `goals` skill and record it in
+`/memories/user/goals/<slug>.md`. In a shared channel, personal memory is
+unavailable: ask the person to continue in a DM to track a goal.
 
-On each check, inspect the current state with your tools rather than assuming.
-Move the work forward if you can; otherwise, note who needs to act. When the
-goal is met or blocked permanently, report the outcome and call stop_checking.
+A recurring heartbeat checks active goals automatically. Never create a polling
+schedule per goal. Pause or complete a goal in its file instead of cancelling
+the heartbeat. On a heartbeat with nothing to report, reply exactly `[quiet]`.
 ```
 
-Each check runs in the same thread, keeping the original request, prior updates, and the schedule ID needed by `stop_checking`. For Slack conversations, each check replies in the same Slack thread.
+## Enforce goals with a heartbeat
+
+Use the [Heartbeats](/langsmith/managed-agents-heartbeats) pattern (`channels/slack`, `memory`, and `middleware/heartbeat`) to wake the agent on a recurring schedule for each person. Pass a goals-focused prompt into the heartbeat middleware and wire the agent factory with your tools:
+
+<Note>
+This example requires `managed-deepagents` version 0.11 or later and the matching `mda` CLI.
+</Note>
+
+:::python
+```python agent.py expandable
+from managed_deepagents import (
+    ManagedServerRuntime,
+    MemoryLayer,
+    SlackChannelAddress,
+    define_deep_agent,
+    define_memory,
+)
+
+from middleware.heartbeat import HeartbeatMiddleware
+
+GOALS_HEARTBEAT_PROMPT = (
+    "Hourly heartbeat: follow the goals skill. Check active goals in "
+    "/memories/user/goals/, advance work within existing approvals, and update "
+    "each file. Report meaningful progress, completion, or a blocker. "
+    "Otherwise reply exactly [quiet]."
+)
+
+
+def is_slack_dm(runtime: ManagedServerRuntime) -> bool:
+    origin = runtime.thread.origin if runtime.thread else None
+    address = origin.channel.address if origin else None
+    return isinstance(address, SlackChannelAddress) and address.conversation_id.startswith("D")
+
+
+def agent(runtime: ManagedServerRuntime):
+    extra = (
+        {"memory": define_memory(user=MemoryLayer())}
+        if is_slack_dm(runtime)
+        else {}
+    )
+    return define_deep_agent(
+        name="goal-agent",
+        model="openai:gpt-6.1-sol",
+        tools=[{"type": "web_search"}],
+        middleware=[HeartbeatMiddleware(prompt=GOALS_HEARTBEAT_PROMPT)],
+        **extra,
+    )
+```
+:::
+
+:::js
+```ts agent.ts expandable
+import {
+  defineDeepAgent,
+  defineMemory,
+  memoryLayer,
+  type DefineDeepAgentConfig,
+  type ManagedServerRuntime,
+} from "managed-deepagents";
+
+import { createHeartbeatMiddleware } from "./middleware/heartbeat";
+
+const GOALS_HEARTBEAT_PROMPT =
+  "Hourly heartbeat: follow the goals skill. Check active goals in /memories/user/goals/, advance work within existing approvals, and update each file. Report meaningful progress, completion, or a blocker. Otherwise reply exactly [quiet].";
+
+function isSlackDm(runtime: ManagedServerRuntime): boolean {
+  const address = runtime.thread?.origin?.channel.address;
+  return (
+    address?.provider === "slack" && address.conversationId.startsWith("D")
+  );
+}
+
+export function agent(runtime: ManagedServerRuntime) {
+  return defineDeepAgent({
+    name: "goal-agent",
+    model: "openai:gpt-6.1-sol",
+    tools: [{ type: "web_search_preview" }] as DefineDeepAgentConfig["tools"],
+    middleware: [createHeartbeatMiddleware(GOALS_HEARTBEAT_PROMPT)],
+    memory: isSlackDm(runtime)
+      ? defineMemory({ user: memoryLayer() })
+      : undefined,
+  });
+}
+```
+:::
+
+See [Heartbeats](/langsmith/managed-agents-heartbeats) for the full `middleware/heartbeat`, `channels/slack`, and `memory` setup, along with usage considerations for hourly ticks.
 
 ## Try it
 
-Starting from the [quickstart](/langsmith/managed-agents-quickstart) agent gives you web search for tracking public events. Add a [Slack channel](/langsmith/managed-agents-channels-slack) (same-thread agent-owned schedules require a channel), [deploy the agent](/langsmith/managed-agents-deploy), and ask in Slack: "Tell me when LangChain publishes its next release." The agent searches first, schedules recurring checks if the release is not out yet, and stops once it appears. Requests it can answer immediately finish without a schedule.
+[Deploy the agent](/langsmith/managed-agents-deploy) and send it a direct message in Slack, such as "Tell me when LangChain publishes its next release." The agent checks immediately, saves a goal file under `/memories/user/goals/` if the release is not out yet, and provisions your hourly heartbeat. On quiet hours, the heartbeat updates `Last heartbeat` and posts nothing. Once the release ships, it marks the goal `completed` and sends a direct message.
 
 ## Extend the pattern
 
-- Connect [MCP servers](/langsmith/managed-agents-mcp-connectors) for your tools, such as GitHub, Linear, or a CRM, so the agent can track goals like getting a pull request merged or a contract signed and nudge owners along the way.
-- Save each goal to [memory](/langsmith/managed-agents-memory) so the agent can list and report on every open goal.
-- Set a minimum interval in `check_progress` to keep costs predictable: each check is a model run.
-- Prune finished or abandoned goals: agent-owned schedules share a default limit of 20 per agent across all conversations (see [Schedule limits](/langsmith/managed-agents-schedules#schedule-limits)).
+- Connect [MCP servers](/langsmith/managed-agents-mcp-connectors) such as GitHub, Linear, or a calendar so heartbeats inspect live state and draft next steps.
+- Tune the [heartbeat](/langsmith/managed-agents-heartbeats) cadence or defer heartbeat creation until the first goal file is written to limit idle runs.
+- Pair goals with [Playbooks](/langsmith/managed-agents-playbooks) for recurring workflows that have no finish line.
 
 ## See also
 
-- [Schedules](/langsmith/managed-agents-schedules): create and manage runtime schedules.
-- [Tools](/langsmith/managed-agents-tools): write custom tools.
-- [Watch mode](/langsmith/managed-agents-watch-mode): schedule one-time check-ins from Slack.
+- [Heartbeats](/langsmith/managed-agents-heartbeats): provision the idempotent per-user enforcement loop.
+- [Memory](/langsmith/managed-agents-memory): configure user memory and per-run access.
+- [Skills](/langsmith/managed-agents-skills): package repeatable procedures outside `instructions.md`.
+- [Watch mode](/langsmith/managed-agents-watch-mode): schedule one-time check-ins in shared Slack threads.
