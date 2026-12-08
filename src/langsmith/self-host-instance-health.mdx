@@ -1,0 +1,65 @@
+---
+title: Built-in observability
+sidebarTitle: Built-in observability
+description: Monitor a self-hosted LangSmith installation from the built-in Instance settings page, which is available to instance admins.
+---
+
+Self-hosted LangSmith includes built-in observability. The **Instance** page, under **Settings** > **Infrastructure** > **Instance**, charts the health of the services behind a self-hosted LangSmith installation. It covers [SmithDB](/langsmith/self-host-smithdb), trace ingestion and reads through the LangSmith API, ClickHouse reads, Redis, and Postgres. Use it to check an installation without an external monitoring stack, to compare performance before and after a change, and to download a support bundle to attach to LangChain support requests.
+
+The data stays in your installation and is not sent to LangChain. For long-term monitoring and alerting, use your own stack with the [observability dashboards](/langsmith/self-host-observability-dashboards).
+
+<Note>
+The **Instance** page requires Helm chart version 0.18.0 (application version `0.18.2026112100`) or later.
+</Note>
+
+## Access the page
+
+You can open the page when both of these are true:
+
+- `config.superAdmins` in your Helm values lists your email. The chart passes this list to LangSmith as `INSTANCE_ADMIN_EMAILS`. Matching is case-insensitive.
+
+  ```yaml
+  config:
+    superAdmins:
+      - admin@example.com
+  ```
+
+- You are an [Organization Admin](/langsmith/rbac#organization-admin) or [Organization Operator](/langsmith/rbac#organization-operator) in the organization you are signed in to. Both roles include the `organization:installation-operations:manage` permission that the page requires.
+
+The page shows the whole installation, not only your organization. Every instance admin sees the same data.
+
+## What the page shows
+
+Charts are grouped by service. A section appears only when the installation runs that service and LangSmith collected data for it in the selected time range.
+
+| Section | What it shows |
+| --- | --- |
+| **SmithDB** | Requests and memory of a unified SmithDB pod. The roles it runs have their charts in the Ingestion, Query, and Compaction sections. |
+| **Ingestion** | Ingest requests to the LangSmith API, with rate and latency. Also tasks waiting in the ingest queue, and SmithDB ingestion batches and flushes. |
+| **Query** | Trace reads through the LangSmith API, with rate and latency. Also SmithDB query requests, admission queue, and query memory. |
+| **Compaction** | Compaction queue length and age, job failures and latency, worker capacity, and stored segments by level. |
+| **Coordination** | Requests, errors, latency, and memory of the SmithDB cluster manager, which coordinates the other SmithDB services. |
+| **Migration** | Progress, throughput, and failures of a [ClickHouse to SmithDB migration](/langsmith/self-host-smithdb-migrate). Shown while migration pods run. |
+| **ClickHouse** | How often LangSmith still reads ClickHouse, and whether ClickHouse can be turned off. Refer to [Check ClickHouse reads](#check-clickhouse-reads). |
+| **Data stores** | Redis commands, connections, rejected connections, memory, evictions, and CPU. Postgres estimated size and connections as a share of `max_connections`. |
+
+The header also shows how many pods of each SmithDB component are up. For the SmithDB metrics behind the charts, refer to [Essential SmithDB metrics](/langsmith/self-host-smithdb-metrics).
+
+The LangSmith API charts work with either storage backend, so you can compare ingest and read latency before and after a [migration to SmithDB](/langsmith/self-host-smithdb-migrate).
+
+The page keeps the last 7 days of history.
+
+## Check ClickHouse reads
+
+After a [migration to SmithDB](/langsmith/self-host-smithdb-migrate), the **ClickHouse** section shows when ClickHouse can be turned off. It counts the queries that LangSmith's ClickHouse user runs, from the ClickHouse query log. The status badge in the section header reports where the installation stands:
+
+| Status | Meaning |
+| --- | --- |
+| **ClickHouse queries still on** | LangSmith still queries ClickHouse. First migrate the callers listed on the **Deprecated API Usage** settings page to the [SmithDB-backed APIs](/langsmith/smithdb-sdk-migration). |
+| **Last read** | ClickHouse was read in the last 7 days. |
+| **Safe to turn off after** | No reads, for less than 7 days so far. |
+| **Safe to turn off** | No reads for 7 days. |
+| **Turned off** | ClickHouse queries and ingestion are off. |
+| **Unknown** | LangSmith could not check ClickHouse. |
+
+If the badge reads **Query logging off**, **Can't read query log**, **Query log empty**, or **Some replicas missing**, LangSmith cannot count reads, and the 7-day wait restarts. A banner on the page shows the fix.
