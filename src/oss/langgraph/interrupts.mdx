@@ -1,5 +1,6 @@
 ---
 title: Interrupts
+description: Pause LangGraph execution for human input and resume from a checkpointer with Command.
 ---
 
 import LanggraphInterruptsResumeV2Py from '/snippets/code-samples/langgraph-interrupts-resume-v2-py.mdx';
@@ -14,24 +15,26 @@ import LanggraphInterruptsValidateConditionalEdgePatternJs from '/snippets/code-
 import LanggraphInterruptsValidateConditionalEdgeJs from '/snippets/code-samples/langgraph-interrupts-validate-conditional-edge-js.mdx';
 import LanggraphInterruptsValidateConditionalEdgePy from '/snippets/code-samples/langgraph-interrupts-validate-conditional-edge-py.mdx';
 
-Interrupts allow you to pause graph execution at specific points and wait for external input before continuing. This enables human-in-the-loop patterns where you need external input to proceed. When an interrupt is triggered, LangGraph saves the graph state using its [persistence](/oss/langgraph/persistence) layer and waits indefinitely until you resume execution.
+Interrupts pause graph execution and wait for external input before continuing. Use them for human-in-the-loop patterns such as approvals, edits, and validation.
 
-Interrupts work by calling the `interrupt()` function at any point in your graph nodes. The function accepts any JSON-serializable value which is surfaced to the caller. When you're ready to continue, you resume execution by re-invoking the graph using `Command`, which then becomes the return value of the `interrupt()` call from inside the node.
+Call `interrupt()` inside a node with a JSON-serializable payload. LangGraph saves state through [persistence](/oss/langgraph/persistence) and waits until you resume with `Command`. The resume value becomes the return value of that `interrupt()` call. Unlike static breakpoints, interrupts are dynamic: place them anywhere in node code, including behind conditions.
 
-Unlike static breakpoints (which pause before or after specific nodes), interrupts are **dynamic**: they can be placed anywhere in your code and can be conditional based on your application logic.
+Interrupts require:
+
+- A [checkpointer](/oss/langgraph/checkpointers) (durable in production)
+- A `thread_id` in the run config
+
+The `thread_id` identifies the saved thread. Reusing it resumes the same checkpoint; a new value starts an empty thread.
 
 :::python
-- **Checkpointing keeps your place:** the checkpointer writes the exact graph state so you can resume later, even when in an error state.
-- **`thread_id` is your pointer:** set `config={"configurable": {"thread_id": ...}}` to tell the checkpointer which state to load.
-- **Interrupt payloads surface via `stream.interrupts`:** when using [event streaming](/oss/langgraph/event-streaming) (`graph.stream_events(..., version="v3")`), the values you pass to `interrupt()` appear on `stream.interrupts`, and `stream.interrupted` is `True` when the run pauses for input.
-:::
-:::js
-- **Checkpointing keeps your place:** the checkpointer writes the exact graph state so you can resume later, even when in an error state.
-- **`thread_id` is your pointer:** use `{ configurable: { thread_id: ... } }` as options to the `invoke` method to tell the checkpointer which state to load.
-- **Interrupt payloads surface as `__interrupt__`:** the values you pass to `interrupt()` return to the caller in the `__interrupt__` field so you know what the graph is waiting on.
+With [event streaming](/oss/langgraph/event-streaming) (`graph.stream_events(..., version="v3")`), payloads appear on `stream.interrupts`, and `stream.interrupted` is `True` while the run waits. With `invoke()`, prefer `version="v2"` and read the `interrupts` field on @[`GraphOutput`].
 :::
 
-The `thread_id` you choose is effectively your persistent cursor. Reusing it resumes the same checkpoint; using a new value starts a brand-new thread with an empty state.
+:::js
+With `invoke()`, interrupt payloads return under `__interrupt__`.
+:::
+
+For agent tool-call oversight built on `interrupt`, see [Human-in-the-loop](/oss/langchain/human-in-the-loop) in LangChain.
 
 ## Pause using `interrupt`
 
@@ -69,18 +72,18 @@ async function approvalNode(state: State) {
 ```
 :::
 
-When you call @[`interrupt`], here's what happens:
+When you call @[`interrupt`], the following happens:
 
-1. **Graph execution gets suspended** at the exact point where @[`interrupt`] is called
-2. **State is saved** using the checkpointer so execution can be resumed later, In production, this should be a persistent checkpointer (e.g. backed by a database)
+1. **Graph execution suspends** at the `interrupt()` call.
+2. **State is saved** with the checkpointer so you can resume later. In production, use a durable checkpointer.
 :::python
-3. **Value is returned** to the caller on `stream.interrupts` when using [event streaming](/oss/langgraph/event-streaming) (`graph.stream_events(..., version="v3")`), or under `__interrupt__` with the default `invoke()` API; it can be any JSON-serializable value (string, object, array, etc.)
+3. **Value is returned** to the caller on `stream.interrupts` when using [event streaming](/oss/langgraph/event-streaming), or under `__interrupt__` with the default `invoke()` API. The value must be JSON-serializable.
 :::
 :::js
-3. **Value is returned** to the caller under `__interrupt__`; it can be any JSON-serializable value (string, object, array, etc.)
+3. **Value is returned** to the caller under `__interrupt__`. The value must be JSON-serializable.
 :::
-4. **Graph waits indefinitely** until you resume execution with a response
-5. **Response is passed back** into the node when you resume, becoming the return value of the `interrupt()` call
+4. **Graph waits** until you resume with a response.
+5. **Response is passed back** into the node and becomes the return value of the `interrupt()` call.
 
 ## Resuming interrupts
 
@@ -1018,15 +1021,15 @@ In this example, an invalid answer causes the node to return the updated questio
 
 ## Rules of interrupts
 
-When you call @[`interrupt`] within a node, LangGraph suspends execution by raising an exception that signals the runtime to pause. This exception propagates up through the call stack and is caught by the runtime, which notifies the graph to save the current state and wait for external input.
+When you call @[`interrupt`] within a node, LangGraph suspends execution by raising a special exception. The runtime catches it, saves state, and waits for external input.
 
-When execution resumes (after you provide the requested input), the runtime restarts the entire node from the beginning—it does not resume from the exact line where @[`interrupt`] was called. This means any code that ran before the @[`interrupt`] will execute again. Because of this, there's a few important rules to follow when working with interrupts to ensure they behave as expected.
+On resume, the runtime restarts the entire node from the beginning. It does not continue from the line after @[`interrupt`]. Code before the @[`interrupt`] runs again. Follow these rules so interrupts behave as expected.
+
+### Do not catch the interrupt exception
+
+@[`interrupt`] pauses by throwing a special exception. A broad catch around that call swallows the interrupt, so the graph never sees it.
 
 :::python
-### Do not wrap `interrupt` calls in try/except
-
-The way that @[`interrupt`] pauses execution at the point of the call is by throwing a special exception. If you wrap the @[`interrupt`] call in a try/except block, you will catch this exception and the interrupt will not be passed back to the graph.
-
 * ✅ Separate @[`interrupt`] calls from error-prone code
 * ✅ Use specific exception types in try/except blocks
 
@@ -1070,10 +1073,6 @@ def node_a(state: State):
 :::
 
 :::js
-### Do not wrap `interrupt` calls in try/catch
-
-The way that @[`interrupt`] pauses execution at the point of the call is by throwing a special exception. If you wrap the @[`interrupt`] call in a try/catch block, you will catch this exception and the interrupt will not be passed back to the graph.
-
 * ✅ Separate @[`interrupt`] calls from error-prone code
 * ✅ Conditionally catch errors if needed
 
@@ -1730,3 +1729,12 @@ To debug your interrupts, use [LangSmith](/langsmith/observability).
 You can use [LangSmith Studio](/langsmith/studio) to set static interrupts in your graph in the UI before running the graph. You can also use the UI to inspect the graph state at any point in the execution.
 
 ![image](/oss/images/static-interrupt.png)
+
+## See also
+
+- [Persistence](/oss/langgraph/persistence)
+- [Checkpointers](/oss/langgraph/checkpointers)
+- [Event streaming](/oss/langgraph/event-streaming)
+- [Time travel](/oss/langgraph/use-time-travel#interrupts)
+- [Subgraphs](/oss/langgraph/use-subgraphs)
+- [Human-in-the-loop](/oss/langchain/human-in-the-loop) in LangChain
