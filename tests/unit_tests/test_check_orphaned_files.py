@@ -4,6 +4,9 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
+from scripts import check_orphaned_files
 from scripts.check_orphaned_files import (
     delete_files,
     find_orphans,
@@ -50,7 +53,7 @@ def test_referenced_files_are_not_orphans(tmp_path: Path) -> None:
 
 
 def test_unreferenced_files_are_reported(tmp_path: Path) -> None:
-    """Unused images and snippets are deletable; unused pages keep their assets."""
+    """Unused images and snippets are deletable; unused pages are never reported."""
     files = _repo(
         tmp_path,
         {
@@ -68,7 +71,7 @@ def test_unreferenced_files_are_reported(tmp_path: Path) -> None:
         "src/nested/extra.js",
         "src/snippets/unused.mdx",
     ]
-    assert report.pages == ["src/langsmith/hidden.mdx"]
+    assert report.unused_snippets == {}
 
 
 def test_files_named_outside_src_are_used(tmp_path: Path) -> None:
@@ -164,3 +167,57 @@ def test_locally_changed_lists_edited_files(tmp_path: Path) -> None:
         subprocess.run([*git, *args], cwd=tmp_path, check=True)  # noqa: S603
     (tmp_path / "src/images/a.png").write_text("edited", encoding="utf-8")
     assert locally_changed(tmp_path) == {"src/images/a.png"}
+
+
+def test_cleanup_keeps_untracked_files_and_their_assets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep untracked files and the tracked assets they use during cleanup."""
+    files = _repo(
+        tmp_path,
+        {
+            "src/images/used.png": "",
+            "src/images/unused.png": "",
+            "src/oss/draft.mdx": "![Draft image](/images/used.png)",
+            "src/snippets/draft.mdx": "Draft snippet",
+        },
+    )
+    untracked = ["src/oss/draft.mdx", "src/snippets/draft.mdx"]
+    monkeypatch.setattr(check_orphaned_files, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(
+        check_orphaned_files,
+        "list_files",
+        lambda root, *args: untracked
+        if "--others" in args
+        else [f for f in files if f not in untracked and (root / f).exists()],
+    )
+    monkeypatch.setattr(check_orphaned_files, "locally_changed", lambda _: set())
+
+    assert check_orphaned_files.main(["--fix"]) == 0
+    assert (tmp_path / "src/images/used.png").is_file()
+    assert not (tmp_path / "src/images/unused.png").exists()
+    assert all((tmp_path / path).is_file() for path in untracked)
+
+
+def test_prune_trace_links_only_for_deleted_samples(tmp_path: Path) -> None:
+    """Prune both trace mappings, but refuse to overwrite local manifest edits."""
+    dead = "src/code-samples/dead.py"
+    retained = "src/code-samples/retain.py"
+    path = check_orphaned_files.TRACE_MANIFEST
+    manifest = {
+        "version": 1,
+        "snippets": {"dead": {"source": dead}, "retain": {"source": retained}},
+        "skipped_multi_snippet": {dead: ["old"], retained: ["active"]},
+    }
+    _repo(tmp_path, {path: json.dumps(manifest)})
+
+    with pytest.raises(SystemExit, match="has local edits"):
+        check_orphaned_files.prune_trace_links(tmp_path, [dead], {path})
+    assert json.loads((tmp_path / path).read_text()) == manifest
+
+    check_orphaned_files.prune_trace_links(tmp_path, [dead], set())
+    assert json.loads((tmp_path / path).read_text()) == {
+        "version": 1,
+        "snippets": {"retain": {"source": retained}},
+        "skipped_multi_snippet": {retained: ["active"]},
+    }

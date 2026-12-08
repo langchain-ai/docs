@@ -4,13 +4,18 @@
 A file is in use when the site can reach it. The search starts at src/docs.json
 (navigation, logos, fonts, OpenAPI sources, redirect destinations), the files
 Mintlify loads by convention (root .js and .css files, .well-known/, .mintlify/),
-and any src/ path that a tracked file outside src/ names (scripts, workflows,
-tests). From there it follows page links, snippet imports, image and asset
-paths, and code-sample snippet names. Files that only an unused page or an
-exception page uses are left alone, so they never become deletable while the
-page still exists.
+and any src/ path that a file outside src/ names (scripts, workflows, tests).
+From there it follows page links, snippet imports, image and asset paths, and
+code-sample snippet names.
 
-The check reports four kinds of orphan:
+Pages are out of scope: an unused page is never reported or deleted, because
+removing one needs a redirect and a judgment call. Files that only an unused
+page uses count as used while the page exists.
+
+Files with uncommitted changes, untracked files, and the files they use count
+as used, so a local run never deletes work in progress.
+
+The check reports two kinds of orphan:
 
 - **Deletable**: images, videos, snippets, generated code-sample snippets with no
   source, code samples whose snippets no page uses, and diagram sources with no
@@ -19,14 +24,10 @@ The check reports four kinds of orphan:
   still in use. Remove the ``:snippet-start:`` block from the sample, run
   ``make code-snippets``, then delete the MDX file. Deleting only the MDX is not
   enough, because ``make code-snippets`` regenerates it from the block.
-- **Pages**: never deleted automatically. Link the page, delete it and add a
-  redirect in docs.json, or add it to the exceptions file.
 
 Usage:
-    python scripts/check_orphaned_files.py           # report (exits 0)
-    python scripts/check_orphaned_files.py --fix     # delete deletable orphans
-                                                     # (skips files with local edits)
-    python scripts/check_orphaned_files.py --strict  # exit 1 if any orphan remains
+    python scripts/check_orphaned_files.py        # report only (make check-orphans)
+    python scripts/check_orphaned_files.py --fix  # delete deletable orphans (make clean-orphans)
 """
 
 from __future__ import annotations
@@ -34,7 +35,6 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
-import os
 import posixpath
 import re
 import subprocess
@@ -57,7 +57,7 @@ ROOT_PATTERNS = (
     "src/.codespellignore",
 )
 IGNORED_REFERRER_PREFIXES = ("build/", "openwiki/", "src/")
-MANIFESTS = {"src/code-samples/trace-links.json"}
+TRACE_MANIFEST = "src/code-samples/trace-links.json"
 TEXT_SUFFIXES = {
     ".mdx", ".md", ".json", ".js", ".jsx", ".tsx", ".ts", ".css", ".py", ".yml",
     ".yaml", ".sh", ".txt", ".toml", ".cfg", ".mmd", ".java", ".kt", ".go", ".html",
@@ -89,22 +89,17 @@ class Report:
 
     deletable: list[str] = field(default_factory=list)
     unused_snippets: dict[str, list[str]] = field(default_factory=dict)
-    pages: list[str] = field(default_factory=list)
 
     @property
     def total(self) -> int:
         """Return the number of orphaned files."""
-        return (
-            len(self.deletable)
-            + sum(len(v) for v in self.unused_snippets.values())
-            + len(self.pages)
-        )
+        return len(self.deletable) + sum(len(v) for v in self.unused_snippets.values())
 
 
-def list_tracked_files(repo_root: Path) -> list[str]:
-    """Return repository-relative paths of files tracked by git."""
+def list_files(repo_root: Path, *args: str) -> list[str]:
+    """Return repository-relative file paths from git ls-files."""
     out = subprocess.run(
-        ["git", "ls-files", "-z"],
+        ["git", "ls-files", "-z", *args],
         cwd=repo_root,
         capture_output=True,
         check=True,
@@ -201,7 +196,7 @@ class Resolver:
 def generated_snippets(sample: str, text: str) -> list[str]:
     """Return the snippet MDX paths that a code sample generates."""
     rel = Path(sample).relative_to("src/code-samples").parts
-    subdir = f"{rel[-2]}/" if len(rel) > 2 else ""  # noqa: PLR2004
+    subdir = f"{rel[-2]}/" if len(rel) > 2 else ""
     return [
         f"src/snippets/code-samples/{subdir}{name}.mdx"
         for name in SNIPPET_START_RE.findall(text)
@@ -231,7 +226,7 @@ def collect_roots(docs_json: dict, src_files: set[str], resolver: Resolver) -> s
 def external_references(
     repo_root: Path, files: list[str], resolver: Resolver
 ) -> set[str]:
-    """Return src/ files named by tracked files outside src/."""
+    """Return src/ files named by files outside src/."""
     found: set[str] = set()
     for f in files:
         if (
@@ -262,7 +257,13 @@ def _reach(
     return reachable
 
 
-def find_orphans(repo_root: Path, files: list[str], exceptions: list[str]) -> Report:
+def find_orphans(
+    repo_root: Path,
+    files: list[str],
+    exceptions: list[str],
+    *,
+    protected: set[str] | None = None,
+) -> Report:
     """Return the orphaned files under src/."""
     src_files = {f for f in files if f.startswith("src/")}
     resolver = Resolver(src_files)
@@ -288,7 +289,7 @@ def find_orphans(repo_root: Path, files: list[str], exceptions: list[str]) -> Re
             if " " in f and f.removeprefix("src") in text:
                 targets.add(f)
         targets.discard(referrer)
-        if referrer not in MANIFESTS:
+        if referrer != TRACE_MANIFEST:
             edges[referrer] = targets
 
     snippets_of: dict[str, list[str]] = {}
@@ -302,6 +303,7 @@ def find_orphans(repo_root: Path, files: list[str], exceptions: list[str]) -> Re
     docs_json = json.loads(texts.get("src/docs.json", "{}"))
     roots = collect_roots(docs_json, src_files, resolver)
     roots |= external_references(repo_root, files, resolver)
+    roots |= (protected or set()) & src_files
     reachable = _reach(roots, edges, sample_of)
     kept_pages = {f for f in src_files - reachable if is_page(f)}
     reachable |= _reach(kept_pages, edges, sample_of) - kept_pages
@@ -319,8 +321,8 @@ def find_orphans(repo_root: Path, files: list[str], exceptions: list[str]) -> Re
         ):
             continue
         if is_page(f):
-            report.pages.append(f)
-        elif f in sample_of and any(s in reachable for s in sample_of[f]):
+            continue
+        if f in sample_of and any(s in reachable for s in sample_of[f]):
             sample = sorted(s for s in sample_of[f] if s in reachable)[0]
             report.unused_snippets.setdefault(sample, []).append(f)
         else:
@@ -348,36 +350,23 @@ def format_report(report: Report) -> str:
             lines.append(f"  {sample}")
             lines += [f"    {s}" for s in snippets]
         lines.append("")
-    if report.pages:
-        lines.append(
-            f"Pages ({len(report.pages)}). Not deleted automatically. Link the page, "
-            "delete it and add a redirect in src/docs.json, or add it to "
-            f"{EXCEPTIONS_FILE}. Files that only these pages use are reported after "
-            "the page is deleted:"
-        )
-        lines += [f"  {f}" for f in report.pages]
-        lines.append("")
     lines.append(f"After changes, run `{CHECK_COMMAND}` again.")
     return "\n".join(lines)
-
-
-def write_github_output(report: Report) -> None:
-    """Emit a warning annotation and a job summary when running in GitHub Actions."""
-    if report.total:
-        print(
-            f"::warning title=Orphaned files::{report.total} orphaned files in src/. "
-            f"To clean up, run `{CLEAN_COMMAND}` locally. See the job summary."
-        )
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with Path(summary).open("a", encoding="utf-8") as fh:
-            fh.write("## Orphaned files\n\n```\n" + format_report(report) + "\n```\n")
 
 
 def locally_changed(repo_root: Path) -> set[str]:
     """Return paths under src/ with uncommitted changes."""
     out = subprocess.run(
-        ["git", "status", "--porcelain", "-z", "--", "src"],
+        [
+            "git",
+            "status",
+            "--porcelain",
+            "-z",
+            "--no-renames",
+            "--untracked-files=all",
+            "--",
+            "src",
+        ],
         cwd=repo_root,
         capture_output=True,
         check=True,
@@ -397,36 +386,63 @@ def delete_files(repo_root: Path, paths: list[str]) -> None:
             parent = parent.parent
 
 
+def prune_trace_links(repo_root: Path, paths: list[str], changed: set[str]) -> None:
+    """Remove manifest entries for deleted code samples without overwriting edits."""
+    manifest_path = repo_root / TRACE_MANIFEST
+    deleted_samples = {p for p in paths if p.startswith("src/code-samples/")}
+    if not deleted_samples or not manifest_path.is_file():
+        return
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    snippets = manifest.get("snippets", {})
+    skipped = manifest.get("skipped_multi_snippet", {})
+    removed = [
+        name
+        for name, entry in snippets.items()
+        if entry.get("source") in deleted_samples
+    ]
+    removed_skipped = deleted_samples & skipped.keys()
+    if not removed and not removed_skipped:
+        return
+    if TRACE_MANIFEST in changed:
+        sys.exit(
+            f"Cannot clean up code samples while {TRACE_MANIFEST} has local edits."
+        )
+    for name in removed:
+        del snippets[name]
+    for path in removed_skipped:
+        del skipped[path]
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
+def scan(repo_root: Path) -> Report:
+    """Report orphans without treating in-progress files as deletion candidates."""
+    tracked = list_files(repo_root, "--cached")
+    untracked = set(list_files(repo_root, "--others", "--exclude-standard"))
+    return find_orphans(
+        repo_root,
+        tracked + sorted(untracked),
+        load_exceptions(repo_root),
+        protected=locally_changed(repo_root) | untracked,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the check."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--fix", action="store_true", help="delete deletable orphans")
-    parser.add_argument(
-        "--strict", action="store_true", help="exit 1 when orphans remain"
-    )
-    parser.add_argument(
-        "--github", action="store_true", help="emit GitHub Actions annotations"
-    )
     args = parser.parse_args(argv)
 
-    exceptions = load_exceptions(REPO_ROOT)
-    report = find_orphans(REPO_ROOT, list_tracked_files(REPO_ROOT), exceptions)
+    report = scan(REPO_ROOT)
     if args.fix and report.deletable:
-        changed = locally_changed(REPO_ROOT)
-        skipped = [f for f in report.deletable if f in changed]
-        to_delete = [f for f in report.deletable if f not in changed]
-        delete_files(REPO_ROOT, to_delete)
-        print(f"🗑️  Deleted {len(to_delete)} files. Review with `git status`.")
-        if skipped:
-            print(f"Skipped {len(skipped)} files with uncommitted changes:")
-            print("\n".join(f"  {f}" for f in skipped))
-        print()
-        report = find_orphans(REPO_ROOT, list_tracked_files(REPO_ROOT), exceptions)
+        prune_trace_links(REPO_ROOT, report.deletable, locally_changed(REPO_ROOT))
+        delete_files(REPO_ROOT, report.deletable)
+        print(f"Deleted {len(report.deletable)} files. Review with `git status`.\n")
+        report = scan(REPO_ROOT)
 
     print(format_report(report))
-    if args.github:
-        write_github_output(report)
-    return 1 if args.strict and report.total else 0
+    return 0
 
 
 if __name__ == "__main__":
