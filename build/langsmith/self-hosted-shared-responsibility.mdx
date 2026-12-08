@@ -1,0 +1,97 @@
+---
+title: Self-hosted shared responsibility model
+sidebarTitle: Shared responsibility
+description: How LangChain and your organization divide responsibility for a self-hosted LangSmith deployment across software, infrastructure, security, and operations.
+icon: "scale"
+---
+
+In a self-hosted deployment, you run all of LangSmith in your own Kubernetes cluster and cloud accounts. LangChain supplies the software, the documentation, and support. LangChain has no access to your environment, so every operational task in that environment is yours. This differs from [BYOC](/langsmith/byoc-shared-responsibility), where LangChain operates the data plane through delegated access.
+
+<Tip>
+For the multi-tenant SaaS equivalent, see the [LangSmith shared responsibility model](/langsmith/shared-responsibility-model). For BYOC, see the [BYOC shared responsibility model](/langsmith/byoc-shared-responsibility).
+</Tip>
+
+## Access model
+
+- **No standing access**: LangChain holds no credentials, IAM roles, or network paths into your cloud accounts, cluster, or datastores. The exception is [LangSmith Managed ClickHouse](/langsmith/langsmith-managed-clickhouse): if you use it, LangChain operates the ClickHouse cluster, including backups and replication, and you maintain the private network connection to it.
+- **Customer-initiated sharing only**: LangChain sees only what you choose to send: support tickets, diagnostic bundles, logs, metrics, and screen shares. If you run [Engine](/langsmith/engine-self-hosted) on LangSmith Intelligence, Engine also sends the trace content and code it needs to LangChain-managed models, which process it without retaining it.
+- **Outbound-only telemetry**: Your instance sends telemetry to `beacon.langchain.com`. Billing telemetry (license verification and usage reporting) is required. Operational and usage telemetry are optional and can be turned off. None of it contains trace content. For details, see [Egress for billing and operational telemetry](/langsmith/self-host-egress).
+- **You remain accountable for your environment**: You own the cluster, the datastores, the network, identity, and all data in the deployment.
+
+## Support boundaries
+
+- **End-of-life versions**: Versions older than N-1 get no patches. The fix for an issue on these versions is an upgrade.
+- **Unsupported dependencies**: Datastores below the [minimum versions](/langsmith/self-host-dependency-versions) are not supported.
+- **Infrastructure faults**: LangChain helps diagnose, but you fix issues in your cluster, network, or datastores.
+- **Missing data**: LangChain starts triage when you send a diagnostic bundle and the requested logs or metrics.
+
+## Software and releases
+
+| Area | LangChain responsibilities | Your responsibilities |
+| :---- | :---- | :---- |
+| **Software** | <ul><li>Ship releases, bug fixes, security patches, tested upgrade paths, and rollback documentation</li></ul> | <ul><li>Apply upgrades within the supported version window</li></ul> |
+| **Release cadence** | <ul><li>Ship a new stable major version about every 6 weeks, and weekly stable patches with critical fixes and security fixes only</li><li>Publish a preview channel for the next major version</li></ul> | <ul><li>Run stable in production</li><li>Test the preview channel or each new major version in a non-production environment first, if one is available</li><li>If not, review the changelog and back up all datastores before each major upgrade</li></ul> |
+| **Version support** | <ul><li>Support the current major version (N) and the previous one (N-1, critical fixes and security fixes only)</li><li>Treat versions older than N-1 as end of life, with no patches or backports</li></ul> | <ul><li>Stay on version N or N-1</li><li>Plan each major upgrade within about 6 weeks of its release, before your current version reaches end of life</li></ul> |
+| **Upgrades** | <ul><li>Publish per-release upgrade notes, breaking changes, and migrations in the [self-hosted changelog](/langsmith/self-hosted-changelog)</li><li>Keep breaking changes, service additions or removals, and data migrations out of stable patch releases. These ship only in new major versions.</li><li>Support you through upgrade issues by ticket, including rollback help</li><li>For [premium support](https://www.langchain.com/support-plans) customers, review the upgrade plan before a major upgrade and join the maintenance window on request</li></ul> | <ul><li>Pin exact chart versions</li><li>Schedule and announce a maintenance window for upgrades</li><li>Back up datastores before a major upgrade</li><li>Run the upgrade and validate it</li><li>Open a ticket before a major upgrade if you want LangChain on standby</li></ul> |
+| **Security patches** | <ul><li>Remediate vulnerabilities in LangSmith code and images within the timeframes in Section 7.2 of the LangChain Infrastructure & Operations Security Policy, available on the [LangChain Trust Center](https://trust.langchain.com)</li><li>Ship fixes in stable patch releases</li><li>Send security notices to the organization security contacts LangChain receives through [usage telemetry](/langsmith/self-host-egress#usage-telemetry)</li></ul> | <ul><li>Apply security patches promptly</li><li>Own the security of the agent code you deploy to Agent Server, including its dependencies and secrets</li><li>Keep [organization security contacts](/langsmith/set-up-hierarchy#manage-security-contacts) current (LangSmith v0.18 or later). With usage telemetry turned off or an offline license, LangChain does not receive these contacts.</li></ul> |
+| **Images and supply chain** | <ul><li>Publish images, image signatures, and SBOM attestations</li><li>Publish [FIPS image variants](/langsmith/self-host-fips)</li></ul> | <ul><li>[Mirror images](/langsmith/self-host-mirroring-images) into a private registry if required, including new images before each upgrade</li><li>Verify signatures and scan images according to your own policy</li></ul> |
+| **Licensing** | <ul><li>Issue the license key (an online `lcl_` key or an offline signed license) and its entitlements</li><li>Renew the license key before it expires</li></ul> | <ul><li>Store the key in a secret store</li><li>Allow egress to Beacon if you use an online license</li></ul> |
+
+For release channels and version numbering, see the [release policy](/langsmith/release-versions). For upgrade steps, see [Upgrade an installation](/langsmith/self-host-upgrades).
+
+## Platform and infrastructure
+
+| Area | LangChain responsibilities | Your responsibilities |
+| :---- | :---- | :---- |
+| **Sizing and capacity** | <ul><li>Publish reference architectures and [scale profiles](/langsmith/self-host-scale) with replica counts and datastore sizes</li><li>Complete a sizing review at onboarding</li></ul> | <ul><li>Provision infrastructure for your expected scale</li><li>Own cloud quotas and costs</li></ul> |
+| **Infrastructure** | <ul><li>Publish supported configurations and [minimum versions](/langsmith/self-host-dependency-versions)</li></ul> | <ul><li>Manage the Kubernetes cluster, nodes, storage, networking, backups, and disaster recovery</li><li>Provide the extra infrastructure that optional components need. For example: KVM-capable nodes and JuiceFS for [Sandboxes](/langsmith/enable-self-hosted-sandboxes), KEDA and an ingress for [Agent Server](/langsmith/enable-self-hosted-agent-server), and a dedicated PostgreSQL metastore and bucket for [SmithDB](/langsmith/self-host-smithdb).</li></ul> |
+| **Kubernetes** | <ul><li>Support Kubernetes versions within the upstream support window, and OpenShift 4.14 or later</li><li>Test on EKS, GKE, and AKS</li><li>Ship the Helm chart and reference [Terraform modules](/langsmith/self-host-terraform) for AWS, GCP, and Azure</li></ul> | <ul><li>Provision, upgrade, and patch the cluster, node images, and add-ons</li><li>Keep cluster policies, such as admission control, quotas, and security contexts, compatible with LangSmith</li></ul> |
+| **Datastores** | <ul><li>Document external datastore setup</li><li>Maintain support for the [minimum versions](/langsmith/self-host-dependency-versions) of each datastore (PostgreSQL, Redis, ClickHouse, and blob storage)</li></ul> | <ul><li>Provision and run PostgreSQL, Redis, ClickHouse, and blob storage</li><li>Own the full lifecycle of each datastore: maintaining, upgrading, patching, and scaling it. This includes high availability, backups, disaster recovery, disk growth, and connection limits.</li></ul> |
+| **Networking** | <ul><li>Document [ingress](/langsmith/self-host-ingress), [custom TLS certificates](/langsmith/self-host-custom-tls-certificates), and required egress</li></ul> | <ul><li>Own the load balancer or ingress, DNS, TLS certificates, web application firewall (WAF), private connectivity, network policies, and egress proxy or firewall rules</li></ul> |
+| **Scaling** | <ul><li>Set default resources and autoscaling ranges in the Helm chart</li><li>Give scaling guidance for each load profile</li></ul> | <ul><li>Tune replicas and autoscaling</li><li>Scale datastores and nodes as load grows</li></ul> |
+| **Configuration** | <ul><li>Document Helm values and [environment variables](/langsmith/self-host-environment-variables)</li></ul> | <ul><li>Keep `values.yaml` and per-environment overrides in source control</li><li>Run your own infrastructure-as-code or GitOps pipeline if desired</li></ul> |
+
+## Data and security
+
+| Area | LangChain responsibilities | Your responsibilities |
+| :---- | :---- | :---- |
+| **Customer data** | <ul><li>Do not access, store, or process customer data, with two exceptions: LangSmith Managed ClickHouse, where LangChain operates the trace store, and [Engine](/langsmith/engine-self-hosted) on LangSmith Intelligence, which processes the trace content Engine sends without retaining it</li><li>Keep trace inputs, outputs, prompts, and other sensitive data out of telemetry</li></ul> | <ul><li>Own data classification, access, legal obligations, and any export of data to LangChain, such as in a diagnostic bundle</li></ul> |
+| **Data retention** | <ul><li>Provide [TTL and data retention](/langsmith/self-host-ttl) controls</li></ul> | <ul><li>Enable and set retention policies</li><li>Monitor storage growth</li><li>Apply lifecycle rules on blob storage</li></ul> |
+| **Identity and access** | <ul><li>Support basic auth, OIDC SSO, SCIM, RBAC, and ABAC in the product</li></ul> | <ul><li>Choose the login method: basic auth or [SSO](/langsmith/self-host-sso)</li><li>For SSO, register and manage the OIDC client in your identity provider, and configure SCIM</li><li>Manage organization admins, user offboarding, API keys, and [SSO recovery](/langsmith/self-host-sso-recovery)</li></ul> |
+| **Secrets and encryption** | <ul><li>Support [existing Kubernetes secrets](/langsmith/self-host-using-an-existing-secret), TLS and mTLS to datastores, and custom CAs</li></ul> | <ul><li>Generate, store, and rotate all secrets, such as the API key salt, JWT secret, encryption keys, and datastore credentials</li><li>Own encryption at rest for datastores and buckets, and your KMS policy</li></ul> |
+| **Model provider access** | <ul><li>Connect to the model providers you configure, for the Playground, Insights, Chat, and evaluators</li></ul> | <ul><li>Supply and govern LLM provider credentials, model allowlists, and provider data agreements</li></ul> |
+| **Infrastructure security** | <ul><li>None. LangChain has no access to your infrastructure.</li></ul> | <ul><li>Harden the cluster and nodes</li><li>Own network isolation, runtime security, vulnerability scanning of infrastructure, and cloud and Kubernetes audit logs</li></ul> |
+| **Audit logs** | <ul><li>Record application-level [audit events](/langsmith/audit-logs) in LangSmith</li></ul> | <ul><li>If desired, retain and forward audit events, cloud logs, and Kubernetes audit logs to your SIEM</li><li>Own alerting and escalation</li></ul> |
+| **Telemetry egress** | <ul><li>Document every payload sent to Beacon</li></ul> | <ul><li>Allowlist `beacon.langchain.com`, or use an offline license</li><li>Turn off optional telemetry if your policy requires it</li></ul> |
+| **Security incidents** | <ul><li>Report confirmed vulnerabilities in LangSmith to security contacts, and ship fixes</li></ul> | <ul><li>Run your own security monitoring and incident response</li><li>Report suspected product vulnerabilities to LangChain</li></ul> |
+| **Compliance** | <ul><li>Provide product security documentation, SBOMs, and FIPS images</li></ul> | <ul><li>Own compliance and audits for your environment</li></ul> |
+
+## Operations and support
+
+| Area | LangChain responsibilities | Your responsibilities |
+| :---- | :---- | :---- |
+| **Observability** | <ul><li>Provide metrics, dashboards, alert definitions, and a diagnostic bundle tool</li><li>Publish a [telemetry metrics reference](/langsmith/self-host-telemetry-metrics), [Datadog and Grafana dashboards](/langsmith/self-host-observability-dashboards), and [Mission Control](/langsmith/self-hosted-mission-control)</li></ul> | <ul><li>Run the monitoring stack and keep alerts on</li><li>Share metrics and logs with LangChain when needed, through operational telemetry or a diagnostic bundle</li></ul> |
+| **Operations** | <ul><li>Publish runbooks and a knowledge base for common operational issues</li><li>Train your operators at onboarding</li><li>For [premium support](https://www.langchain.com/support-plans) customers, have a LangChain architect review the deployment's health each month</li></ul> | <ul><li>Name a trained operator as first-line response to alerts from your cluster, network, and datastores</li></ul> |
+| **Incidents** | <ul><li>Triage once you send the required data</li><li>Provide fixes for product defects</li><li>Ship ad hoc patches for critical customer issues</li></ul> | <ul><li>Detect and resolve incidents in your cluster, network, and datastores</li><li>Open a ticket when needed, with a diagnostic bundle, the affected time window, and the deployed chart version</li></ul> |
+| **Backup and disaster recovery** | <ul><li>Publish a [disaster recovery guide](/langsmith/self-host-disaster-recovery) with RPO and RTO profiles</li></ul> | <ul><li>Set your RPO and RTO</li><li>Back up PostgreSQL, ClickHouse, and blob storage together to a coordinated point in time</li><li>Back up Helm values, secrets, TLS material, and the license key</li><li>With Sandboxes, also back up the JuiceFS metadata Redis, which holds durable data</li><li>Run disaster recovery drills</li></ul> |
+| **Maintenance windows** | <ul><li>Do not schedule changes in your environment</li></ul> | <ul><li>Choose when to upgrade</li><li>Announce maintenance windows and change freezes to your users</li></ul> |
+| **Offboarding** | <ul><li>End the license and support</li></ul> | <ul><li>Uninstall LangSmith, and delete or retain data under your own policy</li></ul> |
+
+## See also
+
+- [Self-hosted LangSmith](/langsmith/self-hosted)
+- [Release policy](/langsmith/release-versions)
+- [Disaster recovery for self-hosted LangSmith](/langsmith/self-host-disaster-recovery)
+- [BYOC shared responsibility model](/langsmith/byoc-shared-responsibility)
+- [LangSmith shared responsibility model](/langsmith/shared-responsibility-model)
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/self-hosted-shared-responsibility.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
