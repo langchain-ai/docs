@@ -62,9 +62,7 @@ Query: Every platform backend pod reports the same value for the whole queue. Us
 
 *Gauge*
 
-Tasks whose write failed and that wait for another attempt. These tasks are not in the pending queue. This count also includes failures that do not reach SmithDB, for example a proxy that blocks connections. Short increases are normal. If the value stays high, writes from ingest queue workers to SmithDB ingestion fail.
-
-LangSmith tries a run task again 12 times, for approximately 2.5 hours. If the last attempt fails, its runs are lost. If `config.settings.redisRunsExpirySeconds` is shorter than this, run data expires in Redis first, and runs are lost before the last attempt.
+Tasks whose write failed and that wait for another attempt. These tasks are not in the pending queue. Short increases are normal. If the value stays high, writes from ingest queue workers to SmithDB ingestion fail. LangSmith tries a run task again 12 times, for approximately 2.5 hours. If the last attempt fails, its runs are lost. If `config.settings.redisRunsExpirySeconds` is shorter than this, run data expires in Redis first, and runs are lost before the last attempt.
 
 Query: Every platform backend pod reports the same value for the whole queue. Use max across pods, not sum.
 
@@ -82,9 +80,7 @@ Query: Filter on a `queue` label that starts with `ingestion`. Every platform ba
 
 Failed attempts of ingest tasks. The `task` label is the task type. The `attempt` label is the number of earlier attempts, `0` for the first attempt. Expected retries, such as rate limits, are not counted.
 
-LangSmith retries tasks 12 times, so the last attempt has `attempt="12"`. Only `smithdb_feedback_mutation` and `coalesced_smithdb_feedbacks` are retried 25 times. After the last attempt, the data of the task is lost.
-
-For `persist_batched_feedbacks`, a run that is not ingested yet is also an expected retry. If the last attempt of this task fails for this reason, its feedback is lost, but the failure is not counted. A failure at `attempt="11"` is often the last signal before this task loses feedback.
+LangSmith retries tasks 12 times, so the last attempt has `attempt="12"`. Only `smithdb_feedback_mutation` and `coalesced_smithdb_feedbacks` are retried 25 times. After the last attempt, the data of the task is lost. For `persist_batched_feedbacks`, feedback whose run is not ingested yet is not counted as a failure either.
 
 Query: The ingest queue reports this metric. Use the increase, summed across pods. The metric exists only after the first failure, so a missing metric means no failures.
 
@@ -130,9 +126,7 @@ Query pods also receive two types of writes: `/query.QueryService/IngestFeedback
 
 The `status` label is the gRPC code, where `0` is success. Some values are text. These `status` values are failures: `4` (timed out), `8` (rejected), `2`, `13`, and `error` (internal errors), `14` (unavailable), `15` (data loss), and `timeout` (server timeout). Do not count `1` and `cancelled`, which usually mean that the user closed the page. Also do not count client errors, for example `3` (invalid argument).
 
-If many request types are slow, compaction is late ([`query_fanout_partitions`](#query_fanout_partitions)) or query pods are at their memory limit ([`query_admission_queue_length`](#query_admission_queue_length)).
-
-Query: Select the query pods with the pod or Deployment label that your collector adds. Each query pool has its own Deployment. Split by `path` to find the slow request type, and by `status` to count failures. For latency, use p95, and do not include `IngestFeedback` and `DeleteRuns`.
+Query: Select the query pods with the pod or Deployment label that your collector adds. Each query pool has its own Deployment. Split by `path` to find the slow request type, and by `status` to count failures. For latency, use p95 of reads only, without `IngestFeedback` and `DeleteRuns`.
 
 ### `query_fanout_partitions`
 
