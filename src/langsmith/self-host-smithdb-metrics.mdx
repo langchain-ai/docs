@@ -38,7 +38,7 @@ Query: Use p95. The highest bucket is 60 s, so the p99 often stays at 60 s and d
 
 *Histogram*
 
-Time that a run waits in Redis before a worker starts it. If it increases while `langsmith_ingestion_worker_to_store_latency_seconds` is stable, there are not enough ingest queue workers, and the problem is not in SmithDB.
+Time that a run waits in Redis before a worker starts it. If it increases while [`langsmith_ingestion_worker_to_store_latency_seconds`](#langsmith_ingestion_worker_to_store_latency_seconds) is stable, there are not enough ingest queue workers, and the problem is not in SmithDB.
 
 Query: Filter on `store="smithdb"`. To compare with ClickHouse, split by `store` (`smithdb` or `clickhouse`).
 
@@ -46,7 +46,7 @@ Query: Filter on `store="smithdb"`. To compare with ClickHouse, split by `store`
 
 *Histogram*
 
-Time of one write from an ingest queue worker to SmithDB. If it increases, the problem is in SmithDB or in its dependencies. Slow writes keep the workers busy, so runs also wait longer in Redis. Continue with the SmithDB ingestion metrics.
+Time of one write from an ingest queue worker to SmithDB. If it increases, the problem is in SmithDB or in its dependencies. Slow writes keep the workers busy, so runs also wait longer in Redis.
 
 Query: Filter on `store="smithdb"`. To compare with ClickHouse, split by `store` (`smithdb` or `clickhouse`). The value is the time of the full batch, recorded once for each run in the batch.
 
@@ -72,7 +72,7 @@ Query: Every platform backend pod reports the same value for the whole queue. Us
 
 *Gauge*
 
-Age of the oldest pending task in each Redis queue. LangSmith deletes run data in Redis after a fixed time, set by `config.settings.redisRunsExpirySeconds` in the Helm chart (6 hours by default). Act long before this value reaches that time. The value covers only pending tasks, and the age starts again after each retry. To find tasks that fail again and again, monitor `langsmith_asynq_ingestion_queue_retry`.
+Age of the oldest pending task in each Redis queue. LangSmith deletes run data in Redis after a fixed time, set by `config.settings.redisRunsExpirySeconds` in the Helm chart (6 hours by default). The value covers only pending tasks, and the age starts again after each retry. To find tasks that fail again and again, monitor [`langsmith_asynq_ingestion_queue_retry`](#langsmith_asynq_ingestion_queue_retry).
 
 Query: Filter on a `queue` label that starts with `ingestion`. Every platform backend pod reports the same value for each queue. Use max across pods and across the ingestion queues, not sum.
 
@@ -82,7 +82,7 @@ Query: Filter on a `queue` label that starts with `ingestion`. Every platform ba
 
 Failed attempts of ingest tasks. The `task` label is the task type. The `attempt` label is the number of earlier attempts, `0` for the first attempt. Expected retries, such as rate limits, are not counted.
 
-The run tasks are `persist_run_or_parent`, `persist_batched_runs`, `upgrade_batched_runs`, and `otel_rootless_topology`. LangSmith tries the run tasks and `persist_batched_feedbacks` again 12 times, so their last attempt has `attempt="12"`. It tries `smithdb_feedback_mutation` and `coalesced_smithdb_feedbacks` again 25 times, so their last attempt has `attempt="25"`. After the last attempt, LangSmith does not try the task again, and its data is lost.
+LangSmith retries tasks 12 times, so the last attempt has `attempt="12"`. Only `smithdb_feedback_mutation` and `coalesced_smithdb_feedbacks` are retried 25 times. After the last attempt, the data of the task is lost.
 
 For `persist_batched_feedbacks`, a run that is not ingested yet is also an expected retry. If the last attempt of this task fails for this reason, its feedback is lost, but the failure is not counted. A failure at `attempt="11"` is often the last signal before this task loses feedback.
 
@@ -96,7 +96,7 @@ Query: The ingest queue reports this metric. Use the increase, summed across pod
 
 Time until new data is durable in SmithDB. It starts when runs arrive at SmithDB ingestion. It ends when SmithDB has written them to object storage and recorded the segment in the metastore. Ingestion collects the runs of the same partition (tenant, project, and day) from all requests, and flushes them together as one segment. SmithDB records one value for each partition in a request.
 
-The value includes the wait for the flush, so a median of approximately 0.5 to 0.7 seconds is healthy. If the median increases, flushes are slow. Examine `ingest_flush_duration` and the flush semaphores. When writes are slow, ingest queue workers wait, and the Redis backlog increases.
+The value includes the wait for the flush, so a median of approximately 0.5 to 0.7 seconds is healthy. If the median increases, flushes are slow, usually because object storage ([`object_store_op_duration`](#object_store_op_duration)) or the [metastore](#metastore-connections-cpu-and-storage) is slow. When writes are slow, ingest queue workers wait, and the Redis backlog increases.
 
 Query: Use the median (p50).
 
@@ -106,46 +106,13 @@ Query: Use the median (p50).
 
 Completed and failed flushes to object storage. If the rate of successful flushes (`status="success"`) drops to 0 while runs arrive, writes do not reach object storage. A continuous rate of failed flushes (`status="failure"`) means that object storage or the metastore has errors.
 
-Query: Use the rate, summed across pods. Split by `status` (`success` or `failure`). To separate L0 and L1 flushes, also split by `level`.
-
-### `ingest_flush_duration`
-
-*Histogram*
-
-Time of each flush, including the time before the flush can start, and flushes that fail. If it increases together with [`object_store_op_duration`](#object_store_op_duration), the cause is object storage. If it increases alone, too many flushes run at the same time (see the [semaphores](#semaphore_permits_in_use-semaphore_max_permits)), or the metastore is slow.
-
-### `ingest_flush_reason`
-
-*Counter*
-
-Why each flush started. `time` means that the flush timer fired, `size` means that the data reached its row limit, and `shutdown` means that the pod stopped. More `size` flushes mean more data for each tenant and project. Many `shutdown` flushes outside of rollouts mean that pods restart.
-
-Query: Use the rate, summed across pods. Split by `reason` and by `level` (`L0` or `L1`).
-
-### `ingest_pending_segment_entry_count`
-
-*Gauge*
-
-Data on an ingestion pod that is not flushed or merged yet. L0 counts data in memory that is not flushed yet. L1 counts segments on the disk cache that are not merged yet. A large L1 value is normal, because SmithDB merges data only after 10 minutes or 25,000 rows. A value that increases continuously means that flushes are late. SmithDB updates the value only at certain events, so it can stay old for some time.
-
-Query: Split by `level` (`L0` or `L1`). Use max across ingestion pods to find the pod with the most pending data.
-
-### `semaphore_permits_in_use`, `semaphore_max_permits`
-
-*Gauges*
-
-Flushes that run at the same time on an ingestion pod, compared with the limit. The `name` label identifies the semaphore: `flush_l0` limits the flushes of new data from memory to small L0 segments (default 200), and `flush_l1` limits the merges of L0 segments into larger L1 segments (default 10). Short peaks at the maximum are normal. If `semaphore_permits_in_use` stays at `semaphore_max_permits`, work waits in the pod. You see this as latency, not as errors.
-
-Query: Filter on the `name` label, for example `name="flush_l0"`.
+Query: Use the rate, summed across pods. Split by `status` (`success` or `failure`).
 
 ### `server_requests_duration` on ingestion pods
 
 *Histogram*
 
-Time of each request to an ingestion pod. The `path` label shows the request type. The most common types are:
-
-- `/ingestion.IngestionService/IngestRunsStream`: Writes of runs from ingest queue workers.
-- `/ingestion.IngestQueryService/ExecuteQueryStream`: Reads of the newest segments by query pods.
+Time of each request to an ingestion pod. The `path` label shows the request type. The most common types end with `IngestRunsStream`, which writes runs from ingest queue workers, and `ExecuteQueryStream`, which reads the newest segments for query pods.
 
 The `status` label is the gRPC code, where `0` is success. For writes, a `status` other than 0 is a failed write, which the ingest queue worker tries again. Usually, less than 0.1% of writes fail.
 
@@ -163,7 +130,7 @@ Query pods also receive two types of writes: `/query.QueryService/IngestFeedback
 
 The `status` label is the gRPC code, where `0` is success. Some values are text. These `status` values are failures: `4` (timed out), `8` (rejected), `2`, `13`, and `error` (internal errors), `14` (unavailable), `15` (data loss), and `timeout` (server timeout). Do not count `1` and `cancelled`, which usually mean that the user closed the page. Also do not count client errors, for example `3` (invalid argument).
 
-If many request types are slow, examine `query_fanout_partitions` (compaction is late) and the admission queue (pods are out of memory).
+If many request types are slow, compaction is late ([`query_fanout_partitions`](#query_fanout_partitions)) or query pods are at their memory limit ([`query_admission_queue_length`](#query_admission_queue_length)).
 
 Query: Select the query pods with the pod or Deployment label that your collector adds. Each query pool has its own Deployment. Split by `path` to find the slow request type, and by `status` to count failures. For latency, use p95, and do not include `IngestFeedback` and `DeleteRuns`.
 
@@ -179,7 +146,7 @@ Query: Use p99.
 
 *Counter*
 
-Queries rejected because they must open too many scan partitions. SmithDB query rejects a query that must open more than 10,000 scan partitions. A continuous rate means that user queries fail. Examine compaction first. Wide time ranges can also cause it.
+Queries rejected because they must open too many scan partitions. SmithDB query rejects a query that must open more than 10,000 scan partitions. A continuous rate means that user queries fail. The usual cause is late compaction, and sometimes queries with wide time ranges.
 
 Query: Use the rate, summed across pods.
 
@@ -195,7 +162,7 @@ Query: Use max across query pods to find the pod with the longest queue.
 
 *Counter*
 
-Requests rejected because the admission queue is full. Each rejection is a failed query, and means that a query pod is out of memory. Add replicas or memory.
+Requests rejected because the admission queue is full. Each rejection is a failed query, and means that a query pod is at its memory limit.
 
 Query: Use the rate, summed across pods.
 
@@ -207,7 +174,7 @@ The compaction scheduler keeps its job queue in memory. The queue metrics come f
 
 *Gauge*
 
-Compaction jobs that wait (`pending`) or run now (`inflight`). Short peaks are normal, for example after many deletes. A pending count that stays high for hours means that compaction is late. Check if the autoscaler adds compaction workers. By default, it scales on CPU, not on pending jobs. To scale on pending jobs, see [Scale with KEDA instead](/langsmith/self-host-smithdb-scale#scale-with-keda-instead). If the workers are at their maximum replica count, raise the maximum.
+Compaction jobs that wait (`pending`) or run now (`inflight`). Short peaks are normal, for example after many deletes. A pending count that stays high for hours means that compaction is late.
 
 Query: Split by `status` (`pending` or `inflight`) and by `job_kind`. For the full backlog, sum `status="pending"` for all job kinds.
 
@@ -217,7 +184,7 @@ Query: Split by `status` (`pending` or `inflight`) and by `job_kind`. For the fu
 
 Results of compaction jobs, success or failure. Job kinds that end with `_compaction` merge segments. Other job kinds do other work, such as deletes, data flushes, and run exports.
 
-Single failures are normal, for example when two jobs change the same segment. On healthy installations, less than 2% of the jobs of each kind fail. A job that is too large for every worker, or that does not finish in time, also counts as a failure. If one `job_kind` fails again and again, or has no successes, its jobs are often too large for the memory of the workers. Compare [`compaction_queue_job_size`](#compaction_queue_job_size) with the [worker capacity](#compaction_worker_capacity_used-compaction_worker_capacity_limit).
+Single failures are normal, for example when two jobs change the same segment. On healthy installations, less than 2% of the jobs of each kind fail. A job that is too large for every worker, or that does not finish in time, also counts as a failure. If one `job_kind` fails again and again, or has no successes, its jobs are often too large for the memory of the workers.
 
 Query: Use the rate, summed across pods. Split by `status` (`success` or `failure`) and by `job_kind`.
 
@@ -225,31 +192,13 @@ Query: Use the rate, summed across pods. Split by `status` (`success` or `failur
 
 *Gauge*
 
-Compaction jobs that a worker runs now. If the sum is 0 while jobs are pending, the compaction workers have stopped. Make sure that they can connect to the compaction scheduler.
+Compaction jobs that a worker runs now. If the sum is 0 while jobs are pending, the compaction workers have stopped or cannot connect to the compaction scheduler.
 
 Query: Use the sum across compaction workers. If no worker reports this metric, use 0. Split by `job_kind` to see which job kinds run.
 
-### `compaction_worker_capacity_used`, `compaction_worker_capacity_limit`
-
-*Gauges*
-
-Memory of running jobs, compared with worker capacity. Capacity is an estimate of job memory, by default 80% of the pod memory limit. If most compaction workers stay near their limit, jobs wait and the pending queue increases. Add compaction workers, or give them more memory for larger jobs.
-
-Query: Split `compaction_worker_capacity_used` by `job_kind` to see which job kinds use the capacity.
-
-### `compaction_queue_job_size`
-
-*Gauge*
-
-Estimated memory of all compaction jobs that wait or run now. It uses the same unit as worker capacity. If the pending size of one `job_kind` is larger than the free capacity of every worker, those jobs wait until a worker is almost idle. Add compaction workers, or give them more memory.
-
-The Helm chart does not export this metric by default. To export it, set the metrics mode to `all`. See [Histograms and export sets](/langsmith/self-host-smithdb-observability#histograms-and-export-sets).
-
-Query: Split by `status` (`pending` or `inflight`) and by `job_kind`.
-
 ## Shared SmithDB metrics
 
-Several SmithDB components report these metrics.
+Several SmithDB components report this metric.
 
 ### `object_store_op_duration`
 
@@ -259,14 +208,6 @@ Time of each operation on object storage. Query, ingestion, and compaction pods 
 
 Query: Split by `op` to find the slow operation type, and by `result` (`success`, `error`, or `canceled`) to find failures. Select one component with the pod or Deployment label that your collector adds.
 
-### `sys_jemalloc_resident_bytes`
-
-*Gauge*
-
-Memory that the SmithDB process uses. Compare it with the pod memory limit. If the value comes near the limit, Kubernetes stops the pod because it is out of memory (OOM kill).
-
-Query: Use max across the pods of a component.
-
 ## Infrastructure metrics
 
 Your infrastructure monitoring reports these metrics, not SmithDB or LangSmith. For managed Redis and PostgreSQL, use the metrics of your cloud provider. The names depend on your platform, so each section describes the value to use instead of one metric name.
@@ -275,7 +216,7 @@ Your infrastructure monitoring reports these metrics, not SmithDB or LangSmith. 
 
 *Counter*
 
-Keys that Redis deleted because it was at `maxmemory`. Redis reports the count as `evicted_keys` in `INFO stats`. An eviction is a possible loss of runs, because Redis also holds keys that are not runs. With `maxmemory-policy` set to `noeviction`, Redis refuses new writes instead, and this count does not increase. Then monitor [Redis memory](#redis-memory).
+Keys that Redis deleted because it was at `maxmemory`. Redis reports the count as `evicted_keys` in `INFO stats`. An eviction is a possible loss of runs, because Redis also holds keys that are not runs. With `maxmemory-policy` set to `noeviction`, Redis refuses new writes instead, and this count does not increase. Then [Redis memory](#redis-memory) shows the problem.
 
 Query: Use the increase.
 
@@ -299,7 +240,7 @@ Query: Use your database monitoring or your cloud provider. If your provider rep
 
 *Gauge*
 
-Available pods of each SmithDB Deployment, from Kubernetes. A Deployment without available pods sends no metrics, so problems that its metrics show stay hidden. For example, without query pods, `server_requests_duration` on query pods is missing. Without the compaction scheduler, `compaction_queue_job_count` is missing.
+Available pods of each SmithDB Deployment, from Kubernetes. A Deployment without available pods sends no metrics, so problems that its metrics show stay hidden. For example, without query pods, [`server_requests_duration` on query pods](#server_requests_duration-on-query-pods) is missing. Without the compaction scheduler, [`compaction_queue_job_count`](#compaction_queue_job_count) is missing.
 
 Query: Use the value for each SmithDB Deployment, for example `kube_deployment_status_replicas_available` from kube-state-metrics. Treat a missing value as 0. Exclude each Deployment that you scale to 0 replicas on purpose, for example a SmithDB migration that you run as a Deployment.
 
@@ -315,7 +256,7 @@ Query: Use the increase for each pod, for example of `kube_pod_container_status_
 
 *Gauges*
 
-CPU and memory of each SmithDB pod, compared with its requests and limits, and the use of its cache volume. For the memory that SmithDB itself uses, see [`sys_jemalloc_resident_bytes`](#sys_jemalloc_resident_bytes). For the resources of each tier, see [Configure SmithDB for scale](/langsmith/self-host-smithdb-scale).
+CPU and memory of each SmithDB pod, compared with its requests and limits, and the use of its cache volume. For the resources of each tier, see [Configure SmithDB for scale](/langsmith/self-host-smithdb-scale).
 
 ## SmithDB migration
 
@@ -361,7 +302,6 @@ For the terms of the architecture, such as task and segment, see [SmithDB archit
 |---|---|
 | Partition | The runs of one tenant, one project, and one day. SmithDB ingestion writes each partition to its own segments. |
 | Scan partition | One unit of work that a query reads, approximately one segment or a group of segments. It is not the same as a partition. |
-| Flush | SmithDB ingestion writes data to object storage as a segment. An L0 flush writes new data from memory. An L1 flush merges L0 segments into one larger segment. |
-| L0, L1 segment | SmithDB ingestion flushes a small L0 segment for each partition every 500 ms or 5,000 rows. Later, it merges the L0 segments of a partition into one larger L1 segment. |
+| Flush | SmithDB ingestion writes data to object storage as a segment. |
 | Admission queue | Where new queries wait when the memory of a query pod is at its limit. |
 | Compaction job | One unit of compaction work: it merges segments, writes feedback into files, or removes expired and deleted data. The scheduler plans jobs. Workers run them. |
