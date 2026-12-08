@@ -25,56 +25,33 @@ def extract_pages_from_pages_array(items: list) -> set[str]:
         if isinstance(item, str):
             result.add(item)
         elif isinstance(item, dict):
-            if "pages" in item:
-                result.update(extract_pages_from_pages_array(item["pages"]))
-            # Some items have "group" and "pages" - "pages" key handles both
+            result.update(_extract_pages_from_node(item))
 
     return result
 
 
-def extract_all_pages(docs: dict) -> set[str]:
-    """Extract all page paths from docs.json navigation structure."""
+def _extract_pages_from_node(node: object) -> set[str]:
+    """Collect page paths from any navigation node, including group `root` pages."""
     pages: set[str] = set()
-    navigation = docs.get("navigation", {})
-    products = navigation.get("products", [])
 
-    for product in products:
-        if isinstance(product, dict):
-            # Direct pages
-            if "pages" in product:
-                pages.update(extract_pages_from_pages_array(product["pages"]))
-
-            # Tabs (used by LangSmith, etc.)
-            if "tabs" in product:
-                for tab in product["tabs"]:
-                    if isinstance(tab, dict):
-                        if "pages" in tab:
-                            pages.update(extract_pages_from_pages_array(tab["pages"]))
-                        # Platform setup tab uses "groups" instead of "pages"
-                        elif "groups" in tab:
-                            for group in tab["groups"]:
-                                if isinstance(group, dict) and "pages" in group:
-                                    pages.update(
-                                        extract_pages_from_pages_array(group["pages"])
-                                    )
-
-            # Dropdowns (used by Open source Python/TypeScript)
-            if "dropdowns" in product:
-                for dropdown in product["dropdowns"]:
-                    if isinstance(dropdown, dict) and "tabs" in dropdown:
-                        for tab in dropdown["tabs"]:
-                            if isinstance(tab, dict) and "pages" in tab:
-                                pages.update(
-                                    extract_pages_from_pages_array(tab["pages"])
-                                )
-
-            # Groups (used by Platform setup)
-            if "groups" in product:
-                for group in product["groups"]:
-                    if isinstance(group, dict) and "pages" in group:
-                        pages.update(extract_pages_from_pages_array(group["pages"]))
+    if isinstance(node, list):
+        for item in node:
+            pages.update(_extract_pages_from_node(item))
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if key == "root" and isinstance(value, str):
+                pages.add(value)
+            elif key == "pages" and isinstance(value, list):
+                pages.update(extract_pages_from_pages_array(value))
+            elif isinstance(value, (dict, list)):
+                pages.update(_extract_pages_from_node(value))
 
     return pages
+
+
+def extract_all_pages(docs: dict) -> set[str]:
+    """Extract all page paths from docs.json navigation, at any nesting depth."""
+    return _extract_pages_from_node(docs.get("navigation", {}))
 
 
 def normalize_page_for_comparison(path: str) -> str:
@@ -119,7 +96,9 @@ def page_to_source_paths(page_path: str, src_dir: Path) -> list[Path]:
 
     OSS shared content: Many oss/python/* and oss/javascript/* paths map to
     shared files under oss/ (e.g. oss/deepagents/, oss/langchain/, oss/concepts/)
-    because the build outputs them for both language dropdowns.
+    because the build outputs them for both language dropdowns. Managed Deep Agents
+    pages use the same scheme: langsmith/python/* and langsmith/javascript/* map to
+    shared files under langsmith/.
     """
     path = page_path.lstrip("/").removesuffix(".mdx").removesuffix(".md")
     if path == "":
@@ -130,16 +109,15 @@ def page_to_source_paths(page_path: str, src_dir: Path) -> list[Path]:
     candidates.append(src_dir / f"{path}.mdx")
     candidates.append(src_dir / f"{path}.md")
 
-    # oss/python/X and oss/javascript/X may map to shared oss/X (e.g. oss/deepagents,
-    # oss/langchain, oss/reference, oss/concepts - built for both language dropdowns)
-    if path.startswith("oss/python/"):
-        rest = path[len("oss/python/") :]
-        candidates.append(src_dir / "oss" / f"{rest}.mdx")
-        candidates.append(src_dir / "oss" / f"{rest}.md")
-    elif path.startswith("oss/javascript/"):
-        rest = path[len("oss/javascript/") :]
-        candidates.append(src_dir / "oss" / f"{rest}.mdx")
-        candidates.append(src_dir / "oss" / f"{rest}.md")
+    # oss/<language>/X and langsmith/<language>/X may map to shared oss/X or
+    # langsmith/X, because the build outputs them for both language dropdowns
+    for product in ("oss", "langsmith"):
+        for language in ("python", "javascript"):
+            prefix = f"{product}/{language}/"
+            if path.startswith(prefix):
+                rest = path[len(prefix) :]
+                candidates.append(src_dir / product / f"{rest}.mdx")
+                candidates.append(src_dir / product / f"{rest}.md")
 
     return candidates
 
