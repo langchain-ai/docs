@@ -82,7 +82,7 @@ class _Stub(_Handler):
             return self._send(_ROLES)
         if path.endswith("/workspaces"):
             return self._send(_TENANTS)
-        if path.endswith("/members"):
+        if path.endswith("/orgs/current/members"):
             return self._send(_MEMBERS, [("X-Members-List-All-Workspaces", "true")])
         if path.endswith("/user-groups/ug-0/members"):
             return self._send({"items": [], "next_cursor": None})
