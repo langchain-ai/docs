@@ -174,6 +174,7 @@ LINK_MAPS: list[LinkMap] = [
             "AnthropicPromptCachingMiddleware": "langchain-anthropic/middleware/prompt_caching/AnthropicPromptCachingMiddleware",
             # langchain-aws
             "BedrockPromptCachingMiddleware": "langchain-aws/middleware/prompt_caching/BedrockPromptCachingMiddleware",
+            "AgentCorePaymentsCheckoutMiddleware": "langchain-aws/middleware/agentcore_payments_checkout/AgentCorePaymentsCheckoutMiddleware",
             # langchain-google
             "langchain-google": "integrations/langchain_google",
             "langchain-google-genai": "langchain-google-genai/",
