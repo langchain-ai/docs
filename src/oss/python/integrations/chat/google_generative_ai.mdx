@@ -1172,7 +1172,14 @@ Gemini accepts `system_input` only before a new user turn, not mid-tool-loop. If
 
 ```python
 from langchain.messages import HumanMessage, SystemMessage
+from langchain.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
+
+
+@tool(description="Get the current weather in a given location.")
+def get_weather(location: str) -> str:
+    return "It's sunny."
+
 
 model = ChatGoogleGenerativeAI(
     model="gemini-4-hydrogen",
@@ -1186,15 +1193,23 @@ messages = [
 response_1 = model.invoke(messages)
 messages.append(response_1)
 
-# Update the system instruction mid-conversation
+# Update the system instruction and add a tool mid-conversation
 messages.append(SystemMessage("Reply only in formal French."))  # [!code highlight]
-messages.append(HumanMessage("Hello again!"))
-response_2 = model.invoke(messages)
-print(response_2.text)
+messages.append(HumanMessage("What's the weather in Paris?"))
+response_2 = model.bind_tools([get_weather]).invoke(messages)  # [!code highlight]
+messages.append(response_2)
+
+# Execute the tool call and pass the result back
+for tool_call in response_2.tool_calls:
+    tool_result = get_weather.invoke(tool_call)
+    messages.append(tool_result)
+
+response_3 = model.bind_tools([get_weather]).invoke(messages)
+print(response_3.text)
 ```
 
 ```text
-Bonjour! Comment puis-je vous aider?
+Il fait beau à Paris.
 ```
 
 ### Bind built-in server tools
