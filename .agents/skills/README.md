@@ -40,7 +40,7 @@ the tree changes. Re-run the command after pulling, or symlink instead.
 
 | Skill | Use it for |
 |-------|-----------|
-| `add-docs-page` | Adding, moving, renaming, or deleting a page: source directory, frontmatter, `src/docs.json` navigation, redirects, verification. |
+| `add-docs-page` | Adding, moving, renaming, or deleting a page: source directory, frontmatter, `src/docs.json` navigation, code owners, redirects, verification. |
 | `docs-edit` | Editing a page that already has an open PR: checking out that PR's own branch instead of cutting a new one, forked PRs, reading the real diff. |
 | `docs-restructure` | Restructuring across pages: building a duplication map of the page family, choosing one owner per topic, cutting duplicated sections in favor of a pointer, and the anchors and redirects that breaks. |
 | `docs-team-voice` | Drafting or revising prose in the house voice: sentence length, cross-link density, stating defaults, and the revision pass. |

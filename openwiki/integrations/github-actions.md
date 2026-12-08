@@ -1,16 +1,16 @@
 ---
 type: CI automation guide
-title: GitHub Actions Integration
-description: Maps the repository’s active GitHub Actions validation, scheduled maintenance, preview-adjacent, and pull-request integrations. Explains event boundaries, permissions, secrets, generated outputs, review-PR lifecycle, and failure behavior.
-tags: [github-actions, ci, automation, testing, security]
+title: GitHub Actions and CI Automation
+description: Maps the repository’s validation, sample-execution, scheduled refresh, integration, changelog, preview, OpenWiki, and publication workflows. Explains triggers, credentials, write boundaries, generated artifacts, PR reuse, and failure behavior.
+tags: [github-actions, ci, automation, documentation, security]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-16T08:15:17.266Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
-  - id: openwiki-source-3638ff2c170b760df159d81b
-    resource: repo://.github/actions/uv_setup/action.yml
   - id: openwiki-source-1307a98427393d045f958ba3
     resource: repo://.github/CODEOWNERS
+  - id: openwiki-source-1e075575622e1a77a3dc46e6
+    resource: repo://.github/pull_request_template.md
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
   - id: openwiki-source-f35e7c44cc1805709393a581
@@ -19,149 +19,195 @@ sources:
     resource: repo://.github/workflows/_test.yml
   - id: openwiki-source-5e9ca8e4c3cab7d91998bc9e
     resource: repo://.github/workflows/changelog-weekly.yml
+  - id: openwiki-source-1bf310cf2d4f8606635de732
+    resource: repo://.github/workflows/check-external-doc-links.yml
   - id: openwiki-source-164e2da859b5277df81c7d94
     resource: repo://.github/workflows/ci.yml
+  - id: openwiki-source-7346220ed051a41471043c07
+    resource: repo://.github/workflows/create-preview-branch.yml
+  - id: openwiki-source-1ca506cf29eca9b87a087220
+    resource: repo://.github/workflows/external-integration-pr-comment.yml
+  - id: openwiki-source-1db901655f02af312133801d
+    resource: repo://.github/workflows/integration-submission.yml
+  - id: openwiki-source-9db08afb765c73035414b518
+    resource: repo://.github/workflows/lint-prose.yml
   - id: openwiki-source-6d4b4e707b8d60b6ccfa3425
     resource: repo://.github/workflows/openwiki-update.yml
+  - id: openwiki-source-f2608d0d515da097485b6ec5
+    resource: repo://.github/workflows/publish.yml
+  - id: openwiki-source-0976291f8216a4c7151f20a7
+    resource: repo://.github/workflows/refresh-external-versions.yml
   - id: openwiki-source-5153f86e64d6ee0b305f72b3
     resource: repo://.github/workflows/refresh-langsmith-openapi.yml
-  - id: openwiki-source-192dd6007b37a6bb76dc7586
-    resource: repo://.github/workflows/sync-linear-issue-from-pr.yml
   - id: openwiki-source-97746d8f3662d803e625550e
     resource: repo://.github/workflows/test-code-samples.yml
-  - id: openwiki-source-eab62bc712c4650a5ee3e7d3
-    resource: repo://scripts/sync_linear_issue_from_pr.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-16T08:15:17.266Z" }
+  - id: openwiki-source-4de47c60d7e3210385c34d35
+    resource: repo://.github/workflows/update-package-downloads.yml
+  - id: openwiki-source-79442ab91a322ea32d40eebf
+    resource: repo://.robin/auto-approve-rules/integration-listings.md
+  - id: openwiki-source-012f2c78e3b1446dfc35803f
+    resource: repo://Makefile
+  - id: openwiki-source-697851c98229599f97376bfb
+    resource: repo://scripts/process_langsmith_openapi.py
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
 ## Operating model
 
-The active automation is split between read-only validation, credentialed sample execution, scheduled generators, and a small number of writers that propose changes through pull requests. The repository default owner for `.github/`, scripts, pipeline tooling, and otherwise unowned files is `@lnhsingh`; integration listings and OSS code samples are assigned to `@npentrel`, while the more specific rules in `.github/CODEOWNERS` win because GitHub applies the last matching rule. There is no `.github/OWNERS` file in this checkout, so ownership claims should be based on `CODEOWNERS` and branch-protection configuration rather than an undocumented owner map.
+GitHub Actions separates read-only validation from jobs that can write branches, pull requests, comments, or issues. Most generated changes are proposed on a branch and reviewed or auto-merged through repository policy rather than pushed directly to `main`.
 
-The local `.github/actions/uv_setup` composite action is the common Python bootstrap. It accepts a `MAJOR.MINOR` Python version, pins `astral-sh/setup-uv@v7` to uv `0.9.26`, and sets `ignore-nothing-to-cache: true` so a job that exits before `uv sync` or `uv run` does not fail during cache cleanup. Reuse it instead of selecting uv independently in a workflow.
+- `ci.yml` is the core test, lint, documentation, and repository-integrity gate.
+- `test-code-samples.yml` runs product-specific examples and may refresh public trace links.
+- `create-preview-branch.yml` builds pull-request documentation into a stable preview branch.
+- `publish.yml` publishes `main`’s build to `prod`.
+- `integration-submission.yml` turns a maintainer-authorized issue into a review PR.
+- Scheduled writers refresh changelogs, mirrored versions, package-download data, LangSmith OpenAPI, and OpenWiki.
 
-```mermaid
-flowchart TD
-  Change["Pull request or main push"] --> Core["CI reusable tests lint links"]
-  Core --> Checks["Read-only repository checks"]
-  Samples["Internal PR or full sample run"] --> Matrix["OSS and LangSmith legs"]
-  Matrix --> Result["Sample result"]
-  Schedule["Scheduled maintenance"] --> Writers["OpenAPI changelog OpenWiki"]
-  Writers --> Proposal["Bounded review PR"]
-  Release["Labeled same-repository release-watch PR"] --> Linear["Guarded Linear state sync"]
-  Fork["Fork pull request"] --> Skip["No credentialed sample execution"]
-```
+`.github/CODEOWNERS` makes `@lnhsingh` the default owner for tooling, workflows, docs infrastructure, and otherwise unowned files; `@npentrel` owns integration listings and specified OSS samples. More-specific rules come later, and GitHub’s last-matching-rule behavior therefore matters. Branch protection is expected to require Code Owner review. The pull-request template asks for the problem, changes, review notes, related references, and checks for documentation, preview, examples, prose lint, links, and navigation.
 
-*The map distinguishes validation, credentialed sample execution, scheduled writers, and the guarded downstream Linear synchronization path.*
+## Core CI and reusable workflows
 
-## Core CI
-
-`ci.yml` runs on pull requests, pushes to `main`, and manual dispatch. Its concurrency group is the workflow plus ref, and a newer push cancels an obsolete run. The workflow calls reusable test, lint, and documentation-link workflows, then checks merge-conflict markers, source cross-references, external documentation URL schemes, and generated-file drift. The generated-file job regenerates `src/oss/python/integrations/providers/overview.mdx` and fails if it differs, except for the package-download bot update and the `bypass-auto-check` label.
-
-| Gate | Contract |
-| --- | --- |
-| Tests | `_test.yml` receives `python-version` and `working-directory`, installs the `test` dependency group, runs `make test`, and additionally runs `make test_integration` when the directory is `./libs/server`. |
-| Lint | `_lint.yml` receives the same inputs, installs the test group, runs `make lint`, and sets `RUFF_OUTPUT_FORMAT: github` for annotations. |
-| Documentation | `_check-links.yml` has `contents: read`, a 20-minute timeout, Node 22, a pinned Mintlify CLI cache, anchor-link validation, MDX validation, and OpenAPI validation. |
-| Repository checks | `ci.yml` uses read-only permissions for merge-marker, cross-reference, external-URL, and generated-file checks. |
-
-The reusable workflows are contracts, not independent triggers: callers choose the Python version and working directory. The current CI caller uses Python 3.13. Run the focused equivalents locally after a documentation or integration-listing change:
-
-```bash
-make test
-make lint
-make check-cross-refs
-make broken-links-with-anchors
-make check-openapi
-uv run python scripts/refresh_integration_downloads.py --check-docs-urls
-uv run python pipeline/tools/partner_pkg_table.py
-```
-
-Do not hand-edit the generated provider overview; change its generator or package metadata and regenerate it.
-
-## Code-sample matrix and trust boundary
-
-`test-code-samples.yml` runs for relevant internal pull requests, manual dispatch, and at 00:00 UTC on the first day of each month. Fork pull requests are skipped because sample execution requires provider secrets. The matrix has separate `oss` and `langsmith` legs with `fail-fast: false`: OSS owns `langchain`, `langgraph`, and `deepagents`, while LangSmith owns `langsmith`. The path-resolution step fails if a product directory under `src/code-samples/` belongs to no leg, preventing silently untested samples.
-
-Pull-request runs compute the merge-base and pass changed `.py`, `.ts`, `.java`, `.kt`, `.go`, and `.sh` files to `make test-code-samples`; manual and scheduled runs test all samples in each leg. Jobs use PostgreSQL with pgvector, Python 3.13 and pinned uv, Node 22, Java 21/JBang, and Go. Pull-request jobs have a 60-minute timeout; full runs have 150 minutes.
+`ci.yml` runs on pushes to `main`, pull requests, and manual dispatch; its workflow/ref concurrency group cancels superseded runs. It calls `_test.yml`, `_lint.yml`, and `_check-links.yml` with Python 3.13 and read-only repository checks for merge markers, cross-references, external documentation URL schemes, and generated-file drift.
 
 ```mermaid
 flowchart TD
-  Event["Sample workflow event"] --> Fork{"Fork pull request"}
-  Fork -->|"yes"| Skip["Skip because secrets are unavailable"]
-  Fork -->|"no"| Scope{"Manual or scheduled"}
-  Scope -->|"yes"| All["Run all samples in each product leg"]
-  Scope -->|"no"| Diff["Run changed eligible files"]
-  All --> OSS{"Full OSS run"}
-  OSS -->|"yes and gates pass"| Refresh["Regenerate trace links and snippets"]
-  OSS -->|"no"| Result["Final step reports sample failures"]
-  Diff --> Result
-  Refresh --> PR["Open or update standing review PR"]
-  PR --> Result
+  Event["Push to main pull request or manual dispatch"] --> CI["ci.yml"]
+  CI --> Test["_test.yml"]
+  CI --> Lint["_lint.yml"]
+  CI --> Docs["_check-links.yml"]
+  CI --> Repo["Read-only repository checks"]
+  Test --> TestResult["make test"]
+  Lint --> LintResult["make lint"]
+  Docs --> DocsResult["Links MDX and OpenAPI"]
+  Repo --> Merge["Merge markers"]
+  Repo --> Cross["Cross references"]
+  Repo --> URLs["External docs URL schemes"]
+  Repo --> Generated["Generated overview drift"]
 ```
 
-*Only a full manual or scheduled OSS run can refresh trace artifacts; the final step still fails when the sample step failed.*
+*The core workflow fans out into reusable validation contracts and independent repository checks.*
 
-The sample test step uses `continue-on-error: true` so a bounded trace refresh can finish. Trace regeneration requires the OSS leg, a full run, a non-cancelled test, fewer than 20 sample failures, and changed traces. The writer is limited to `src/code-samples/trace-links.json` and `src/snippets/code-samples`, appends to `chore/refresh-code-sample-traces` when its PR is open, or creates that PR from `main`; it never merges. Afterward the final step fails whenever the sample step outcome is failure.
+The reusable test and lint workflows accept caller-supplied `python-version` and `working-directory`, install the `test` dependency group with uv, and run `make test` or `make lint`; `_test.yml` additionally runs `make test_integration` for `./libs/server`. `_check-links.yml` has `contents: read`, a 20-minute timeout, Mintlify CLI `4.2.1181`, and runs `make broken-links-with-anchors`, `make check-mdx`, and `make check-openapi`. The generated provider overview must be regenerated by `pipeline/tools/partner_pkg_table.py` or changed through package metadata, not edited manually. Repository checks can be bypassed for the package-download bot PR or a `bypass-auto-check` label.
 
-## Scheduled writers
+Documentation-specific PR checks complement core CI: `lint-prose.yml` runs the pinned Vale installation only on changed Markdown/MDX under `src/`, while `check-external-doc-links.yml` rejects links to retired documentation sites. Other focused gates include parsing changed Python, JavaScript, and TypeScript code blocks, validating package versions named by changed MDX, and checking import mappings. These validation jobs use read-only contents permissions and do not execute fork pull-request code with write credentials.
 
-### Weekly changelog
+## Sample execution and trace refresh
 
-`changelog-weekly.yml` runs Mondays at 13:00 UTC or by manual dispatch. Its `changelog-weekly` concurrency group does not cancel an active run. Manual `since` and `until` values must be supplied together and match `YYYY-MM-DD`; `dry_run` writes only public candidate entries to the run summary. Non-dry runs use a GitHub App token, generate `changelog/weekly-<UTC-date>`, and create or update a review PR only when tracked changelog state changes.
+`test-code-samples.yml` runs for pull requests changing `src/code-samples/**` or the workflow, manual dispatch, and a monthly schedule at `00:00 UTC` on the first day. Its `oss` and `langsmith` matrix legs have `fail-fast: false`; OSS covers `langchain`, `langgraph`, and `deepagents`, while LangSmith covers `langsmith`. A coverage guard fails if a new sample directory belongs to neither leg. Fork pull requests skip the credential-dependent job because repository secrets are unavailable to them.
 
-Before force-pushing a same-day branch, it compares commits against `main` and refuses to overwrite commits whose author is not `github-actions[bot]`. The pipeline uses read-only LangChain Plus access, gateway-backed model credentials, optional read-only Datadog keys, and an encrypted changelog-state key. Its detailed report is not exposed in the public summary or PR body; the PR body contains counts and the Vale tail. A Vale failure is captured with `continue-on-error`, so it does not prevent the proposal.
+Scheduled and manual runs test all samples; PR runs select changed supported source files. Each leg provisions PostgreSQL with `pgvector`, Python 3.13/uv, Node 22, Java 21/JBang, and Go from `src/code-samples/go.mod`. The sample step is `continue-on-error` so trace collection can finish, but the final step fails the job when samples failed. Provider access is supplied through named secrets such as `DOCS_CI_GATEWAY_KEY`, `LANGSMITH_API_KEY`, `TAVILY_API_KEY`, `DAYTONA_API_KEY`, and `DAYTONA_API_URL`; this page records names and routing, never secret values.
 
-### LangSmith OpenAPI refresh
-
-`refresh-langsmith-openapi.yml` runs daily at 10:00 UTC or manually, with a 15-minute timeout and write permission for contents and pull requests. It mints a GitHub App token before checkout because App-created PRs allow downstream pull-request workflows to run without manual approval. `scripts/process_langsmith_openapi.py --write` fetches and filters the public specification into `src/langsmith/langsmith-platform-openapi.json`.
-
-The workflow preserves the generated candidate while it checks out `chore/refresh-langsmith-openapi`. It appends to an existing open PR, exits successfully when the specification has no diff, or force-pushes an unreferenced standing branch and opens a PR. It never merges.
-
-### OpenWiki maintenance
-
-`openwiki-update.yml` runs Mondays at 08:00 UTC or manually. It checks out full history because `openwiki code --update` compares against the commit it last documented; shallow history would hide that baseline. It installs `openwiki@0.4.3` with Mermaid and jsdom validation dependencies, runs through the configured gateway, and may trace the run to LangSmith.
-
-The job mints a GitHub App token and uses `peter-evans/create-pull-request` on branch `openwiki/update`. Its `add-paths` allowlist is limited to `openwiki`, `AGENTS.md`, and `.github/workflows/openwiki-update.yml`, so the maintenance writer proposes a bounded documentation change instead of merging arbitrary generated output.
+On scheduled or manual OSS runs, tracing is enabled. If the run was not cancelled, fewer than 20 samples failed, and traces changed, the workflow runs `make code-snippets`, then uses an organization GitHub App token to create or update `chore/refresh-code-sample-traces`. The workflow appends to an open repository PR, dismisses stale approvals after new commits, and enables auto-merge on a newly created PR.
 
 ```mermaid
-sequenceDiagram
-  participant Trigger as Schedule or manual dispatch
-  participant Job as Maintenance workflow
-  participant App as GitHub App
-  participant PR as Review pull request
-  Trigger->>Job: Start generator
-  Job->>Job: Generate candidate
-  Job->>App: Mint write token
-  App-->>Job: Token for branch and PR
-  Job->>PR: Create or update bounded proposal
-  PR-->>Job: Human review remains required
+flowchart TD
+  SampleEvent["Sample PR manual dispatch or monthly schedule"] --> Fork{"Fork pull request"}
+  Fork -->|"yes"| SampleSkip["Skip credential-dependent job"]
+  Fork -->|"no"| Matrix["OSS and LangSmith matrix legs"]
+  Matrix --> Select["Select all samples or changed files"]
+  Select --> RunSamples["make test-code-samples"]
+  RunSamples --> TraceGate{"OSS full run with fewer than 20 failures and changed traces"}
+  TraceGate -->|"no"| Result["Fail job if sample step failed"]
+  TraceGate -->|"yes"| Regenerate["make code-snippets"]
+  Regenerate --> App["Mint App token"]
+  App --> TracePR["Reuse or create trace refresh PR"]
+  TracePR --> Result
 ```
 
-*Scheduled generators produce reviewable proposals; they do not merge their own output.*
+*Sample execution is isolated by product and trace publication is bounded by an explicit failure threshold.*
 
-## Pull-request integration and failure behavior
+## Scheduled generated-content writers
 
-**Linear state synchronization** is active in `sync-linear-issue-from-pr.yml`. It observes opened, reopened, draft, ready-for-review, closed, and label events, but runs only for same-repository pull requests labeled `release-watch-agent`; the label event guard handles the race where the label is added after opening. It has read-only GitHub permissions. An unset `LINEAR_API_KEY` is a successful skip, and fork pull requests cannot receive the secret.
+### Changelog publication
 
-The script accepts an explicit `Closes DOC-N` convention or the canonical linked form, then maps draft, ready, merged, and closed-unmerged pull requests to In Progress, In Review, Done, and Canceled. It prefers those state names and falls back to Linear workflow-state types. Missing links, already-correct issues, and dry runs are reported as skips. A missing target workflow state is different: it causes the script to return failure after reporting the result, so configuration drift is visible rather than silently ignored.
+`changelog-weekly.yml` runs Mondays at `13:00 UTC` or manually, with optional `since`, `until`, and `dry_run` inputs. It uses `scripts/changelog_pipeline.py weekly` to derive the LangSmith Cloud and Fleet changelog from merged `langchainplus` PRs. Read-only access uses `LANGCHAINPLUS_READ_TOKEN`; model, Datadog, and encrypted held-list access use the named credentials `DOCS_CI_GATEWAY_KEY`, `CHANGELOG_DD_API_KEY`, `CHANGELOG_DD_APP_KEY`, and `CHANGELOG_STATE_KEY`.
 
-The repository also has `create-preview-branch.yml`, `publish.yml`, and other narrowly scoped checks in `.github/workflows/`; they are separate from the seeded workflows described here. Do not infer an active integration-submission or AI documentation-review path from older documentation: neither `integration-submission.yml` nor `docs-ai-review.yml` exists in this checkout.
+A dry run writes generated entries to the run summary. A normal run writes `src/langsmith/changelog.mdx`, `src/snippets/langsmith/fleet-changelog.mdx`, and held-list state, runs Vale without making lint failure fatal, and opens or updates `changelog/weekly-<UTC-date>`. The job refuses to overwrite a same-day branch containing commits from another author, dismisses stale approvals when updating a PR, and enables auto-merge only for a newly created PR.
+
+### Mirrored versions and download data
+
+`refresh-external-versions.yml` runs Mondays at `08:00 UTC` or manually. Its write job runs `scripts/check_external_versions.py --write`, reuses `chore/refresh-external-versions` while its PR is open, and otherwise creates a new PR; its read-only sweep checks all pages with `scripts/check_version_claims.py --advisory-only`. The PR gate `check-version-claims.yml` runs only for relevant changed MDX or checker files and blocks a version that was never published, while old floors are advisory.
+
+`update-package-downloads.yml` runs Sundays at `23:59 UTC` or manually. A read-only generation job updates package counts, partner and integration tables, and optionally creates deduplicated Linear candidates for hosted documentation. It uploads the generated files as a short-lived artifact; a separate write job creates a timestamped PR and enables auto-merge. Core CI’s generated-file check intentionally exempts the package-download bot PR.
+
+## OpenAPI and OpenWiki refreshes
+
+`refresh-langsmith-openapi.yml` runs daily at `10:00 UTC` or manually, with a 15-minute timeout. It mints the organization GitHub App token before checkout so the token can push and create PRs. `scripts/process_langsmith_openapi.py --write` fetches only `https://api.smith.langchain.com/openapi.json`, rejects other network hosts, hides fleet/internal and low-value endpoints, adds human-readable groups and v2 labels, and writes `src/langsmith/langsmith-platform-openapi.json`. Unchanged output exits without a commit. A changed output reuses the open `chore/refresh-langsmith-openapi` PR, appending a commit, or force-pushes a new branch and opens one PR; new PRs are configured for auto-merge.
+
+`openwiki-update.yml` runs Mondays at `08:00 UTC` or manually. It grants `contents: write` and `pull-requests: write`, checks out full history, installs OpenWiki `0.4.3` with Mermaid and jsdom validation, and runs `openwiki code --update --print`. Documentation calls use `DOCS_CI_GATEWAY_KEY` through the OpenAI gateway; LangSmith tracing is optional through `LANGSMITH_API_KEY`. Only after generation does it mint the App token and create or update `openwiki/update`, limited to `openwiki`, `AGENTS.md`, and the workflow file. New PRs are auto-merged when the OpenWiki Robin rule and required checks pass; updated PRs have stale approvals dismissed. The Robin rule also rejects secrets, incomplete update state, or suspiciously destructive diffs.
+
+```mermaid
+flowchart TD
+  Schedule["Scheduled or manual refresh"] --> Kind{"Refresh type"}
+  Kind -->|"OpenAPI"| Fetch["Fetch allowed LangSmith spec"]
+  Kind -->|"OpenWiki"| Update["Run openwiki code --update --print"]
+  Fetch --> Filter["Filter and group public API operations"]
+  Filter --> SpecDiff{"Spec changed"}
+  SpecDiff -->|"no"| Stop["Exit without commit"]
+  SpecDiff -->|"yes"| OpenAPIPr["Reuse or create OpenAPI PR"]
+  Update --> WikiPr["Create or update openwiki/update PR"]
+```
+
+*Generated documentation changes remain reviewable PRs, with App credentials reserved for branch and PR operations.*
+
+## Previews and publication
+
+`create-preview-branch.yml` handles `opened`, `synchronize`, `reopened`, and `closed` pull-request events plus manual dispatch. Defaults are `contents: read` and `actions: read`; only preview creation and cleanup receive `contents: write`, and only the comment job receives `pull-requests: write`. Fork pull requests skip preview creation. Eligible runs validate the branch, build with Python 3.13, and create `preview-<slug>-<sha256-prefix>` from the source branch; updates use `--force-with-lease`. Closing a PR recomputes the deterministic and legacy names, deletes matching branches only, and refuses any candidate not beginning with `preview-`.
+
+After a successful build, the comment job requires `MINTLIFY_API_KEY` and `MINTLIFY_PROJECT_ID`, calls Mintlify’s preview API, removes prior bot preview comments, and lists at most five changed routable Markdown/MDX pages, excluding code samples and snippets. Missing credentials, branch output, or a malformed API response fails the comment job.
+
+`publish.yml` runs on pushes to `main` or manual dispatch. With `contents: write`, it builds using Python 3.13, verifies `build/`, copies it under `public/build`, and uses `peaceiris/actions-gh-pages@v4` with `GITHUB_TOKEN` to force-update `prod`. Its publication boundary is generated content under `/build` on `prod`.
+
+## Privileged integration automation
+
+`integration-submission.yml` starts only from manual dispatch or an `issues.labeled` event whose added label is `integration-run`. It uses a per-issue concurrency group without cancellation and grants contents, pull-request, and issue write permissions. Before processing, it checks the triggering actor through the GitHub API and accepts only `admin`, `maintain`, or `write` collaborator permission; an unauthorized label is removed and the issue is informed.
+
+```mermaid
+flowchart TD
+  Start["integration-run label or manual dispatch"] --> Authorize{"Actor has admin maintain or write"}
+  Authorize -->|"no"| Remove["Remove label and comment"]
+  Authorize -->|"yes"| ReadIssue["Read issue metadata and body"]
+  ReadIssue --> Already{"integration-automation present"}
+  Already -->|"yes"| Skip["Skip duplicate run"]
+  Already -->|"no"| Parse["Parse structured issue fields"]
+  Parse -->|"invalid"| ParseComment["Comment parse errors"]
+  Parse -->|"valid"| Mark["Mark automation in progress"]
+  Mark --> Agent["Deep Agents edits uncommitted working tree"]
+  Agent --> Outcome{"Blocker failure no changes or edits"}
+  Outcome -->|"blocker"| Blocked["Comment blocker"]
+  Outcome -->|"failure"| Failed["Comment failure and retry instructions"]
+  Outcome -->|"no changes"| NoChange["Comment no changes"]
+  Outcome -->|"edits"| App["Mint App token after agent"]
+  App --> PR["Create or update review PR"]
+  PR --> IssueComment["Comment PR link on source issue"]
+```
+
+*The maintainer gate and post-agent token boundary keep issue metadata and agent execution from becoming an uncontrolled write path.*
+
+The workflow parses structured fields with `scripts/parse_integration_submission_issue.py` before invoking Deep Agents. Parsed values are untrusted metadata, passed as listing data rather than workflow instructions. The agent is told not to commit, push, open a PR, or comment; its step is `continue-on-error`. A blocker file, unsuccessful agent, no-change result, and real edits produce distinct issue outcomes. Only real edits cause the App token to be minted. `peter-evans/create-pull-request` then creates or updates `integration/issue-<number>`, labels it `integration`, assigns `npentrel`, and comments the PR link on the issue. New plain listing PRs may be auto-merged under `.robin/auto-approve-rules/integration-listings.md`; hosted-guide additions require human review. The workflow does not itself merge arbitrary agent output.
+
+## External-contributor boundary
+
+`external-integration-pr-comment.yml` uses `pull_request_target` so it can label, comment on, and close fork PRs. It grants `contents: read`, `issues: read`, and `pull-requests: write`, and uses GitHub APIs to inspect changed files and fork-head content without checking out or executing untrusted code. It labels qualifying external additions under `src/oss/python/integrations/`, `src/oss/javascript/integrations/`, or `scripts/data/integration_external_docs.yaml`, excluding `TEMPLATE.mdx` and internal authors.
+
+Featured pages or packages with at least 50,000 monthly downloads remain open. Download lookup failures throw rather than guessing. Other external additions receive an idempotent redirect to the integration issue form and are closed. A `langchain-ai` maintainer reopening the PR is an explicit keep-open override honored on later synchronize events.
 
 ## Safe-change checklist
 
-1. Reuse `.github/actions/uv_setup` and preserve its uv pin and cache cleanup behavior.
-2. Keep validation jobs read-only and retain same-repository guards wherever secrets or write-capable operations are involved.
-3. When adding a code-sample product directory, assign it to exactly one matrix leg or the coverage check will fail.
-4. Keep trace refresh full-run, OSS-only, bounded by cancellation and failure thresholds, and restricted to its two generated paths.
-5. Preserve no-diff, standing-PR, and human-review boundaries for changelog, OpenAPI, OpenWiki, and trace writers.
-6. Treat fork skips as lack of credentialed coverage, not as passing sample execution.
-7. Keep Linear synchronization limited to same-repository `release-watch-agent` PRs and explicit `Closes DOC-N` links; absent credentials skip, while absent target states fail.
-8. Route ownership changes through `.github/CODEOWNERS`; there is no `.github/OWNERS` file to update.
+1. Keep validation read-only and scope write permissions to the job that needs them.
+2. Never move fork-controlled data into privileged execution; `pull_request_target` jobs must continue using API inspection only.
+3. Preserve maintainer authorization, duplicate-run markers, parse-before-agent ordering, and post-agent App-token minting.
+4. Preserve deterministic preview names, branch validation, `--force-with-lease`, and the `preview-` deletion guard.
+5. Treat provider overviews, download tables, OpenAPI output, snippets, and changelogs as generated products; modify their generators or inputs rather than hand-editing output.
+6. Use the pull-request template and route ownership changes through `.github/CODEOWNERS`; the last matching rule wins.
 
 ## Related pages
 
-- [Mintlify Integration](/openwiki/integrations/mintlify.md)
 - [Testing and Validation Overview](/openwiki/testing/test-overview.md)
-- [Weekly Changelog Publication](/openwiki/workflows/changelog-publication.md)
+- [Code Sample Lifecycle](/openwiki/workflows/code-sample-lifecycle.md)
+- [Changelog Publication](/openwiki/workflows/changelog-publication.md)
+- [Integration Listing Automation](/openwiki/workflows/integration-listing-automation.md)
+- [LangSmith OpenAPI Refresh](/openwiki/workflows/langsmith-openapi-refresh.md)
 - [Release Watch](/openwiki/workflows/release-watch.md)
+<!-- openwiki: broken internal link [/openwiki/workflows/version-claims.md] file "/openwiki/workflows/version-claims.md" does not exist. Fix the href or restore the target, then delete this comment. -->
+- [Version Claims](/openwiki/workflows/version-claims.md)

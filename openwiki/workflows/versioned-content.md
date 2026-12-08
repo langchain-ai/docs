@@ -16,16 +16,22 @@ sources:
     resource: repo://AGENTS.md
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
+  - id: openwiki-source-6e6efa1569f158fcdb678ef0
+    resource: repo://pipeline/cli.py
   - id: openwiki-source-d0cdf44431684bdedf34705a
     resource: repo://pipeline/core/builder.py
   - id: openwiki-source-17f3856bce97f37118963062
     resource: repo://pipeline/preprocessors/handle_auto_links.py
   - id: openwiki-source-06a4c757b1153b7de4f47a0e
     resource: repo://pipeline/preprocessors/markdown_preprocessor.py
+  - id: openwiki-source-8d071ef0669cd8d2d79c6c15
+    resource: repo://pipeline/tools/links.py
   - id: openwiki-source-0a0a6c8d7a88288e6b6b9b5b
     resource: repo://scripts/check_cross_refs.py
   - id: openwiki-source-819e9af046c9d9b8116a3da7
     resource: repo://scripts/check_onboarding_models.py
+  - id: openwiki-source-3988d52ac8d59fd5a6618960
+    resource: repo://scripts/check_removed_pages_redirects.py
   - id: openwiki-source-b44190969c9eb39de1c69815
     resource: repo://scripts/data/onboarding_models.yaml
   - id: openwiki-source-697851c98229599f97376bfb
@@ -40,10 +46,12 @@ sources:
     resource: repo://tests/unit_tests/test_builder.py
   - id: openwiki-source-f260e53bc2ed7f10cc38d28f
     resource: repo://tests/unit_tests/test_conditional_fences.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-16T08:15:17.266Z" }
+  - id: openwiki-source-eed181414ab9190a75c7447b
+    resource: repo://tests/unit_tests/tools/test_move_files.py
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-16T08:15:17.266Z
+    at: 2026-12-07T08:08:02.485Z
 ---
 
 # Versioned Content Workflow
@@ -85,7 +93,7 @@ Start with the source-directory map rather than the menu label. The repository p
 | Managed Deep Agents page | Direct `src/langsmith/managed-deep-agents*.mdx` file | `/langsmith/python/...` and `/langsmith/javascript/...` |
 | Other LangSmith page | `src/langsmith/...` | One unprefixed `/langsmith/...` route |
 
-For a shared Markdown page, the builder recursively reads the `oss/python/...` and `oss/javascript/...` entries in `src/docs.json`. Exactly one language listing emits only that language; listings in both trees, or no listing, emit both. Therefore a navigation move or deletion can change generated output even when the source file is unchanged. A language-owned source is different: the full build skips the other ownership tree and removes the matching ownership directory from the public path. Do not use an ownership directory merely to choose a sidebar.
+For a shared Markdown page, the builder recursively reads the `oss/python/...` and `oss/javascript/...` entries in `src/docs.json`. Exactly one language listing emits only that language; listings in both trees, or no listing, emit both. If `docs.json` cannot be parsed, the builder logs a warning and falls back to building both language variants. The navigation routes are cached until the file's modification time changes, so a long-running development process notices navigation edits without confusing a stale route map for source ownership. Therefore a navigation move or deletion can change generated output even when the source file is unchanged. A language-owned source is different: the full build skips the other ownership tree and removes the matching ownership directory from the public path. Do not use an ownership directory merely to choose a sidebar.
 
 `build_file()` is useful for individual files but is not a substitute for a clean full build when checking a language-owned route: ordinary single-file handling does not reproduce the full-build filtering and route-shape behavior.
 
@@ -169,6 +177,18 @@ python scripts/check_removed_pages_redirects.py --base-ref origin/main src/docs.
 ```
 
 Use this as a backstop, then manually inspect the changed menu branch and every redirect destination.
+
+### Moving or renaming a page
+
+For a move or rename, preview the repository mover before changing paths:
+
+```bash
+uv run docs mv src/langsmith/old-name.mdx src/langsmith/new-name.mdx --dry-run
+```
+
+The mover scans Markdown, MDX, and notebook files for relative links, rewrites site-absolute route forms when the old and new pages have the corresponding route, updates links inside the moved file, and rewrites navigation entries plus redirect destinations in `src/docs.json`. Dry-run mode reports those changes without writing or moving. After reviewing the preview, run the same command without `--dry-run`; it records the move in `link_changes.jsonl` and then moves the file. Links whose route is ambiguous or has no destination counterpart can be left unchanged, so review warnings and fix them manually.
+
+The mover does **not** add the compatibility redirect for the old public URL. Add that redirect yourself, including one per old language route when applicable, and verify that every destination is generated.
 
 ## 5. Regenerate and inspect artifacts
 

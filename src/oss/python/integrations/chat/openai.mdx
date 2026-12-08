@@ -304,7 +304,24 @@ AIMessage(content='', additional_kwargs={'refusal': None}, response_metadata={'t
     **Requires `langchain-openai>=0.1.21`**
 </Info>
 
-As of Aug 6, 2024, OpenAI supports a `strict` argument when calling tools that will enforce that the tool argument schema is respected by the model. [See more](https://platform.openai.com/docs/guides/function-calling).
+OpenAI tools accept a `strict` argument. In strict mode, OpenAI constrains the model's tool arguments to match the tool's JSON schema. [See more](https://platform.openai.com/docs/guides/function-calling).
+
+When you bind tools without `strict`, strict mode is off on both APIs:
+
+- **Chat Completions**: `ChatOpenAI` leaves `strict` out of the request, and strict mode is off by default.
+- **Responses API**: `ChatOpenAI` sends `strict: false` (`langchain-openai>=1.8.8`). Without it, OpenAI would apply strict mode to the tool, which makes every parameter required, so the model would invent values, such as an empty string, for optional parameters the request gives no reason to set.
+
+`ChatOpenAI` uses the [Responses API](#responses-api) automatically in some cases, for example when a `gpt-6` model is called with tools (`langchain-openai>=1.6.3`).
+
+<Note>
+    `with_structured_output(method="function_calling")` without `strict` leaves `strict` out of the request on both APIs, so on the Responses API, OpenAI applies strict mode to its tool and checks the output against the schema.
+</Note>
+
+<Warning>
+    Versions of `langchain-openai` before 1.8.8 leave `strict` out on the Responses API too, so tool calls can carry invented values for optional parameters. Upgrade to `langchain-openai>=1.8.8`, or pass `strict=False` to `bind_tools`.
+</Warning>
+
+To enforce strict mode on either API, pass `strict=True`:
 
 <Note>
     If `strict=True` the tool definition will also be validated, and a subset of JSON schema are accepted. Crucially, schema cannot have optional args (those with default values).
@@ -598,7 +615,7 @@ structured_response = structured_llm.invoke(
 
 OpenAI supports a [Responses](https://platform.openai.com/docs/guides/responses-vs-chat-completions) API that is oriented toward building [agentic](/oss/langchain/agents) applications. It includes a suite of [built-in tools](https://platform.openai.com/docs/guides/tools?api-mode=responses), including web and file search. It also supports management of [conversation state](https://platform.openai.com/docs/guides/conversation-state?api-mode=responses), allowing you to continue a conversational thread without explicitly passing in previous messages, as well as the output from [reasoning processes](https://platform.openai.com/docs/guides/reasoning?api-mode=responses).
 
-@[`ChatOpenAI`] will route to the Responses API if one of these features is used. You can also specify `use_responses_api=True` when instantiating @[`ChatOpenAI`].
+@[`ChatOpenAI`] will route to the Responses API if one of these features is used, or when a `gpt-6` model is called with tools (`langchain-openai>=1.6.3`). You can also specify `use_responses_api=True` when instantiating @[`ChatOpenAI`].
 
 ### Web search
 

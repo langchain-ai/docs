@@ -1,11 +1,11 @@
 ---
 type: Workflow guide
-title: Local Documentation Development
-description: Set up the supported local toolchain, edit source documentation, build and preview the generated Mintlify site, run code samples, and choose focused validation before handoff.
+title: Local Development Workflow
+description: Set up the supported toolchain, author documentation in src, preview the generated Mintlify site, run focused checks and samples, and export or troubleshoot without editing generated output.
 tags: [local development, documentation, build pipeline, code samples, validation]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-16T08:15:17.266Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-b372ee6d00ad6d446e0fc042
     resource: repo://.agents/skills/docs-review/SKILL.md
@@ -39,10 +39,10 @@ sources:
     resource: repo://README.md
   - id: openwiki-source-2b15ecffacad911ef9db112f
     resource: repo://scripts/test_code_samples.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-16T08:15:17.266Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
-# Local Documentation Development
+# Local Development Workflow
 
 The local workflow turns authored files under `src/` into a disposable Mintlify site under `build/`. Edit source, navigation, snippets, and assets in `src/`; never patch generated files in `build/`.
 
@@ -84,7 +84,7 @@ uv run pipeline dev              # direct development command
 uv run pipeline dev --skip-build # reuse an existing generated tree
 ```
 
-`make build` is a one-shot production-style build. Although the CLI accepts `docs build --watch`, the build handler ignores that option; `dev` is the supported watcher entrypoint.
+`make build` and `make dev` run `npm install` before invoking the pipeline. `make build` is a one-shot production-style build. Although the CLI accepts `docs build --watch`, the build handler ignores that option; `dev` is the supported watcher entrypoint.
 
 ### Local edit-to-preview flow
 

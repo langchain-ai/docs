@@ -1,11 +1,8 @@
 ---
 type: validation guide
 title: Testing and Validation Overview
-description: Map documentation and pipeline changes to the smallest deterministic check, generated-site validation, or credentialed CI boundary that proves the affected contract. Covers unit tests, generated content, links, prose, egress inventories, code samples, release-watch logic, and CI-only checks.
+description: Map documentation and pipeline changes to the smallest deterministic check, generated-site validation, or credentialed CI boundary that proves the affected contract. Covers unit tests, generated content, links, prose, egress inventories, code samples, release-watch logic, OpenAPI, exports, and CI-only checks.
 tags: [testing, validation, ci, documentation, code-samples]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-11-16T08:15:17.266Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
@@ -15,6 +12,8 @@ sources:
     resource: repo://.github/workflows/_test.yml
   - id: openwiki-source-692d56c7e73dca0d6d880109
     resource: repo://.github/workflows/check-deprecated.yml
+  - id: openwiki-source-2ff9d7e39bfac05172340de7
+    resource: repo://.github/workflows/check-removed-pages-redirects.yml
   - id: openwiki-source-21617d8a6b2b570989a7c900
     resource: repo://.github/workflows/check-version-claims.yml
   - id: openwiki-source-164e2da859b5277df81c7d94
@@ -33,6 +32,8 @@ sources:
     resource: repo://pyproject.toml
   - id: openwiki-source-0a0a6c8d7a88288e6b6b9b5b
     resource: repo://scripts/check_cross_refs.py
+  - id: openwiki-source-3988d52ac8d59fd5a6618960
+    resource: repo://scripts/check_removed_pages_redirects.py
   - id: openwiki-source-99b53585619b83f258314f8b
     resource: repo://scripts/check_version_claims.py
   - id: openwiki-source-2654e40275744504b4ca7e2b
@@ -51,6 +52,8 @@ sources:
     resource: repo://tests/changelog-navigation.test.js
   - id: openwiki-source-24e5f74f0f40e9bfd381871f
     resource: repo://tests/unit_tests/test_builder.py
+  - id: openwiki-source-58d896f2f9026577fb560fd7
+    resource: repo://tests/unit_tests/test_check_removed_pages_redirects.py
   - id: openwiki-source-607673c5c40214b511f9e0a7
     resource: repo://tests/unit_tests/test_check_version_claims.py
   - id: openwiki-source-30a490be0964e690a58135e7
@@ -65,7 +68,10 @@ sources:
     resource: repo://tests/unit_tests/test_test_code_samples.py
   - id: openwiki-source-98a4de3472710de1bf3ccb4f
     resource: repo://tests/unit_tests/test_url_stub_noindex.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-16T08:15:17.266Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-07T08:08:02.485Z
 ---
 
 ## Choose the smallest meaningful boundary
@@ -75,9 +81,12 @@ Each validation layer proves a different contract. Start with the focused test o
 | Change | Deterministic local check | CI-only or network-dependent check | Boundary proved |
 | --- | --- | --- | --- |
 | Python pipeline, parser, builder, or generator | Owning `tests/unit_tests/test_*.py`, then `make test` for a wider change | None normally | Fixture-controlled behavior, not remote services. |
-| Formatting, types, spelling, or prose style | `make lint`; `make lint_prose FILES="src/..."` | None | Static quality or Vale style, not rendering or factual correctness. |
+| Formatting, types, spelling, or prose style | `make lint`; `make lint_prose FILES="src/..."`; use `make lint_md` when Markdown/MDX rules matter | None | Static quality or Vale/Markdown style, not rendering or factual correctness. |
 | Authored `@[Name]` cross-reference | `make check-cross-refs` | CI repeats it | Source references resolve in applicable language scopes, not final route reachability. |
-| Route, redirect, navigation, anchor, or OpenAPI input | `make broken-links-with-anchors`; `make check-openapi` | Hosted preview when deployment behavior matters | A fresh generated Mint tree, including redirects and anchors; not a deployed site. |
+| Route, redirect, navigation, anchor, or MDX component | `make broken-links-with-anchors`; `make check-mdx` | Hosted preview when deployment behavior matters | A fresh generated Mint tree, including redirects, anchors, and component/syntax validity; not a deployed site. |
+| OpenAPI input or generated API page | `make check-openapi` | Documentation workflow runs it in the generated tree | `langsmith/agent-server-openapi.json` passes Mint's OpenAPI validity check. |
+| Removed or renamed navigated page | `python scripts/check_removed_pages_redirects.py <base_docs.json> src/docs.json` | `check-removed-pages-redirects.yml` on pull requests to `main` | Every current navigation page has a source, and removed source pages retain a redirect. |
+| Integration `docs_url` metadata | `uv run python scripts/refresh_integration_downloads.py --check-docs-urls`; focused refresh tests | CI runs the same scheme check | URLs are HTTP(S) or a safe single-leading-slash site-relative path, not that the destination is reachable. |
 | Generated provider overview | `uv run python pipeline/tools/partner_pkg_table.py`, then inspect the diff | `check-generated-files` regenerates and diffs the owned file | The generated file agrees with its generator and metadata; manual edits are rejected. |
 | Version claim in authored MDX | `uv run python scripts/check_version_claims.py --files src/path/to/page.mdx` | Changed-document version-claim workflow | The named version exists on its resolved registry, not that it is the right feature floor. |
 | Deprecated example pattern | Inspect added lines for `create_react_agent` | `check-deprecated.yml` on eligible pull requests | New eligible additions do not reintroduce the blocked pattern. |
@@ -111,9 +120,11 @@ flowchart TD
 
 ## Core local gates and CI ownership
 
-`make test` runs pytest with Internet sockets disabled while allowing Unix sockets. Pytest discovers `test_*.py` under `tests`, uses automatic asyncio mode, and defaults the asyncio fixture loop scope to a function. HTTP-facing tests therefore use mocks or local doubles rather than the public network. `make lint` runs Ruff format and lint checks, `ty check`, and Codespell over `src`; `make lint_prose` installs the configured Vale binary and checks specified files or `src`, excluding `node_modules` and `src/code-samples`. `make lint_md` is separate and fails when `markdownlint` is unavailable; it is not part of `make lint`.
+`make test` runs pytest with Internet sockets disabled while allowing Unix sockets, and its default `TEST_FILE` is `tests/unit_tests`; override `TEST_FILE` when a broader or different pytest path is intended. Pytest is configured to discover `test_*.py` under `tests`, use automatic asyncio mode, and default the asyncio fixture loop scope to a function, but the Make target does not invoke that full configured discovery by default. HTTP-facing tests therefore use mocks or local doubles rather than the public network. `make lint` runs Ruff format and lint checks over `PYTHON_FILES` (which defaults to `.`), `ty check`, and Codespell over `src`; `make lint_prose` installs the configured Vale binary and checks specified files or `src`, excluding `node_modules` and `src/code-samples`. `make lint_md` is separate and fails when `markdownlint` is unavailable; it is not part of `make lint`.
 
-The main CI workflow runs reusable test, lint, and documentation-link workflows for pull requests, pushes to `main`, and manual dispatch. Its matrix currently uses Python 3.13 for each of those jobs. Separate five-minute checks detect merge markers, unresolved source cross-references, unsafe integration `docs_url` schemes, and drift in the generated provider overview. The workflow cancels an older run for the same workflow/ref when a newer push arrives; reusable jobs have 20-minute timeouts and focused jobs have five-minute timeouts.
+The main CI workflow runs reusable test, lint, and documentation-link workflows for pull requests, pushes to `main`, and manual dispatch. Its matrix currently uses Python 3.13 for each of those jobs. Separate focused checks detect merge markers, unresolved source cross-references, unsafe integration `docs_url` schemes, and drift in the generated provider overview. The workflow cancels an older run for the same workflow/ref when a newer push arrives; reusable jobs have 20-minute timeouts and focused jobs have five-minute timeouts.
+
+The pull-request-only `check-removed-pages-redirects.yml` workflow fetches the base branch, compares its `src/docs.json` with the head configuration, and runs `scripts/check_removed_pages_redirects.py`. The checker recursively understands products, tabs, dropdowns, and groups; it maps ordinary navigation paths to `src/*.md` or `src/*.mdx` and shared `oss/python/` or `oss/javascript/` paths to `src/oss/`. A removed page whose source no longer exists must have a redirect, and every current navigation path must map to an existing source. The workflow reports failures in a PR comment, so run this check whenever navigation removes or renames a page rather than relying only on the generated link check.
 
 `check-deprecated.yml` is a read-only pull-request gate. It fetches the merge diff and checks only added lines in eligible Python, Markdown, MDX, or notebook changes for `create_react_agent`; it does not claim that existing occurrences elsewhere were removed. The version-claim workflow similarly examines only changed authored MDX and treats registry lookup failures as unresolved evidence rather than proof of an unpublished version.
 
@@ -125,7 +136,7 @@ The main CI workflow runs reusable test, lint, and documentation-link workflows 
 
 `make check-cross-refs` scans Markdown and MDX under `src` for `@[ref]` markers, skipping code fences, escaped references, generated code-sample snippets, and `node_modules`. Unfenced shared OSS references must resolve in every applicable language scope. `make broken-links-with-anchors` rebuilds the site and runs Mint's checker from `build/` with anchor and redirect checks. `make check-openapi` rebuilds and checks `langsmith/agent-server-openapi.json`; the reusable documentation workflow runs these checks plus `make check-mdx` on Node 22 with Mint 4.2.1181. `test_url_stub_noindex.py` requires MDX pages with `url:` frontmatter to set `noindex: true`, keeping redirect-only sidebar stubs out of discovery outputs such as `llms.txt` and the sitemap.
 
-CI regenerates `src/oss/python/integrations/providers/overview.mdx` with `pipeline/tools/partner_pkg_table.py` and fails on a diff, except for the named automated package-download update or `bypass-auto-check` label. Change the generator or package metadata, then regenerate; do not hand-edit the generated page.
+CI regenerates `src/oss/python/integrations/providers/overview.mdx` with `pipeline/tools/partner_pkg_table.py` and fails on a diff, except for the named automated package-download update or `bypass-auto-check` label. Change the generator or package metadata, then regenerate; do not hand-edit the generated page. Integration rows can come from authored frontmatter and `scripts/data/integration_external_docs.yaml`; validate `docs_url` schemes before relying on generated tables.
 
 ## Inventory and endpoint correctness
 
@@ -137,7 +148,7 @@ OpenTelemetry endpoint tests scan authored MDX for two configuration mistakes: a
 
 ## Generated snippets and runnable samples
 
-`make code-snippets` extracts marked snippets and generates MDX without executing them. The extractor line-parses supported markers, strips `:remove:` regions, and limits processing to supported files below `src/code-samples`; `make test-code-samples` executes selected or eligible samples. The snippet-MDX generator expands routable Python or TypeScript agent model strings into provider CodeGroups while preserving embeddings and provider-specific chat identifiers. Focused tests ensure provider-specific chat classes and embedding-only samples are not expanded, Python and TypeScript use different Google provider keys, TypeScript uses camelCase Google search configuration, and the resolved `@langchain/google` version is at least 0.2.6.
+`make code-snippets` extracts marked snippets and generates MDX without executing them. The extractor line-parses supported markers, strips `:remove:` regions, and limits processing to supported files below `src/code-samples`; `make test-code-samples` installs `src/code-samples/package.json` dependencies when present and executes selected or eligible samples. The snippet-MDX generator expands routable Python or TypeScript agent model strings into provider CodeGroups while preserving embeddings and provider-specific chat identifiers. Focused tests ensure provider-specific chat classes and embedding-only samples are not expanded, Python and TypeScript use different Google provider keys, TypeScript uses camelCase Google search configuration, and the resolved `@langchain/google` version is at least 0.2.6.
 
 The runner accepts Python, TypeScript, Go, shell, Java, and Kotlin files below `src/code-samples`, with a per-sample `CODE_SAMPLE_TIMEOUT_SECONDS` default of 1,200 seconds. `CODE_SAMPLE_PATHS` narrows both discovery and explicit `FILES`; out-of-tree filters and files are ignored, and focused tests verify product-matrix filtering. Runs default to four workers, while known shared-fixture groups run as ordered chains. Recognized rate-limit responses are retried using configurable attempts and increasing capped delays; an exhausted rate limit is reported as a skip, whereas other nonzero sample results fail the command. This distinction is operationally important: a skip is not a successful execution.
 
@@ -145,9 +156,9 @@ Tracing is opt-in through `CODE_SAMPLE_TRACING=1`. The runner stamps `LANGSMITH_
 
 ## Credentialed CI and export boundaries
 
-The code-sample workflow skips fork pull requests because samples may require secrets. Same-repository pull requests run changed executable samples; scheduled and manual runs run the full eligible set. The workflow partitions samples into OSS and LangSmith matrix legs, fails when a top-level sample directory has no assigned leg, provisions toolchains and provider credentials, and waits for its pgvector PostgreSQL service before execution. Tracing and trace-refresh publication are limited to the OSS leg on scheduled or manual runs. Pull-request runs have a 60-minute timeout; scheduled/manual full runs have a 150-minute timeout and cancel older runs for the same workflow/ref.
+The code-sample workflow skips fork pull requests because samples may require secrets. Same-repository pull requests run changed executable samples; scheduled and manual runs run the full eligible set. The workflow partitions samples into OSS and LangSmith matrix legs, fails when a top-level sample directory has no assigned leg, provisions Node 22, Java 21, Go, and a pgvector PostgreSQL service, and waits for PostgreSQL before execution. Tracing and trace-refresh publication are limited to the OSS leg on scheduled or manual runs. Pull-request runs have a 60-minute timeout; scheduled/manual full runs have a 150-minute timeout and cancel older runs for the same workflow/ref.
 
-On scheduled or manual runs, the workflow refreshes snippet MDX only when the run was not cancelled, fewer than 20 samples failed, and trace links changed; it then opens or updates a dedicated trace-refresh pull request containing the manifest and generated snippet artifacts. Local users should not assume the workflow's provider keys, gateway endpoints, or PostgreSQL service exist.
+The workflow supplies provider and service credentials through GitHub secrets and routes supported model traffic through configured gateway endpoints; local users should not assume those keys, gateway endpoints, or PostgreSQL services exist. On scheduled or manual runs, it refreshes snippet MDX only when the run was not cancelled, fewer than 20 samples failed, and trace links changed; it then opens or updates a dedicated trace-refresh pull request containing the manifest and generated snippet artifacts.
 
 `make export-htmltest` runs Mint export and then htmltest. Export requires a Mint CLI with `mint export`, Node 20 or 22, and an Enterprise plan. Because the export omits many pages, `htmltest-mint-export.yml` disables internal paths and hashes and checks external URLs only; use Mint's generated-tree checks for internal navigation, redirects, and anchors.
 
@@ -157,8 +168,8 @@ The changelog pipeline's focused tests use deterministic dates, synthetic PRs, f
 
 - **Unit or builder failure:** reproduce the owning focused test, inspect fixtures and generated output, then widen to `make test` only when the change crosses components.
 - **Version-claim failure:** correct the package version or routing/context; treat an unresolved registry lookup as missing evidence.
-- **Cross-reference, Mint, or MDX failure:** inspect language scope, generated `build/`, route ownership, redirects, components, and fragments. These checks prove different invariants.
-- **Generated-file or egress failure:** change the owning generator or canonical inventory, regenerate, and commit the resulting output.
+- **Cross-reference, Mint, OpenAPI, or MDX failure:** inspect language scope, generated `build/`, route ownership, redirects, components, fragments, and the generated API artifact. These checks prove different invariants.
+- **Generated-file, integration URL, or egress failure:** change the owning generator, metadata, or canonical inventory, regenerate, and commit the resulting output.
 - **Sample failure or skip:** distinguish a nonzero program failure from an exhausted rate-limit skip; inspect credentials, service readiness, timeout, and toolchain.
 - **Export htmltest failure:** treat it as external-destination evidence only; use generated-tree checks for internal paths and anchors.
 
@@ -166,6 +177,6 @@ The changelog pipeline's focused tests use deterministic dates, synthetic PRs, f
 
 - [GitHub Actions](/openwiki/integrations/github-actions.md) explains reusable workflow boundaries.
 - [CLI Tools](/openwiki/operations/cli-tools.md) lists repository command-line tooling.
-- [Builder Tests](/openwiki/testing/builder-tests.md) and [Conditional Rendering](/openwiki/testing/conditional-rendering.md) cover focused deterministic boundaries.
+- [Builder Tests](/openwiki/testing/builder-tests.md) covers focused deterministic boundaries.
 - [Code Sample Lifecycle](/openwiki/workflows/code-sample-lifecycle.md) explains extraction, execution, tracing, and generated artifacts.
 - [Egress IP Inventory](/openwiki/workflows/egress-ip-inventory.md) covers inventory publication and regeneration.

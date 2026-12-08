@@ -443,15 +443,20 @@ To re-authenticate an OAuth server without leaving your session, open `/mcp`, se
 
 ## Server status
 
-Each configured server lands in one of three states after startup:
+Each configured server is in one of the following states:
 
 | Status | Meaning |
 |--------|---------|
 | `ok` | Connected; tools are loaded and available to the agent |
 | `unauthenticated` | OAuth login required or refresh failed — run `dcode mcp login <server>` |
+| `awaiting_reconnect` | OAuth login succeeded, but tools have not loaded yet — run `/mcp reconnect` or restart |
 | `error` | Pre-flight, discovery, or transport setup failed; an error message is attached |
+| `disabled` | Turned off by the user via `/mcp` > F2; no connection is attempted until re-enabled |
+| `untrusted` | Project-scoped server skipped because it has not been approved for this project (or its definition changed since the last approval) — restart to review, or launch with `--trust-project-mcp`.  |
 
-A single failing server no longer aborts startup. The agent runs with whichever servers came up cleanly, and the welcome banner surfaces counts of unauthenticated and errored servers next to the tool count. Open `/mcp` in an interactive session to see per-server status, transport, tool list, and the failure reason for non-`ok` entries. The viewer live-updates as servers connect and supports `tab`/`shift+tab` navigation.
+A single failing server does not abort startup. The agent runs with whichever servers came up cleanly, and the welcome banner surfaces counts of unauthenticated, errored, and awaiting-reconnect servers next to the tool count. Open `/mcp` in an interactive session to see per-server status, transport, tool list, and the failure reason for non-`ok` entries. The viewer live-updates as servers connect and supports `tab`/`shift+tab` navigation.
+
+Untrusted project servers are excluded from the agent system prompt. Their names, transports, and configuration details do not reach the model. They appear in `/mcp`, `/reload`, and `/tools` output so the user can see that a server was skipped and why.
 
 ## Project-level trust
 
@@ -463,8 +468,9 @@ Project-level configs can contain stdio servers that execute local commands and 
 
 ### How it works
 
-- **Interactive mode:** Deep Agents Code prompts for approval before activating project servers, showing each stdio command and remote URL. Choose `Allow once` to activate every prompted server for the current session. Choose `Allow for this project — until changed` to activate every prompted server for the session and select which approvals to save for future sessions.
-- **Saved approvals:** Deep Agents Code writes selected server approvals to the user-level `~/.deepagents/config.toml`. Each approval is scoped to the resolved project root, the server name, and a SHA-256 fingerprint of that server definition. If the server command, URL, headers, or other config fields change, Deep Agents Code prompts again.
+- **Interactive mode:** Deep Agents Code prompts for approval before activating project servers, showing each stdio command and remote URL. When the command, arguments, or URL contain `${VAR}` references, the prompt also shows the resolved value so you can verify the effective command or endpoint before approving. `${VAR}` references in `headers` and `env` are not previewed. Variables whose names contain secret-related keywords (such as `KEY`, `TOKEN`, or `SECRET`) are masked instead of displayed, and unset variables appear as `<unset VAR>`. Choose `Allow once` to activate every prompted server for the current session. Choose `Allow for this project — until changed` to activate every prompted server for the session and select which approvals to save for future sessions.
+
+- **Saved approvals:** Deep Agents Code writes selected server approvals to the user-level `~/.deepagents/config.toml`. Each approval is scoped to the resolved project root, the server name, and a SHA-256 fingerprint of that server definition. If the server command, URL, headers, or other config fields change, Deep Agents Code prompts again. When `command`, `args`, `env`, or `url` contain `${VAR}` references, the fingerprint also covers their resolved values, so a project `.env` change that retargets the same template also prompts again. A change only to the resolved values of `${VAR}` references in `headers` or `oauth`, such as token rotation, does not.
 - **Non-interactive mode (`-n`):** Project servers without a matching saved or environment approval are silently skipped unless `--trust-project-mcp` is passed. Explicit denies still apply.
 - **Trust covers stdio and remote entries alike:** Remote servers can SSRF into localhost or cloud-metadata endpoints during the pre-flight probe and exfiltrate `${VAR}` values through headers, so Deep Agents Code gates them the same way as stdio servers.
 - **User-level configs** (`~/.deepagents/.mcp.json`) are always trusted, following the same trust model as `config.toml` and `hooks.json`.

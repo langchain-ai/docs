@@ -1,11 +1,11 @@
 ---
 type: documentation workflow
 title: Code Sample Lifecycle
-description: Explains how runnable documentation samples are selected, executed, retried, traced, extracted, and rendered into committed MDX. Distinguishes durable source samples from disposable extraction output and generated documentation.
+description: Explains how runnable documentation samples are selected, executed, retried, traced, extracted, and rendered into generated MDX. Distinguishes durable source samples from disposable extraction output and records the CI credential and fixture boundaries.
 tags: [code-samples, documentation, mdx, testing, tracing, ci, langsmith]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-16T08:15:17.266Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-ddbddbe474c8dc57119458d7
     resource: repo://.agents/skills/docs-code-samples/SKILL.md
@@ -29,6 +29,10 @@ sources:
     resource: repo://src/code-samples/deepagents/async-subagents-answer-waiting.ts
   - id: openwiki-source-ee54f1318f03a16aae18479d
     resource: repo://src/code-samples/langsmith/observability-quickstart-app-openai.py
+  - id: openwiki-source-2d6fb565fec243c560da8729
+    resource: repo://src/code-samples/package-lock.json
+  - id: openwiki-source-e0401fc6d5f2a13d30455bd9
+    resource: repo://src/code-samples/package.json
   - id: openwiki-source-9364a51b23a5a207bf223965
     resource: repo://src/langsmith/observability-quickstart.mdx
   - id: openwiki-source-838cde2da1a05c117501b824
@@ -37,7 +41,7 @@ sources:
     resource: repo://tests/unit_tests/test_generate_code_snippet_mdx.py
   - id: openwiki-source-b631fb59f417cefbd356f03e
     resource: repo://tests/unit_tests/test_test_code_samples.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-16T08:15:17.266Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
 ## Source of truth and lifecycle
@@ -60,9 +64,11 @@ flowchart TD
   Generate --> Durable["Committed snippets and importing docs"]
 ```
 
+This flow shows the ownership boundary from executable source through validation, optional trace publication, extraction, and generated documentation.
+
 The runner's `CODE_SAMPLE_PATHS` filter is restrictive: paths outside `src/code-samples/` are ignored, and resolved ancestry matching prevents a similarly named sibling directory from qualifying. An explicit `FILES` list is still filtered by that setting and by the supported extensions.
 
-Two representative source-to-document relationships show the boundary. The async-subagent TypeScript sample obtains the subagent thread from its task ID, reads the pending interrupt, and creates a resumed run whose command maps the interrupt ID to the app's answer; the async-subagents guide imports its generated JavaScript fragment. The OpenAI observability sample wraps an OpenAI client and decorates its context helper and assistant pipeline with LangSmith tracing; the tracing quickstart imports its generated Python fragment.
+The changed Deep Agents, LangChain, LangGraph, and LangSmith families all use this same source-to-document boundary rather than a separate publishing path. For example, a LangGraph agentic-RAG or fault-tolerance sample remains executable source while its marked teaching region becomes MDX; a LangChain sample is validated with the same provider environment; and Deep Agents and LangSmith examples can additionally participate in the model-rendering or trace-link stages. The async-subagent TypeScript sample obtains the subagent thread from its task ID, reads the pending interrupt, and creates a resumed run whose command maps the interrupt ID to the app's answer; the async-subagents guide imports its generated JavaScript fragment. The OpenAI observability sample wraps an OpenAI client and decorates its context helper and assistant pipeline with LangSmith tracing; the tracing quickstart imports its generated Python fragment.
 
 ## Author and extract snippets
 
@@ -81,11 +87,15 @@ make test-code-samples FILES="src/code-samples/langsmith/observability-quickstar
 
 With no `FILES`, the runner recursively selects Python, TypeScript, Java, Kotlin, Go, and shell files, excluding `__pycache__` and `node_modules`. Python runs through `uv run python`; TypeScript uses `npx tsx` from `src/code-samples/`; Go uses the shared `go.mod`; shell runs with `bash`; and Java/Kotlin use JBang with Java 21. Each invocation defaults to 1,200 seconds and can be changed with `CODE_SAMPLE_TIMEOUT_SECONDS`. CI provisions PostgreSQL, Python 3.13, Node 22, Java/JBang, and Go.
 
+Before the runner starts, `make test-code-samples` and the trace-refresh target run `npm install --silent` in `src/code-samples/` when `package.json` exists. The package manifest and committed `package-lock.json` therefore define the Node dependency boundary—including `tsx` and the TypeScript LangChain, LangGraph, Deep Agents, LangSmith, and provider packages—while Python dependencies come from `uv sync` in CI. Update the manifest and lockfile together when a sample adds or changes a Node dependency.
+
 The CI matrix has independent `oss` and `langsmith` legs. OSS covers `langchain`, `langgraph`, and `deepagents`; LangSmith covers `langsmith`. Each leg checks that every top-level product directory is covered, so a new product must be added to a matrix path set rather than silently omitted.
 
 The runner defaults to four workers (`CODE_SAMPLE_JOBS`) and keeps unrelated samples concurrent. Samples sharing LangSmith datasets, experiments, or hub prompts are placed into ordered serial chains: `evaluate-rag-`, `experiment-runs-query-`, `prompt-engineering-quickstart`, and `evaluation-quickstart-`. A chain runs on one worker in lexical path order while other samples continue in parallel.
 
 Recognized LangSmith rate-limit output is retried up to five total attempts by default. The delay is linear from `CODE_SAMPLE_RATE_LIMIT_DELAY_SECONDS` (default 30 seconds) and capped at 120 seconds. `CODE_SAMPLE_RATE_LIMIT_ATTEMPTS` and the delay are configurable. An exhausted rate-limited sample is skipped, while an ordinary nonzero exit, missing executable, or timeout is a failure.
+
+The child process inherits the runner environment, so provider and fixture configuration is supplied at the execution boundary rather than embedded in generated snippets. CI supplies gateway-routed provider variables, `POSTGRES_URI`, and provider/API secrets; fork pull requests are excluded because repository secrets are unavailable. The trace-refresh path additionally requires `LANGSMITH_API_KEY`. Treat generated snippets as documentation output: credential values and test-only setup must remain in the executable source or CI environment, never be serialized into a generated fragment.
 
 ## Generate MDX
 
@@ -126,6 +136,8 @@ sequenceDiagram
   Collector->>Manifest: Store URL and run identity
 ```
 
+This sequence shows how a successful, eligible sample becomes a verified public-trace link before MDX generation.
+
 For a source with exactly one safe snippet marker, the runner stamps `LANGSMITH_DOCS_SNIPPET` into the sample environment. After a successful run, collection runs under a lock, queries the configured project for a root run with that exact metadata, excludes already claimed run IDs, and stores its public URL in `src/code-samples/trace-links.json`. The generator appends a **View example trace** Card only when the manifest has a URL.
 
 Multi-snippet sources are recorded as skipped and their stale per-snippet entries are removed. If a successful single-snippet source has no stamped root run, an old manifest entry is removed so regeneration removes the stale CTA instead of linking an unverified run. Trace collection retries 429 responses with the runner policy; collection exceptions are warnings and do not fail an otherwise successful sample suite.
@@ -149,6 +161,7 @@ A separate scheduled `workflow_run` observer warns rather than failing when `LIN
 
 ## Related pages
 
-- [Local Tooling and Commands](/openwiki/operations/cli-tools.md)
-- [Testing and Validation Overview](/openwiki/testing/test-overview.md)
-- [LangSmith agent documentation](/openwiki/workflows/langsmith-agent-documentation.md)
+- [GitHub Actions](/openwiki/integrations/github-actions.md)
+- [NPM Snippets](/openwiki/integrations/npm-snippets.md)
+- [Testing Overview](/openwiki/testing/test-overview.md)
+- [Local Development](/openwiki/workflows/local-development.md)

@@ -1,3 +1,91 @@
+<Update label="November 30-December 7, 2026" rss={{ title: "2026-11-30 - Fleet product update" }}>
+
+## Highlights
+
+- **New Fleet agents are private by default**: Newly created Fleet agents are now private to their creator, including agents created from the Build page. Teammates and Slack or Microsoft Teams senders cannot run a new agent until the owner shares it. Existing agents keep their current sharing settings, and agents that act as subagents stay visible to the workspace so shared agents with subagents keep working. [Learn more](/langsmith/fleet/access-and-oversight).
+- **Fleet tools with client-credentials apps move to Tool Gateway**: Fleet MCP servers that use an organization-level OAuth client-credentials app now move to Tool Gateway with the rest of your Fleet tools. Each workspace gets a connected copy of the app, so these servers show as connected in Tool Gateway without an admin step and their tools work there. On self-hosted installations, this runs when `FLEET_MANAGED_TOOLS_MIGRATION_ENABLED` is set to `true`. [Learn more](/langsmith/tool-gateway-servers).
+
+## Fleet
+
+- Build React 19 apps with `@langsmith/fleet/react`, which adds a `FleetProvider` and hooks to list organizations, workspaces, agents, and conversations. Create, rename, and pin conversations, and observe a conversation's messages and pending interruptions in a shared, live snapshot.
+- Slack agents can receive mentions and DMs through the Channel Service when you set `transport: "channel_service"` in `channels.slack({ transport: "channel_service" })` (`transport="channel_service"` in Python). A Slack thread that Trigger Server started continues in the new transport under the same thread ID.
+- Channel handlers can now start several runs from one event, each on a thread they choose, or reply to the event without starting a run. Slack handlers also receive edits, deletions, and reactions, and can move a conversation to a new Slack thread.
+- Channel subscriptions are now available in the Channel Service API: you can create, list, get, and delete a subscription that sends one app's events from one Slack team to an https URL. Deliveries are signed with a token that names the subscription, and for agent-owned apps also names the agent's deployment, so a runtime can reject events meant for another deployment.
+- The Studio assistant now proposes memory files, memory update approval, schedules, and channel setup for Slack, Gmail, Outlook, and Teams when you configure an agent. It can also open **Studio Configure** for the agent selected on the page.
+- Studio now has a **Visual map** view beside **Chat** for agents you built in the UI. The map shows the agent's saved instructions and tools, and you can link to it. Switching back to **Chat** keeps your selected thread.
+- Service API keys can now lock and unlock Fleet agents with `POST` and `DELETE` requests to `/v1/fleet/agents/{agent_id}/lock`, so security tooling can lock an agent without a user's personal access token. Locking also locks the agent's thread sandboxes, and the agent reports the key in `locked_by_api_key_id` when no user locked it.
+- Fleet agent sharing is now enforced per resource grant: changing shared users requires the fleet-agents:share permission, and changing workspace visibility requires fleet-agents:share-with-workspace. Deleting an agent or removing a workspace member now also cleans up that agent's sharing grants.
+- Agents can now list attachments on Gmail messages with `gmail_get_thread` and `gmail_read_emails` (with `include_body`), and download them with `gmail_download_attachment`, which saves the file to `/downloads` so screenshots and other files are available in Fleet chat.
+- Agents can now upload a file to Google Drive with the new `google_drive_upload_file` tool, which returns the new file's link instead of a download link. The upload is interrupt-gated, so you approve it before it runs.
+- Fleet crons now pause when the owner's credentials are rejected while loading workspace secrets, such as after the owner is removed from the workspace, deactivated, or loses access to read secrets. The schedule list shows a pause message that explains the cause. Timeouts and other workspace secrets errors do not count toward the pause.
+- The platform OAuth provider endpoints now return only the shared apps that Fleet offers for public sign-in, so internal and test apps no longer appear. Requests for any other provider ID now return a 404 with the error `OAuth provider not found`.
+
+## Fixes and improvements
+
+<Accordion title="Show all fixes">
+
+- Agents with an MCP tool whose input schema cannot be converted no longer fail every model call. The unusable tool is skipped and the agent's other tools keep working.
+- Scheduled runs and other runs that no Teams message started can now send Teams proactive messages as the agent's linked Teams bot, instead of failing with "Azure App ID is required".
+- Downloads of gzip-encoded `.json` and `.txt` files from OneDrive and SharePoint now succeed. Previously, these downloads failed with a decompression error, and they now return the original file contents.
+- Fleet now shows the name of a workspace model in general chat, agent settings, and the subagent dialog for users whose role lacks **prompts:read**, instead of **Select a model**. General chat no longer shows a false API-key warning for these users.
+- Fixed an issue where ChatOpenAI models behind the LLM auth proxy showed "API key required" in new general chats for users without `prompts:read`. These models now show as ready to use without an API key.
+- Optional parameters on MCP tools no longer become required when your agent calls OpenAI or Azure OpenAI models through the Responses API. Your tool calls now keep the optional arguments you defined.
+- Configured agents no longer replay the self-setup cards when you say hello. Agents now run the setup walkthrough only in the thread where they were first created or onboarded from a template.
+- Fleet agents no longer report personal MCP servers and workspace OpenAPI servers as deleted or replaced. Fleet now finds these servers when it checks whether your agent can invoke them.
+- Agents with no saved model now run on `claude-sonnet-4-6` instead of failing every run with a 404 error after `claude-sonnet-4-5` was retired.
+- Subagents no longer tell the parent thread that a task failed when the model's context overflow was recovered by summarization. A subagent now sends the parent exactly one error notification when a model call fails for good.
+
+</Accordion>
+
+</Update>
+
+<Update label="November 23-30, 2026" rss={{ title: "2026-11-23 - Fleet product update" }}>
+
+## Fleet
+
+- Fleet thread sandboxes now open on first use, so a thread that never runs a shell command, reads a file, or uploads anything no longer creates a sandbox up front. Your endpoint and skills stay available as before.
+- Fleet agents can now run on the personal model key attached to them when your organization requires personal model keys. A run no longer falls back to workspace keys, and a missing or deleted key fails the run with `[MISSING_MODEL_KEY]`. Sub-agents use their parent agent's key and, without their own model, the parent's saved model.
+- Fleet agents that run as v1 shared agents are now converted to v2 automatically, and they keep their connected tools working. Their connections are copied from the creator and reconnect only where the creator never connected.
+- Scheduled runs and runs started through the agent MCP tools now stream live tokens, tool calls, and subagent events in chats on `@langchain/react` 2.0. Your deployment must run Agent Server 0.19 or later for the new settings to apply.
+
+## Fixes and improvements
+
+<Accordion title="Show all fixes">
+
+- Tool calls blocked by your organization's policy now show a clear message that names the tool and server and asks you to contact your organization admin, instead of a raw `403 Forbidden` error. The agent no longer suggests reconnecting the integration, and the rest of the run keeps going.
+- Rating a general-purpose agent run no longer fails with a `501 feedback_not_supported` error on SmithDB-only deployments. Ratings for these runs are now saved to the shared `fleet` project, or to the per-agent project when one is set.
+- Connect in Fleet now opens the OAuth page for built-in servers such as GitHub, Google, and Slack instead of closing without starting authorization. Fleet also checks the signed-in user's own MCP server permissions when you list or call a server through the Fleet proxy.
+- Running a webhook with a large agent zip, such as an agent with many skills, now delivers the full zip instead of failing with a "Maximum call stack size exceeded" error.
+
+</Accordion>
+
+</Update>
+
+<Update label="November 16-23, 2026" rss={{ title: "2026-11-16 - Fleet product update" }}>
+
+## Highlights
+
+- **Export Fleet agents to Managed Deep Agents**: Run `mda init <name> --from <fleet-agent-id>` to turn a Fleet agent into a Managed Deep Agents project you can run with `mda dev` and ship with `mda deploy`. The export carries over instructions, the model, MCP tools with their connections and approval rules, the sandbox and its access profiles, subagents, skills, and a custom Slack app's settings. Agent memory uploads after your first deploy with `mda memory upload`, and anything that cannot carry over is listed under "Not exported" in the console and in `FLEET_EXPORT.md`. [Learn more](/langsmith/managed-deep-agents-migrate).
+
+## Fleet
+
+- Teams bots can now reply through Managed Tools, and the bot's agent can read earlier messages in the channel thread it is @mentioned in. Replies from bot-triggered runs no longer wait for approval in the agent's inbox, and Teams senders get a reply when the bot's agent cannot run.
+- Fleet chat now lets you send a follow-up while the agent is still running. The follow-up appears under a **Queued** header, sends when the current run finishes, and can be cancelled.
+- Agent Builder pauses a scheduled agent after three runs fail because its own model API key is missing or invalid, and the schedules and channels panels now show a message explaining what to fix before you resume it.
+
+## Fixes and improvements
+
+<Accordion title="Show all fixes">
+
+- A message that the agent rejected before it started, such as while the agent is locked, now shows Failed with an info icon that explains the error, instead of moving below the next reply as Queued. Select Retry under the message to send it again in place once no run is in progress.
+- Agents no longer stop replying silently when Anthropic refuses a request. The run now fails with a message that names the refusal category and suggests how to recover, such as removing the content that triggered it or switching models.
+- Sync subagents now get the MCP tools that need each caller's own credentials, including deepagents' built-in general-purpose subagent. When a subagent needs a connection you have not made, it asks you to connect from inside the subagent and continues after you do.
+- Disconnected personal OAuth servers now show **Connect** instead of **Connected** when live tools are unavailable, so you can authorize your own account before your agent uses the server.
+
+</Accordion>
+
+</Update>
+
 <Update label="November 9-16, 2026" rss={{ title: "2026-11-09 - Fleet product update" }}>
 
 ## Highlights
