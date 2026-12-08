@@ -1197,6 +1197,75 @@ print(response_2.text)
 Bonjour! Comment puis-je vous aider?
 ```
 
+<Accordion title="Add and remove tools mid-conversation">
+
+A `SystemMessage` whose content is a list with a `system_input` block lets you add or remove tools mid-conversation without resending the full tool list. Use `added_tools` to introduce new functions and `removed_tools` to drop existing ones by name.
+
+```python
+from langchain.messages import HumanMessage, SystemMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+lookup_order = {
+    "type": "function",
+    "name": "lookup_order",
+    "description": "Look up the shipping status of an order.",
+    "parameters": {
+        "type": "object",
+        "properties": {"order_id": {"type": "string"}},
+        "required": ["order_id"],
+    },
+}
+escalate_to_human = {
+    "type": "function",
+    "name": "escalate_to_human",
+    "description": "Hand the conversation off to a human support agent.",
+    "parameters": {
+        "type": "object",
+        "properties": {"reason": {"type": "string"}},
+        "required": ["reason"],
+    },
+}
+
+# Start the conversation with lookup_order bound
+model = ChatGoogleGenerativeAI(
+    model="gemini-4-hydrogen",
+    use_interactions_api=True,  # [!code highlight]
+).bind_tools([lookup_order])
+
+messages = [
+    SystemMessage("You are a support agent. Use tools when they apply."),
+    HumanMessage("Hi, I have a question about my order."),
+]
+messages.append(model.invoke(messages))
+
+# Mid-conversation: add escalate_to_human, remove lookup_order  # [!code highlight]
+messages += [
+    SystemMessage(
+        [
+            {
+                "type": "system_input",
+                "added_tools": [escalate_to_human],  # [!code highlight]
+                "removed_tools": [{"type": "function", "name": "lookup_order"}],  # [!code highlight]
+            }
+        ]
+    ),
+    HumanMessage(
+        "Order 4821 never arrived and I want to talk to a person. "
+        "Use whichever tool is available."
+    ),
+]
+reply = model.invoke(messages)
+print(reply.tool_calls)
+```
+
+```text
+[{'name': 'escalate_to_human', 'args': {'reason': 'Customer reports order 4821 never arrived and requests human support.'}, 'id': '...', 'type': 'tool_call'}]
+```
+
+The model calls `escalate_to_human` and no longer has access to `lookup_order` for the remainder of the conversation.
+
+</Accordion>
+
 ### Bind built-in server tools
 
 Bind server-executed tools to `ChatGoogleGenerativeAI` with `bind_tools` or pass them per call with `tools=[...]`:
