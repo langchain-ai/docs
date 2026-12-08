@@ -144,7 +144,8 @@ workspace:role pairs sorted and joined by spaces, cut to 255 characters;
 create that IdP group with the listed members before it can sync. With
 --one-per-group, every legacy group becomes its own user group instead.
 
-To change the first cut, edit the dry-run report and pass it back with --plan:
+Without --execute the script only reports. To change the first cut, edit that
+report and pass it back with --plan:
 the user groups in that file are created as written.
 
 --delete-empty REPORT deletes the user groups named in that report that have
@@ -332,7 +333,7 @@ def generate_report(planned, existing, args, mode, sep, skipped, members, org_ro
         "separator": sep,
         "consolidate": not args.one_per_group,
         "plan": args.plan,
-        "dry_run": args.dry_run,
+        "dry_run": not args.execute,
         "user_groups": planned,
         "idp_groups_to_create": [],
         "skipped": skipped,
@@ -347,7 +348,7 @@ def generate_report(planned, existing, args, mode, sep, skipped, members, org_ro
         if entry["name"] in existing:
             entry["status"] = "exists"
         else:
-            entry["status"] = "planned" if args.dry_run else "created"
+            entry["status"] = "created" if args.execute else "planned"
         if entry["idp_group_to_create"]:
             report["idp_groups_to_create"].append(
                 {
@@ -427,7 +428,11 @@ def main():
         action="store_true",
         help="create one user group per legacy group instead of merging identical member lists",
     )
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--execute",
+        action="store_true",
+        help="make changes; without it the script only reports what it would do",
+    )
     parser.add_argument(
         "--delete-empty",
         metavar="REPORT",
@@ -439,7 +444,7 @@ def main():
     )
     args = parser.parse_args()
     if args.delete_empty:
-        delete_empty(args.delete_empty, args.dry_run)
+        delete_empty(args.delete_empty, not args.execute)
         return
 
     info, _ = request("GET", "/api/v1/orgs/current/info")
@@ -522,10 +527,10 @@ _report_path = _os.path.join(
 )
 with open(_report_path, "w") as _f:
     _json.dump(_report, _f)
-_sys.argv = [_sys.argv[0], "--delete-empty", _report_path, "--dry-run"]
+_sys.argv = [_sys.argv[0], "--delete-empty", _report_path]
 main()
 assert _CALLS == [], _CALLS
-_sys.argv = [_sys.argv[0], "--delete-empty", _report_path]
+_sys.argv = [_sys.argv[0], "--delete-empty", _report_path, "--execute"]
 main()
 _os.remove(_report_path)
 _sys.stdout = _real_stdout
