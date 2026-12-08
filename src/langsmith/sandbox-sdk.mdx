@@ -463,6 +463,121 @@ Sandboxes burst to twice their requested CPU when the host has spare capacity. R
 Free-form `labels` (up to 128 per sandbox, 256 bytes per key and 4096 bytes per value) can be set through the REST API on create. Sandboxes inherit their snapshot's labels unless overridden. The `langsmith.sandbox` clients do not expose this field yet.
 </Note>
 
+## Choose a CPU architecture
+
+Sandboxes run on `amd64` (x86-64) or `arm64` hosts. Set `architecture` when you create a sandbox to choose one. When omitted, the sandbox runs on its snapshot's architecture. The default runtime and other [system snapshots](/langsmith/sandbox-snapshots#understand-system-snapshots) use the deployment's default architecture, which is `amd64` on LangSmith Cloud.
+
+<Note>
+On LangSmith Cloud, `arm64` sandboxes are available only in the AWS US region (`aws.api.smith.langchain.com`). Every other Cloud region runs `amd64` sandboxes only and rejects a request for `arm64`, and so do [BYOC](/langsmith/byoc) data planes. On self-hosted deployments, the available architectures depend on the sandbox hosts you run.
+
+`architecture` requires Python `langsmith` version 0.16.9 or later, TypeScript `langsmith` version 0.14.6 or later, Go `github.com/langchain-ai/langsmith-go` v0.35.1 or later, or Java `com.langchain.smith:langsmith-java` version 0.1.0-beta.31 or later.
+</Note>
+
+The examples below request `arm64`. On LangSmith Cloud, run them against the AWS US region with an API key from that region:
+
+```bash
+export LANGSMITH_ENDPOINT="https://aws.api.smith.langchain.com"
+```
+
+On self-hosted deployments, keep `LANGSMITH_ENDPOINT` set to your instance URL.
+
+<CodeGroup>
+
+```python Python
+from langsmith.sandbox import SandboxClient
+
+client = SandboxClient()
+with client.sandbox(architecture="arm64") as sandbox:
+    result = sandbox.run("uname -m")
+    print(result.stdout)  # aarch64
+```
+
+```ts TypeScript
+import { SandboxClient } from "langsmith/sandbox";
+
+const client = new SandboxClient();
+const sandbox = await client.createSandbox({ architecture: "arm64" });
+try {
+  const result = await sandbox.run("uname -m");
+  console.log(result.stdout); // aarch64
+} finally {
+  await sandbox.delete();
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	langsmith "github.com/langchain-ai/langsmith-go"
+)
+
+func main() {
+	ctx := context.Background()
+	client := langsmith.NewClient()
+	sandbox, err := client.Sandboxes.Boxes.NewSandbox(ctx, langsmith.SandboxBoxNewParams{
+		Architecture: langsmith.F(langsmith.SandboxBoxNewParamsArchitectureArm64),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer sandbox.Delete(ctx)
+
+	result, err := sandbox.Run(ctx, langsmith.SandboxBoxRunParams{
+		Command: langsmith.F("uname -m"),
+	})
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	fmt.Print(result.Stdout) // aarch64
+}
+```
+
+```java Java
+import com.langchain.smith.client.okhttp.OkHttpClient;
+import com.langchain.smith.core.ClientOptions;
+import com.langchain.smith.models.sandboxes.boxes.BoxCreateParams;
+import com.langchain.smith.sandbox.Sandbox;
+import com.langchain.smith.sandbox.SandboxClient;
+
+public class Arm64Sandbox {
+    public static void main(String[] args) {
+        ClientOptions options = ClientOptions.builder()
+            .fromEnv()
+            .httpClient(OkHttpClient.builder().build())
+            .build();
+        try {
+            SandboxClient client = SandboxClient.of(options);
+            Sandbox sandbox = client.create(
+                BoxCreateParams.builder()
+                    .architecture(BoxCreateParams.Architecture.ARM64)
+                    .build()
+            );
+            try {
+                System.out.print(sandbox.run("uname -m").stdoutString()); // aarch64
+            } finally {
+                sandbox.delete();
+            }
+        } finally {
+            options.close();
+        }
+    }
+}
+```
+
+</CodeGroup>
+
+System snapshots have a build for each architecture the deployment runs, so the sandbox boots the build for the one you request. Any other snapshot is built for a single architecture, and a request for a different one fails with a `422` error. To run your own image on `arm64`, [build a snapshot for that architecture](/langsmith/sandbox-snapshots#build-for-a-cpu-architecture).
+
+A deployment that runs no hosts of the requested architecture also returns `422`, as every Cloud region except AWS US and every BYOC data plane do for `arm64`.
+
+Sandbox and snapshot responses report `architecture`. It can be absent for snapshots built before LangSmith recorded architectures, for sandboxes created from them, and for sandboxes whose snapshot was deleted. A snapshot that does not report an architecture accepts only a create request without one. Nested virtualization (`nested_virtualization`) is available only on `amd64` sandboxes.
+
 ## Create a non-persistent sandbox
 
 A non-persistent sandbox keeps filesystem writes only while it runs. Use it for disposable code execution or evaluations that do not need files after a stop. Non-persistent sandboxes incur no storage charges; compute usage still applies.
