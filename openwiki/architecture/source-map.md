@@ -4,16 +4,28 @@ title: Repository Source Map
 description: Maps the ownership boundaries for authored MDX, navigation, preprocessing, generated documentation, package metadata, release automation, code samples, and external API references. Use it to find the durable source before editing or regenerating an artifact.
 tags: [documentation, build, automation, repository]
 sources:
+  - id: openwiki-source-2ff9d7e39bfac05172340de7
+    resource: repo://.github/workflows/check-removed-pages-redirects.yml
+  - id: openwiki-source-7346220ed051a41471043c07
+    resource: repo://.github/workflows/create-preview-branch.yml
+  - id: openwiki-source-f2608d0d515da097485b6ec5
+    resource: repo://.github/workflows/publish.yml
   - id: openwiki-source-5153f86e64d6ee0b305f72b3
     resource: repo://.github/workflows/refresh-langsmith-openapi.yml
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
+  - id: openwiki-source-12c8fb32a02de9dce773720f
+    resource: repo://docs-release-watch/README.md
+  - id: openwiki-source-2b522af6f26794f2e71ccb4e
+    resource: repo://docs-release-watch/tools/products.py
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
   - id: openwiki-source-d0cdf44431684bdedf34705a
     resource: repo://pipeline/core/builder.py
   - id: openwiki-source-dca59d03b9433eea9242c2e4
     resource: repo://pipeline/preprocessors/link_map.py
+  - id: openwiki-source-05ccef8d4cf1698187f20464
+    resource: repo://pyproject.toml
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
   - id: openwiki-source-0a0a6c8d7a88288e6b6b9b5b
@@ -30,10 +42,10 @@ sources:
     resource: repo://src/docs.json
   - id: openwiki-source-25202de657334ecb6b8e69ec
     resource: repo://src/langsmith/agent-server-openapi.json
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
+    at: 2026-12-07T08:08:02.485Z
 ---
 
 This repository owns the authored source and build pipeline for `docs.langchain.com`, hosted by Mintlify. It does **not** build `reference.langchain.com`: that API reference site is generated and deployed outside this repository. The safe-change rule is to identify the durable owner first: `src/`, configuration, metadata, and committed inputs are sources; `build/` and explicitly generated documentation are outputs or publication views.
@@ -53,7 +65,7 @@ flowchart TD
     ExternalRef["External reference generation service"] -.-> Reference["reference.langchain.com"]
 ```
 
-This flow distinguishes the local deployment artifact from the separately owned API-reference site. The builder deletes and recreates `build/`, creates versioned Python and JavaScript OSS routes, emits unversioned Deep Agents Code and OpenWiki content, builds LangSmith and Managed Deep Agents variants, and copies shared files. The root `pyproject.toml` provides the `docs` console entrypoint and requires Python 3.13 or newer.
+This flow distinguishes the local deployment artifact from the separately owned API-reference site. The builder deletes and recreates `build/`, creates versioned Python and JavaScript OSS routes, emits unversioned Deep Agents Code and OpenWiki content, builds LangSmith and Managed Deep Agents variants, and copies shared files plus npm snippet components. The root `pyproject.toml` provides the `docs` console entrypoint (`pipeline.cli:main`), requires Python 3.13 or newer, and defines the repository's runtime and test dependency groups.
 
 Use repository entrypoints rather than editing a generated route directly:
 
@@ -65,7 +77,7 @@ make broken-links-with-anchors
 make check-cross-refs
 ```
 
-The Makefile runs link validation from `build/` with redirect and anchor checks, and runs the Python suite with network sockets disabled except Unix sockets. The publication workflow builds on `main`, verifies that `build/` exists, stages it below `public/build`, and publishes that directory to the `prod` branch. `build/` is a reproducible deployment artifact, not an editing surface.
+The Makefile runs link validation from `build/` with redirect and anchor checks, and runs the Python suite with network sockets disabled except Unix sockets. The publication workflow builds on `main`, verifies that `build/` exists, stages it below `public/build`, and publishes that directory to the `prod` branch. Preview automation also builds and force-adds `build/` to preview branches, which does not change its ownership: `build/` is a reproducible deployment artifact, not an editing surface.
 
 ## Durable ownership boundaries
 
@@ -130,7 +142,7 @@ Change the JSON inventory and regenerate both pages together. Do not hand-edit t
 
 `packages.yml` is a package metadata registry, not an API-reference source. Rows carry package identity, repositories, provider-page and JavaScript mappings, integration/highlighting/reference-doc policy, and machine-maintained download timestamps. `scripts/data/integration_external_docs.yaml` supplies third-party rows that do not yet qualify for hosted guides; the integration refresh script keeps them in the same component tables but links their names to `docs_url` (partner docs, then GitHub, then PyPI/npm). Validate those URLs with `uv run python scripts/refresh_integration_downloads.py --check-docs-urls`.
 
-The scheduled download workflow refreshes stale counts, generates the partner package table and integration download snippets, flags qualifying external integrations, and uploads the changed YAML and MDX as an artifact before creating a PR. The partner table applies its own exclusions and a 100,000-download inclusion threshold, bypassed for highlighted packages. Change the registry or generator policy, then review regenerated MDX.
+The scheduled download workflow refreshes stale counts, generates the partner package table and integration download snippets, flags qualifying external integrations, and uploads the changed YAML and MDX as an artifact before creating a PR. Candidate flagging is a separate policy step with component-specific thresholds; the integration generator then renders the registry and external rows into committed MDX. Change the registry or generator policy, then review regenerated MDX.
 
 ### OpenAPI specifications and endpoint pages
 
@@ -141,6 +153,14 @@ There are two different OpenAPI boundaries. The committed `src/langsmith/agent-s
 `AGENTS.md` owns always-applicable rules: do not edit `build/`, update `src/docs.json` for new pages, use valid frontmatter and supported icons, and test examples. It also identifies instruction files that must be synchronized. `.agents/skills/` supplies opt-in task procedures; most agents read it directly, while Claude Code uses the symlinks created by `make skills`. Skills should link to `AGENTS.md` rather than duplicate global invariants. The `verify-against-source` skill adds a verification procedure and repository-ownership map; it does not replace the global authoring rules.
 
 `docs-release-watch/` is a separately deployed Managed Deep Agent. Its product registry scopes OpenWiki, Deep Agents Python, Deep Agents Code, and Deep Agents JS by upstream repository, release tag prefix, source path, documentation path, language scope, and memory file. For releases 7–30 days old, the read-only Sonnet research phase uses release diffs, tagged source files, and docs coverage checks. The Opus shipping agent can then create one Linear DOC issue and one draft documentation PR per evidenced feature. Write tools re-verify citations and surgical edits; humans review draft PRs. Extending coverage means changing the product registry, matching product skill, and schedule prompt, then redeploying.
+
+## Automation boundaries and operational entrypoints
+
+`.github/workflows/` is orchestration, not a second documentation source tree. Reusable link, lint, and test workflows invoke the Makefile; `publish.yml` owns the production handoff; `create-preview-branch.yml` builds an isolated preview branch; and `check-removed-pages-redirects.yml` compares navigation across a pull request to ensure removed routes retain redirects. The workflow, the script or Make target it invokes, its input data, and its focused tests form one change boundary.
+
+The repository's local command boundary is the `docs` CLI declared in `pyproject.toml` and the Makefile targets that wrap it. Use `make build` or `make dev` for the site, `make check-cross-refs` for `@[name]` references, `make check-openapi` for the local Agent Server spec, and `make test` for the Python test suite. `make skills` creates `.claude/skills/` symlinks to `.agents/skills/`; the canonical procedures remain under `.agents/skills/`, while `AGENTS.md` supplies rules that apply to every edit. Do not treat generated symlinks or workflow artifacts as authoring inputs.
+
+The independently deployed `docs-release-watch/` service is another boundary. Its product registry, product-specific skills, schedule prompt, tools, and sandbox snapshot drive a Managed Deep Agent that researches upstream release diffs, files evidence-backed Linear work, and prepares draft documentation PRs. It is not a Mintlify build input. Local operation is `uv run mda dev`; deployment after changing tools, skills, instructions, schedules, or sandbox setup is `uv run mda deploy`. Extending product coverage requires the registry, matching skill, schedule, and redeployment together.
 
 ## External version checks and focused verification
 
@@ -164,7 +184,11 @@ Focused tests under `tests/unit_tests/` protect builder transformations and main
 ## Related pages
 
 - [Build system](/openwiki/architecture/build-system.md)
-- [Preprocessing](/openwiki/concepts/preprocessing.md)
+- [Versioning and navigation](/openwiki/concepts/versioning.md)
+- [GitHub Actions](/openwiki/integrations/github-actions.md)
 - [Mintlify integration](/openwiki/integrations/mintlify.md)
+- [Agent skills](/openwiki/operations/agent-skills.md)
+- [Release watch](/openwiki/workflows/release-watch.md)
+- [Preprocessing](/openwiki/concepts/preprocessing.md)
 - [Reference docs](/openwiki/integrations/reference-docs.md)
 - [Code sample lifecycle](/openwiki/workflows/code-sample-lifecycle.md)
