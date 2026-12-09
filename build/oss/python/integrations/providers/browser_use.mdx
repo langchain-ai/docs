@@ -12,7 +12,7 @@ integration:
 - [Cloud browsers](https://docs.browser-use.com/cloud/browser/quickstart) are remote Chrome instances you control over CDP, with stealth, proxies, live preview, and recording.
 - The open-source [`browser-use`](https://github.com/browser-use/browser-use) library runs browser agents on your own machine.
 
-This page shows how to give a LangChain agent a tool that hands web tasks to a Browser Use Cloud agent.
+This page shows how to give a LangChain agent a tool that hands web tasks to a Browser Use Cloud agent, and how to give an agent browser tools that drive a Browser Use cloud browser.
 
 ## Installation and setup
 
@@ -99,7 +99,72 @@ Each tool call is a billed Browser Use Cloud run. See [Browser Use pricing](http
 
 ## Cloud browsers
 
-To drive a browser with your own Playwright or Puppeteer code instead of an agent, create a cloud browser and connect to its CDP URL. See the [Browser Use browser quickstart](https://docs.browser-use.com/cloud/browser/quickstart).
+A [Browser Use cloud browser](https://docs.browser-use.com/cloud/browser/quickstart) is a remote Chrome instance that you control through its Chrome DevTools Protocol (CDP) URL. To give an agent browser tools that drive it, start [Playwright MCP](https://github.com/microsoft/playwright-mcp) with that URL and load its tools with [`MCPAdapter`](/oss/python/langchain/mcp).
+
+Playwright MCP runs through `npx`, so Node.js must be installed. Install the Python packages:
+
+<CodeGroup>
+    ```bash pip
+    pip install -U browser-use-sdk "langchain[mcp]"
+    ```
+    ```bash uv
+    uv add browser-use-sdk "langchain[mcp]"
+    ```
+</CodeGroup>
+
+The example below creates a cloud browser and points Playwright MCP at its CDP URL through `PLAYWRIGHT_MCP_CDP_ENDPOINT`. The agent then navigates, reads, and clicks with tools such as `browser_navigate` and `browser_snapshot`:
+
+```python Agent with a cloud browser icon="world"
+# pip install -qU "langchain[anthropic]" to call the model
+import asyncio
+
+from browser_use_sdk.v4 import AsyncBrowserUse
+from langchain.agents import create_agent
+from langchain.mcp import MCPAdapter
+
+
+async def main():
+    async with AsyncBrowserUse() as client:
+        browser = await client.browsers.create(timeout=15)
+        try:
+            if not browser.cdp_url:
+                raise RuntimeError("The browser did not return a CDP URL")
+            config = {
+                "mcpServers": {
+                    "playwright": {
+                        "command": "npx",
+                        "args": ["-y", "@playwright/mcp@latest"],
+                        "env": {"PLAYWRIGHT_MCP_CDP_ENDPOINT": browser.cdp_url},
+                    }
+                }
+            }
+            # Keep the adapter open during the run so every tool call
+            # uses the same Playwright MCP session.
+            async with MCPAdapter(config) as adapter:
+                tools = await adapter.list_tools()
+                agent = create_agent(model="claude-sonnet-4-6", tools=tools)
+                result = await agent.ainvoke(
+                    {
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": "What is the page title of https://example.com?",
+                            }
+                        ]
+                    }
+                )
+                print(result["messages"][-1].content)
+        finally:
+            # Closing the CDP connection does not stop the cloud browser. Stop it.
+            await client.browsers.stop(browser.id)
+
+
+asyncio.run(main())
+```
+
+A cloud browser runs until you stop it or until its `timeout` in minutes ends. The default is 60 minutes. Cloud browsers are billed for the time they run. See [Browser Use pricing](https://browser-use.com/pricing) for current rates. The CDP URL includes an access token, so keep it out of prompts, logs, and source control.
+
+For proxies, profiles, and other session options, see [Create browser session](https://docs.browser-use.com/cloud/api-v4/browsers/create-browser-session). To drive the browser with your own Playwright or Puppeteer code instead, see the [Browser Use browser quickstart](https://docs.browser-use.com/cloud/browser/quickstart).
 
 ## API reference
 
