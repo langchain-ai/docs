@@ -531,6 +531,48 @@ if (response.response_metadata.normalized_finish_reason === "length") {
 
 The provider integration sets these keys, so they are absent when the integration doesn't map finish reasons or the provider doesn't report one. Messages from `invoke` and from event streaming carry them; individual chunks from `stream` do not.
 
+#### Incomplete streams
+
+<Note>
+:::python
+Requires `langchain-core>=1.10.0`.
+:::
+:::js
+Requires `@langchain/core>=1.5.4`.
+:::
+</Note>
+
+A provider can close a stream early without sending an error, for example when a connection drops partway through a response. The chunks received so far then look like a complete message, and an agent can mistake a cut-off reply for a final answer.
+
+:::python
+To catch this, chat models can raise @[`IncompleteStreamError`] when a stream ends and no chunk carried a finish reason (`finish_reason`, `normalized_finish_reason`, or `finish_state`). The error is retryable, so [retry middleware](/oss/langchain/middleware/built-in#model-retry) retries it by default. Its `raw_message` holds the partial response.
+
+Integrations whose APIs always end a stream with a finish reason turn the check on by default. To set it yourself, use `require_finish_signal`:
+
+```python
+from langchain.chat_models import init_chat_model
+
+# Turn the check off, for example for a server that doesn't send a finish reason
+model = init_chat_model("openai:gpt-5.6-luna", require_finish_signal=False)
+```
+:::
+:::js
+To catch this, chat models can throw @[`IncompleteStreamError`] when a stream ends and no chunk carried a finish reason (`finish_reason`, `normalized_finish_reason`, or `finish_state`). The error is retryable, and its `rawMessage` holds the partial response.
+
+Integrations whose APIs always end a stream with a finish reason turn the check on by default. To set it yourself, use `requireFinishSignal`:
+
+```typescript
+import { initChatModel } from "langchain";
+
+// Turn the check off, for example for a server that doesn't send a finish reason
+const model = await initChatModel("openai:gpt-5.6-luna", { requireFinishSignal: false });
+```
+:::
+
+<Warning>
+Only turn the check on for models that always send a finish reason. If a model doesn't send one, every stream fails.
+</Warning>
+
 #### Streaming and chunks
 
 During streaming, you'll receive @[`AIMessageChunk`] objects that can be combined into a full message object:

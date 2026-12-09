@@ -304,6 +304,7 @@ LINK_MAPS: list[LinkMap] = [
             "ModelAPIError": "langchain-core/exceptions/ModelAPIError",
             "ModelConnectionError": "langchain-core/exceptions/ModelConnectionError",
             "ModelTimeoutError": "langchain-core/exceptions/ModelTimeoutError",
+            "IncompleteStreamError": "langchain-core/exceptions/IncompleteStreamError",
             # Rate limiters
             "InMemoryRateLimiter": "langchain-core/rate_limiters/InMemoryRateLimiter",
             # LangSmith SDK
@@ -707,6 +708,7 @@ LINK_MAPS: list[LinkMap] = [
             "piiMiddleware": "langchain/index/piiMiddleware",
             "ContextOverflowError": "langchain-core/errors/ContextOverflowError",
             "ModelRefusalError": "langchain-core/errors/ModelRefusalError",
+            "IncompleteStreamError": "langchain-core/errors/IncompleteStreamError",
             "createReactAgent": "langchain-langgraph/prebuilt/createReactAgent",
             "createSupervisor": "langchain-langgraph-supervisor/createSupervisor",
             "entrypoint": "langchain-langgraph/index/entrypoint",
