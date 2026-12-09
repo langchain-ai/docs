@@ -95,7 +95,7 @@ If desired replicas exceed schedulable capacity, the rollout may be unable to me
 
 Memory snapshots include CPU and virtual machine state. Do not assume that a saved VM can resume across different CPU models or incompatible host kernels. [Firecracker's snapshot compatibility guidance](https://github.com/firecracker-microvm/firecracker/blob/main/docs/snapshotting/snapshot-support.md#where-can-i-resume-my-snapshots) requires matching hardware and software configurations, with limited, explicitly caveated exceptions.
 
-Keep a consistent CPU model in the sandbox pool. Treat changes to the CPU vendor or model, host kernel, or sandbox runtime as transitions that require restore testing. A newer CPU or kernel does not automatically make a destination compatible. Compatibility in one direction does not establish compatibility in reverse.
+Keep a consistent CPU model within each host pool. To bring in a newer CPU generation, add a [host pool](/langsmith/enable-self-hosted-sandboxes#optional-run-arm64-hosts-or-host-pools) for its nodes instead of mixing them into the existing hosts, or [move the default hosts](/langsmith/enable-self-hosted-sandboxes#move-the-default-hosts-to-new-nodes) to it. Treat changes to the CPU vendor or model, host kernel, or sandbox runtime as transitions that require restore testing. A newer CPU or kernel does not automatically make a destination compatible. Compatibility in one direction does not establish compatibility in reverse.
 
 ### Example transitions, not a support matrix
 
@@ -114,7 +114,7 @@ The examples concern host-node changes, not changes to a saved microVM's guest c
 A matching SKU or family is not sufficient evidence. Provider placement and available processors can vary. For example, [Google's CPU platform documentation](https://docs.cloud.google.com/compute/docs/cpu-platforms) describes machine types with multiple CPU platforms and how platform selection works.
 
 <Warning>
-An x86-64 memory snapshot cannot resume on an Arm CPU. An instruction-set change also requires architecture-compatible guest software; booting the same x86-64 filesystem on Arm is not a recovery strategy. Do not treat a CPU architecture change as an ordinary node resize.
+An x86-64 memory snapshot cannot resume on an Arm CPU. An instruction-set change also requires architecture-compatible guest software; booting the same x86-64 filesystem on Arm is not a recovery strategy. Do not treat a CPU architecture change as an ordinary node resize. To bring in hosts of another architecture, add a [host pool](/langsmith/enable-self-hosted-sandboxes#optional-run-arm64-hosts-or-host-pools) for them instead of replacing the existing nodes.
 </Warning>
 
 ### Validate a transition before rollout
@@ -126,6 +126,8 @@ To validate the source-to-target transition:
 3. Use isolated test capacity matching the target configuration. Resume a persistent sandbox suspended on a source node, and separately create a sandbox from a memory snapshot captured there. Confirm both run on a target node, not the original host.
 4. Verify that in-memory state survives, then exercise representative workload paths. A successful VM boot alone does not establish compatibility.
 5. Test the reverse direction if the rollout requires rollback. Do not assume that a snapshot captured on the target can resume on an older source configuration.
+
+If you stage the new nodes as a temporary host pool, also rehearse the handoff. Use the chart and runtime versions you plan to deploy. Move the default hosts to the new nodes, disable the pool, and confirm that every `sandbox-host` Deployment becomes ready. Rehearse the rollback before you remove the old nodes.
 
 If restoration is incompatible, plan for cold starts and loss of in-memory work rather than relying on memory migration. Persistent disk recovery is separate from memory restore. Applications that need durable progress should write it to persistent storage rather than rely only on saved process memory.
 

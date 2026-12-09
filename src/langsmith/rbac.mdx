@@ -25,7 +25,7 @@ To set up RBAC and assign roles, see the [User Management guide](/langsmith/user
 
 ## Organization roles
 
-Organization roles control what a user can do across the organization, such as managing billing, members, and workspaces. They are separate from [workspace roles](#workspace-roles), which control access to resources inside a workspace. Organization roles are system-defined and cannot be modified or extended.
+Organization roles control what a user can do across the organization, such as managing billing, members, and workspaces. They are separate from [workspace roles](#workspace-roles), which control access to resources inside a workspace. Built-in organization roles cannot be modified. On Enterprise plans, you can also define [custom organization roles](#custom-roles).
 
 | Role | Description | Availability |
 |------|-------------|--------------|
@@ -274,33 +274,52 @@ Do not assign these roles to users. You can assign Gateway Invoker to a service 
 
 ## Custom roles
 
-<Info>Creating custom roles is only available for organizations on the Enterprise plan.</Info>
+<Note>
+Creating custom roles requires an Enterprise plan. On self-hosted LangSmith, custom organization roles require Helm chart version 0.18.0 or later.
+</Note>
 
-Custom roles are workspace roles that you define. [Organization Admins](#organization-admin) and [Organization Operators](#organization-operator) can create custom roles with specific combinations of workspace-level permissions, then assign them alongside the built-in [workspace roles](#workspace-roles).
+Custom roles grant a selected set of organization or workspace permissions. [Organization Admins](#organization-admin) and [Organization Operators](#organization-operator) can create and manage both scopes.
+
+| Scope | Permissions | Assignment |
+|-------|-------------|------------|
+| Organization | Organization-level permissions, subject to the restrictions below | A user's organization role, independent of workspace roles |
+| Workspace | Workspace-level permissions | A user's role in a specific workspace |
+
+Both scopes belong to the organization that creates them. A custom organization role does not grant workspace membership or access to workspace resources. Assign workspace roles separately. A custom workspace role can be reused in any workspace in the same organization.
 
 ### Create a custom role
 
-Custom roles are created at the [organization](/langsmith/administration-overview#organizations) level and can be assigned to users in any [workspace](/langsmith/administration-overview#workspaces) within that organization.
-
 To create a custom role:
 
-1. Navigate to Organization **Settings** > **Roles**.
-2. Click **Create Role**.
-3. Enter a **Role Name** and, optionally, a **Description**.
-4. Under **Permissions**, select the permissions to include in the role.
-5. Click **Create**.
+1. Navigate to **Settings** > **Organization** > **Roles (RBAC)**.
+2. Click **Create role**.
+3. Under **Scope**, select **Organization** or **Workspace**. You cannot change the scope after creating the role.
+4. Enter a **Role Name** and **Description**.
+5. Under **Permissions**, select the permissions to include in the role.
+6. Click **Create**.
 
-After you create the role, [assign it to users](/langsmith/user-management#assign-a-role-to-a-user) in specific workspaces.
+For organization roles, the form requires `organization:read-metadata` and preselects `organization:read`. You can remove `organization:read` for narrower access. New custom organization roles start [restricted](#restrict-roles).
 
-For details on which specific permissions are required for each operation, refer to the [Organization and workspace operations reference](/langsmith/organization-workspace-operations).
+After creating the role, [assign it to users](/langsmith/user-management#assign-a-role-to-a-user) at the matching scope. You can also assign custom organization roles to [Full Organization service keys](/langsmith/create-account-api-key). Workspace-scoped service keys still use Organization Viewer or Organization Restricted as their organization role.
 
-Note the following details on custom roles:
+For details on which permissions each operation requires, refer to the [Organization and workspace operations reference](/langsmith/organization-workspace-operations).
 
-- Only Organization Admins and Organization Operators can create and manage custom roles.
-- Custom roles are organization-specific (not transferable between organizations).
-- Each custom role can have any combination of workspace-level permissions.
-- Custom roles cannot have organization-level permissions.
-- Users can have different roles (including custom roles) in different workspaces.
+### Choose organization permissions
+
+Custom organization roles support granular organization permissions, but cannot include:
+
+- **`organization:manage`**: The broad organization-management grant.
+- **`organization:access-control:manage`**: Role and access-policy management.
+- **`organization:authentication:manage`**: SSO, login, and provisioning configuration.
+- **User group management permissions**: Any `organization:user-groups:*` permission except `organization:user-groups:read`.
+
+These exclusions prevent custom roles from delegating access through role definitions, authentication configuration, or user groups. Creating and managing custom roles remains an Organization Admin or Organization Operator responsibility.
+
+Organization member management has additional safeguards:
+
+- Only Organization Admins can assign or manage Organization Admins.
+- Only Organization Admins and Organization Operators can assign or manage Organization Operators or reset another user's basic-auth password.
+- A custom role with member-management permissions cannot assign or manage members with restricted organization roles.
 
 ### Understand permission behavior
 
@@ -321,7 +340,7 @@ Some workspace administration operations have no action-specific permission and 
 | `workspaces:settings:manage` | Change the workspace name, handle, experience, feature default models, and agent types |
 | `workspaces:retention:manage` | Change workspace data-retention settings, together with `organization:retention:manage` |
 | `workspaces:usage-controls:manage` | Manage workspace usage limits, together with `organization:usage-controls:manage` |
-| `workspaces:security-policy:manage` | Revoke public shares and manage feature model and provider restrictions |
+| `workspaces:security-policy:manage` | Revoke public shares, manage feature model and provider restrictions, and set Agent Server [inbound IP allowlists](/langsmith/deployment-ip-allowlist) |
 | `workspaces:resource-tags:manage` | Manage resource tag definitions, values, and assignments |
 | `workspaces:integrations:manage` | Manage workspace integration controls, agent authorization OAuth providers, and integration destinations; Fleet OAuth providers use `deployments:*` permissions instead |
 | `workspaces:integrations:read` | Read protected integration identity-provider metadata |
@@ -338,7 +357,7 @@ Keep these independent permissions and compound requirements in mind:
 
 - **Workspace members**: Grant `workspaces:manage-members` to add, remove, or update members. Neither `workspaces:manage` nor restricted-role assignment authority replaces it.
 - **Model configurations**: Grant `workspaces:manage-model-configs` to create, edit, or delete [model configurations](/langsmith/model-configurations), including [OAuth client credentials](/langsmith/model-configurations#oauth-client-credentials), and to change which LangSmith features each model is available in. Feature default models require settings-management permission. Workspace model and provider restrictions require security-policy permission. In the UI, disabling the current default also requires permission to clear it.
-- **Workspace API keys**: Grant `workspaces:manage-keys` to create or delete workspace-scoped service keys. The caller also needs authority to assign the chosen role in every target workspace. Restricted roles require `workspaces:access-control:assign-restricted`, `workspaces:manage`, or organization access-control authority. Without that authority, you can assign only unrestricted roles. If you omit a role, a single-workspace key defaults to your own role, which must be unrestricted, and a multi-workspace key requires an explicit role. With that authority, an omitted role defaults to Workspace Admin, or Workspace Viewer for read-only keys. Organization-wide service keys have additional organization-role requirements. See [role restriction rules](#restrict-roles).
+- **Workspace API keys**: Grant `workspaces:manage-keys` to create or delete workspace-scoped service keys. The caller also needs authority to assign the chosen role in every target workspace. Restricted roles require `workspaces:access-control:assign-restricted`, `workspaces:manage`, or organization access-control authority. Without that authority, you can assign only unrestricted roles. If you lack that authority and omit the role for a single-workspace key, the key defaults to your own role, which must be unrestricted. If you lack that authority in any target workspace, a multi-workspace key requires an explicit role. If you have that authority in every target workspace, an omitted role defaults to Workspace Admin, or Workspace Viewer for read-only keys. Organization-wide service keys have additional organization-role requirements. See [role restriction rules](#restrict-roles).
 - **Workspace secrets**: Grant `workspaces:manage-secrets` explicitly. Neither credential-management permission nor `workspaces:manage` replaces it.
 - **User groups**: Grant the relevant organization or workspace `user-groups:*` permissions explicitly. Broad management grants do not include them.
 
@@ -362,11 +381,11 @@ The following resource permissions also remain independent:
 
 The built-in Workspace Admin role includes `workspaces:access-control:assign-restricted`. The `workspaces:manage-members` permission alone does not allow assigning restricted workspace roles. For workspace grants attached to an organization invitation, assigning Workspace Admin or a restricted workspace role requires `organization:access-control:manage`.
 
-Organization Admin and Organization Operator are always restricted. You cannot remove their restrictions. Workspace roles are not restricted by default.
+Organization Admin and Organization Operator are always restricted. You cannot remove their restrictions. New custom organization roles start restricted, but Organization Admins and Organization Operators can remove that restriction. Workspace roles are not restricted by default.
 
 To restrict a role, in the [LangSmith UI](https://smith.langchain.com):
 
-1. Navigate to Organization **Settings** > **Roles**.
+1. Navigate to **Settings** > **Organization** > **Roles (RBAC)**.
 2. Find the role in the Roles table. Check its **Scope** to distinguish organization and workspace roles.
 3. Select the **Restricted** checkbox for that role.
 

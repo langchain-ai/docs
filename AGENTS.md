@@ -65,6 +65,45 @@ that apply to every task; a skill holds the procedure that only some tasks need,
 so skills link back here rather than restating these rules. See
 [`.agents/skills/README.md`](.agents/skills/README.md) for how to add one.
 
+Always follow `docs-team-voice` when writing prose, and run `docs-review` on
+your changes before committing.
+
+## Before you change a page
+
+### Do not guess
+
+Make a change only when the target page and the exact content are clear from
+the request, the existing docs, or the product source. When a request has more
+than one reasonable reading, or needs a product, legal, or launch decision, ask
+instead of implementing.
+
+### Read existing content first
+
+Before adding content, read the target page and its siblings in the same
+`src/docs.json` group.
+
+- Place new content where it fits the page's existing flow. Do not append it to
+  the end by default.
+- If the topic already exists elsewhere, extend that section or link to it. Do
+  not write a second copy. See `docs-restructure`.
+- Match the page's existing conventions for headings, callouts, and pointer
+  phrasing.
+
+### Fix the whole docs set, not one page
+
+A change is not done when the requested page is correct. Grep `src/` for the
+feature name and for every term, default, limit, or version the change touches.
+Then fix each page that now contradicts the change, links to a renamed anchor,
+or imports a changed snippet. Include those fixes in the same PR and list them
+in the PR description.
+
+### Keep private details out
+
+This repository and its CI logs are public. Do not write private source paths,
+code, flag names, or unreleased feature names into docs, commits, or PR text.
+See [Private evidence](.agents/skills/verify-against-source/SKILL.md#private-evidence)
+in `verify-against-source`.
+
 ## Project structure
 
 This project uses Mintlify for documentation. Key files: `src/docs.json` (navigation + site config), MDX files with YAML frontmatter for page metadata. When making multi-file docs changes, always update `src/docs.json` navigation and any redirect mappings. Custom CSS lives in `src/style.css`.
@@ -678,7 +717,16 @@ Scope to changed files for speed: `make lint_prose FILES="src/path/to/file.mdx"`
 
 The Vale version is pinned once, in `.mise.toml`. The `Makefile`, `scripts/install-vale.sh`, and the `lint-prose` workflow all read it from there, so local runs use the same engine as CI. Bump it only in `.mise.toml`. Do not hardcode a version in any of the three call sites.
 
-Also run `make broken-links-with-anchors` when adding or renaming links, pages, or nav entries.
+Also run the checks that match your change. CI runs the same ones.
+
+- `make broken-links-with-anchors`: when links, pages, anchors, or nav entries change.
+- `make test-code-samples`: when files under `src/code-samples/` change.
+- `make check-openapi`: when an OpenAPI spec changes.
+- `make check-cross-refs`: when `@[ClassName]` API links or `pipeline/preprocessors/link_map.py` change.
+- `uv run python scripts/check_removed_pages_redirects.py`: when a page moves or is deleted.
+- `make build`: confirms the pipeline still builds.
+
+After pushing, check the PR's CI and fix failures your change caused. If a failure also happens on `main`, note it in the PR description and do not block on it.
 
 ## Changelog / Release notes
 
@@ -688,8 +736,11 @@ Do not add or rewrite changelog entries unless the request asks for one. Changel
 
 ## Pull requests
 
+- Branch from the latest `main`
+- To change an open PR, push to its branch instead of opening a second PR. See `docs-edit`.
+- Reference the Linear issue with `Closes DOC-N` or `Refs DOC-N` when one exists
 - Explain the "why" of changes
-- Highlight areas needing careful review
+- Highlight areas needing careful review, including pages fixed outside the original scope
 - Disclose AI agent involvement as one plain sentence in the description, for example "Prepared with Claude Code."
 - Do not add a `🤖 Generated with [Claude Code]` badge or similar to PR descriptions or commit messages, and do not add a `Co-Authored-By` trailer for an AI agent to commits. This aligns with the `langster-safety` skill. The `check-pr-ai-attribution` workflow fails a PR whose description contains either one, and a ruleset on `main` blocks the Claude trailer.
 

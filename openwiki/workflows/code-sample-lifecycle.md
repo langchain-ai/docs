@@ -5,7 +5,7 @@ description: Explains how runnable documentation samples are selected, executed,
 tags: [code-samples, documentation, mdx, testing, tracing, ci, langsmith]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-ddbddbe474c8dc57119458d7
     resource: repo://.agents/skills/docs-code-samples/SKILL.md
@@ -41,7 +41,7 @@ sources:
     resource: repo://tests/unit_tests/test_generate_code_snippet_mdx.py
   - id: openwiki-source-b631fb59f417cefbd356f03e
     resource: repo://tests/unit_tests/test_test_code_samples.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
 ## Source of truth and lifecycle
@@ -161,8 +161,7 @@ A separate scheduled `workflow_run` observer warns rather than failing when `LIN
 
 ## Related pages
 
-- [Source Map](/openwiki/architecture/source-map.md)
+- [GitHub Actions](/openwiki/integrations/github-actions.md)
 - [NPM Snippets](/openwiki/integrations/npm-snippets.md)
-- [Local Tooling and Commands](/openwiki/operations/cli-tools.md)
-- [Testing and Validation Overview](/openwiki/testing/test-overview.md)
-- [LangSmith agent documentation](/openwiki/workflows/langsmith-agent-documentation.md)
+- [Testing Overview](/openwiki/testing/test-overview.md)
+- [Local Development](/openwiki/workflows/local-development.md)
