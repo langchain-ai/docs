@@ -63,7 +63,7 @@ export const DeepAgentsBenchmarkChart = () => {
         { model: "sol", harness: "deepagents", score: 0.5583, scoreSe: 0.0333, cost: 1.024, costSe: 0.077 },
         { model: "sol", harness: "codex", score: 0.6083, scoreSe: 0.0312, cost: 1.149, costSe: 0.058 },
         { model: "sol", harness: "pi", score: 0.2542, scoreSe: 0.0325, cost: 0.225, costSe: 0.011 },
-        { model: "kimi", harness: "deepagents", score: 0.2895, scoreSe: 0.0357, cost: 2.778, costSe: 0.101 },
+        { model: "kimi", harness: "deepagents", score: 0.2895, scoreSe: 0.0357, cost: 2.847, costSe: 0.095 },
         { model: "kimi", harness: "claude-code", score: 0.2982, scoreSe: 0.0340, cost: 7.443, costSe: 0.631 },
         { model: "kimi", harness: "codex", score: 0.2851, scoreSe: 0.0369, cost: 3.962, costSe: 0.279 },
         { model: "kimi", harness: "pi", score: 0.3070, scoreSe: 0.0353, cost: 3.332, costSe: 0.229 },
