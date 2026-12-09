@@ -3,9 +3,6 @@ type: authoring workflow
 title: Versioned Content Workflow
 description: Shows how a documentation change moves from the correct source directory through navigation, language-specific or unversioned routes, redirects, generated artifacts, and validation without breaking prefixed routes.
 tags: [versioning, documentation, redirects, navigation, validation]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-75c7744a0e664440f0552945
     resource: repo://.github/workflows/check-onboarding-models.yml
@@ -51,7 +48,10 @@ sources:
     resource: repo://tests/unit_tests/test_conditional_fences.py
   - id: openwiki-source-eed181414ab9190a75c7447b
     resource: repo://tests/unit_tests/tools/test_move_files.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-07T08:08:02.485Z
 ---
 
 # Versioned Content Workflow
@@ -93,7 +93,7 @@ Start with the source-directory map rather than the menu label. The repository p
 | Managed Deep Agents page | Direct `src/langsmith/managed-deep-agents*.mdx` file | `/langsmith/python/...` and `/langsmith/javascript/...` |
 | Other LangSmith page | `src/langsmith/...` | One unprefixed `/langsmith/...` route |
 
-For a shared Markdown page, the builder recursively reads the `oss/python/...` and `oss/javascript/...` entries in `src/docs.json`. Exactly one language listing emits only that language; listings in both trees, or no listing, emit both. Therefore a navigation move or deletion can change generated output even when the source file is unchanged. A language-owned source is different: the full build skips the other ownership tree and removes the matching ownership directory from the public path. Do not use an ownership directory merely to choose a sidebar.
+For a shared Markdown page, the builder recursively reads the `oss/python/...` and `oss/javascript/...` entries in `src/docs.json`. Exactly one language listing emits only that language; listings in both trees, or no listing, emit both. If `docs.json` cannot be parsed, the builder logs a warning and falls back to building both language variants. The navigation routes are cached until the file's modification time changes, so a long-running development process notices navigation edits without confusing a stale route map for source ownership. Therefore a navigation move or deletion can change generated output even when the source file is unchanged. A language-owned source is different: the full build skips the other ownership tree and removes the matching ownership directory from the public path. Do not use an ownership directory merely to choose a sidebar.
 
 `build_file()` is useful for individual files but is not a substitute for a clean full build when checking a language-owned route: ordinary single-file handling does not reproduce the full-build filtering and route-shape behavior.
 
