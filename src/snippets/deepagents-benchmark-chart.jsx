@@ -54,7 +54,7 @@ export const DeepAgentsBenchmarkChart = () => {
     {
       id: "tbs",
       group: "coding",
-      title: "Terminal-Bench Science 0.1",
+      title: "Terminal-Bench Science 0.1 (subset)",
       tasks: { opus: 39, sol: 40, kimi: 38 },
       runs: [
         { model: "opus", harness: "deepagents", score: 0.5342, scoreSe: 0.0487, cost: 6.698, costSe: 0.312 },
@@ -90,7 +90,7 @@ export const DeepAgentsBenchmarkChart = () => {
     {
       id: "harvey",
       group: "work",
-      title: "Harvey LAB",
+      title: "Harvey LAB (subset)",
       // Score here is the fraction of rubric criteria met, not a pass rate.
       tasks: { opus: 36, sol: 36, kimi: 33 },
       runs: [
