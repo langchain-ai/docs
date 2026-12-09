@@ -233,11 +233,12 @@ def org_roles_without_own_group(members, sep, org_roles):
     granted, covered = set(), set()
     for name in names:
         parts = name.split(sep)
-        head = normalize(sep.join(parts[:2]))
-        role = next((r for r in org_roles if head.endswith(r)), None)
-        if role is None:
-            continue
-        (covered if len(parts) <= 2 else granted).add(role)
+        for k in range(1, len(parts) + 1):
+            head = normalize(sep.join(parts[:k]))
+            role = next((r for r in org_roles if head.endswith(r)), None)
+            if role:
+                (covered if k == len(parts) else granted).add(role)
+                break
     return sorted(org_roles[r] for r in granted - covered)
 
 
@@ -471,6 +472,18 @@ if __name__ == "__main__":
 # :snippet-end:
 # :remove-start:
 assert _CALLS == [], _CALLS
+for _names, _expected in [
+    (["LS:Organization User:Prod:Editor"], ["Organization User"]),
+    (["Groups-Organization User:Prod:Editor"], ["Organization User"]),
+    (["Organization User:Prod:Editor"], ["Organization User"]),
+    (["Organization User:Prod:Editor", "Groups-Organization User"], []),
+]:
+    _found = org_roles_without_own_group(
+        [{"scim_groups": [{"name": n} for n in _names]}],
+        ":",
+        {"organizationuser": "Organization User"},
+    )
+    assert _found == _expected, (_names, _found)
 _sys.stdout = _real_stdout
 _server.shutdown()
 print(
