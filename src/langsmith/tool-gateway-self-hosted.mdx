@@ -227,28 +227,27 @@ GitHub also requires `FLEET_GITHUB_APP_STATE_JWT_SECRET`. Without it, `platform-
    kubectl apply -f tool-gateway-oauth-apps.yaml
    ```
 
-2. Add one pair of entries for each provider to `platformBackend.deployment.extraEnv`. Keep your existing entries.
+2. Add one pair of entries for each provider to the top-level `commonEnv` in your Helm values. If you previously set these variables in `platformBackend.deployment.extraEnv` or `ingestQueue.deployment.extraEnv`, move them rather than duplicating them. Keep unrelated entries in place.
 
    ```yaml
-   platformBackend:
-     deployment:
-       extraEnv:
-         - name: GOOGLE_OAUTH_CLIENT_ID
-           valueFrom:
-             secretKeyRef:
-               name: tool-gateway-oauth-apps
-               key: google-client-id
-         - name: GOOGLE_OAUTH_CLIENT_SECRET
-           valueFrom:
-             secretKeyRef:
-               name: tool-gateway-oauth-apps
-               key: google-client-secret
-         # Repeat for each provider that you enable.
+   commonEnv:
+     - name: SLACK_OAUTH_CLIENT_ID
+       valueFrom:
+         secretKeyRef:
+           name: tool-gateway-oauth-apps
+           key: slack-client-id
+     - name: SLACK_OAUTH_CLIENT_SECRET
+       valueFrom:
+         secretKeyRef:
+           name: tool-gateway-oauth-apps
+           key: slack-client-secret
    ```
 
-   Do not add `MANAGED_TOOLS_EMBEDDED`, `LANGSMITH_SIGNING_JWKS`, `API_KEY_SALT`, or `AGENT_BUILDER_ENCRYPTION_KEY` through `extraEnv`. The chart already sets them, and a duplicate name fails the Helm render.
+   `commonEnv` makes the credentials available to both `platform-backend` and `ingest-queue`. If you are migrating existing Fleet OAuth connections, configure the same OAuth apps before enabling the migration. Credentials set only in `platformBackend.deployment.extraEnv` let users connect again, but the migration worker cannot use them to migrate existing tokens.
 
-3. Apply the chart. If you change only the Secret later, restart `platform-backend`. Replace `langsmith` with your Helm release name if it differs:
+   Do not add `MANAGED_TOOLS_EMBEDDED`, `LANGSMITH_SIGNING_JWKS`, `API_KEY_SALT`, or `AGENT_BUILDER_ENCRYPTION_KEY` through `commonEnv` or `extraEnv`. The chart already sets them, and a duplicate name fails the Helm render.
+
+3. Apply the chart. If you change only the Secret later, restart `platform-backend`. If the migration is still running, restart `ingest-queue` as well so it reads the updated Secret. Replace `langsmith` with your Helm release name if it differs:
 
    ```bash
    kubectl rollout restart deploy/langsmith-platform-backend
@@ -309,7 +308,7 @@ If your cluster routes egress through a proxy, set `fleet.egressProxy.url` for t
 - **Adding an MCP server fails for an internal URL**: Use an HTTPS URL that is not a `*.svc.cluster.local` hostname, and set `SSRF_ALLOW_PRIVATE_IPS_MCP_SERVERS` on `platform-backend`. See [Enable the gateway](#enable-the-gateway).
 - **Connect shows that the provider is not configured**: Set both variables for that provider. Check the Secret keys and namespace, then restart `platform-backend`.
 - **The provider reports a redirect mismatch**: The redirect URL in the app must match your [callback URL](#find-your-callback-url) exactly, including scheme, host, base path, and path.
-- **`platform-backend` does not start after upgrade**: Check that the Secret exists and contains every key that `extraEnv` references.
+- **`platform-backend` does not start after upgrade**: Check that the Secret exists and contains every key that `commonEnv` or `extraEnv` references.
 
 ## Security notes
 
