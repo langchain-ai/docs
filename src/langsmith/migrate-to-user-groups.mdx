@@ -54,7 +54,7 @@ The script finds the legacy group names in two ways. SCIM: LangSmith stores each
 
 - [User Groups](/langsmith/user-groups) enabled for your organization. Self-hosted needs LangSmith 0.18 or later. [Enable user groups](/langsmith/user-groups#enable-user-groups-for-self-hosted-deployments) first.
 - An API key for an [Organization Admin](/langsmith/rbac#organization-admin), and your organization ID from **Settings** > **Organization**.
-- Python 3. The scripts use no additional packages.
+- Python 3 and [jq](https://jqlang.org/download/). The scripts use no additional Python packages.
 
 Save the two scripts from [Scripts](#scripts), at the end of this page, as `migrate_to_user_groups.py` and `verify_access.py`. Then set:
 
@@ -123,12 +123,19 @@ SCIM fills each user group on the IdP's next push, scheduled or on change. SSO G
 
 Choose any new name for each IdP group, for example `prod-editors`. You can cut over every group at once, or one group first as a pilot.
 
-For each user group, in this order:
+1. **Point user groups at their new names.** List the user groups that need a new name:
 
-1. **Point the user group at the new name.** In LangSmith, open the user group under Organization **Settings** > **User Groups** and set **IdP group** to the new name.
-2. **Update the IdP.** SCIM: create a group with the new name and the same members, then delete the old group. SSO Groups Sync: rename the group.
+   ```bash
+   jq -r '.user_groups[] | select(.merged_from == []) | .name' migration-report.json
+   ```
 
-Merged user groups already point at their new IdP groups. Skip sub-step 1 for them. After the user group shows its members in LangSmith, delete the legacy IdP groups listed under `merged_from` in `migration-report.json`.
+   For each one, open the user group under Organization **Settings** > **User Groups** and set **IdP group** to the new name.
+2. **Update the IdP.** For each user group from sub-step 1, SCIM: create a group with the new name and the same members, then delete the old group. SSO Groups Sync: rename the group. Then, remove the following groups from your IdP:
+
+   ```bash
+   jq -r '.user_groups[].merged_from[]' migration-report.json
+   ```
+3. **Sync IdP.** SCIM: trigger a push from your IdP, or wait for its next push. SSO Groups Sync: each member logs in. The cutover takes effect at the next sync.
 
 </Step>
 <Step title="Verify">
