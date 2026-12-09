@@ -195,7 +195,7 @@ GitHub uses a GitHub App, not an OAuth app.
 
 ### Add the credentials to your Helm values
 
-`platform-backend` reads each app's credentials from these environment variables. Set both variables for each provider that you enable. If either value is empty, the provider stays unavailable and **Connect** shows that it is not configured.
+`platform-backend` reads each app's credentials from these environment variables. Set both variables for each provider that you enable, or configure certificate authentication instead of `MICROSOFT_OAUTH_CLIENT_SECRET` for Microsoft (see [Authenticate Microsoft with a certificate](#authenticate-microsoft-with-a-certificate)). If a required variable is empty, the provider stays unavailable and **Connect** shows that it is not configured.
 
 | Provider | Client ID variable | Client secret variable |
 | --- | --- | --- |
@@ -207,7 +207,7 @@ GitHub uses a GitHub App, not an OAuth app.
 | Salesforce | `SALESFORCE_OAUTH_CLIENT_ID` | `SALESFORCE_OAUTH_CLIENT_SECRET` |
 | GitHub | `FLEET_GITHUB_APP_CLIENT_ID` | `FLEET_GITHUB_APP_CLIENT_SECRET` |
 
-GitHub also requires `FLEET_GITHUB_APP_STATE_JWT_SECRET`. Without it, `platform-backend` logs an error and does not register the GitHub App callback and webhook routes. Microsoft also supports X.509 certificate authentication (`private_key_jwt`) in place of `MICROSOFT_OAUTH_CLIENT_SECRET`; see [Authenticate Microsoft with a certificate](#authenticate-microsoft-with-a-certificate).
+GitHub also requires `FLEET_GITHUB_APP_STATE_JWT_SECRET`. Without it, `platform-backend` logs an error and does not register the GitHub App callback and webhook routes.
 
 1. Create a Kubernetes Secret in the LangSmith namespace. Include only the providers that you enable, and keep the file out of version control.
 
@@ -276,7 +276,7 @@ Set these variables in `platformBackend.deployment.extraEnv` alongside `MICROSOF
 
 Validation and precedence rules:
 
-- **Fail-closed validation**: `platform-backend` validates both the private key and certificate at startup. If either value is missing, malformed, encrypted, non-RSA, smaller than 2048 bits, mismatched, or outside its validity window, startup logs an error and disables Microsoft without falling back to `MICROSOFT_OAUTH_CLIENT_SECRET`.
+- **Fail-closed validation**: `platform-backend` validates both the private key and certificate at startup. If either value is missing, malformed, encrypted, non-RSA, smaller than 2048 bits, mismatched, or outside its validity window, or if `MICROSOFT_OAUTH_CLIENT_ASSERTION_SIGNING_ALG` is not `PS256` or `RS256`, startup logs an error and disables Microsoft without falling back to `MICROSOFT_OAUTH_CLIENT_SECRET`.
 - **Both credentials set**: If both certificate credentials and `MICROSOFT_OAUTH_CLIENT_SECRET` are set, `platform-backend` uses `private_key_jwt`, ignores the client secret, and logs a warning.
 - **Signing algorithm only**: If only `MICROSOFT_OAUTH_CLIENT_ASSERTION_SIGNING_ALG` is set alongside `MICROSOFT_OAUTH_CLIENT_SECRET`, `platform-backend` logs a warning and keeps client secret authentication active.
 
@@ -292,7 +292,7 @@ To configure certificate authentication:
      --from-file=client-certificate=./ms-oauth-cert.pem
    ```
 
-2. Reference the Secret keys in `platformBackend.deployment.extraEnv`:
+2. Add these entries to `platformBackend.deployment.extraEnv`. If you already configured Microsoft entries referencing `tool-gateway-oauth-apps`, replace them with these entries so `MICROSOFT_OAUTH_CLIENT_ID` is not defined twice:
 
    ```yaml
    platformBackend:
@@ -323,8 +323,8 @@ To configure certificate authentication:
 To rotate the certificate without downtime or user re-authentication:
 
 1. Upload the new public certificate in Microsoft Entra under **Certificates & secrets** > **Certificates** while keeping the previous certificate active.
-2. Update the Kubernetes Secret with the new private key and certificate.
-3. Restart `platform-backend` with `kubectl rollout restart deploy/langsmith-platform-backend`.
+2. Update the existing Kubernetes Secret with the new private key and certificate, for example by rerunning the `kubectl create secret` command with `--dry-run=client -o yaml | kubectl apply -f -`.
+3. Restart `platform-backend` with `kubectl rollout restart deploy/langsmith-platform-backend`. Replace `langsmith` with your Helm release name if it differs.
 4. Confirm a connection or token refresh succeeds, then delete the old certificate in Entra.
 
 ### Override OAuth endpoints
