@@ -41,24 +41,44 @@ The computer mode is set when the agent is created and cannot be changed afterwa
 
 ## Access profiles
 
-Use access profiles to let your agent call authenticated external APIs without putting credentials in the prompt or exposing them to the language model. Outbound HTTP requests to matching hosts are routed through a proxy that injects the configured headers before forwarding.
+Access profiles let your agent call authenticated external APIs from its computer without exposing credentials to the language model or storing secrets on the computer. Outbound HTTP requests to matching hosts pass through a proxy that injects the configured credentials before forwarding.
 
-A profile contains one or more **Custom rules**. Each rule specifies:
+### Configure a profile
 
-- **Match Hosts**: The target hostnames the rule applies to. Use `*` as a wildcard (for example, `*.example.com` matches `api.example.com`).
-- **Source Type and Provider**: The credential source. Choose **Connection** for user-delegated OAuth, or **Workspace Secret** for static API keys.
-- **Inject Headers**: The HTTP headers the proxy adds to matched requests. Use template values such as `{access_token}` to reference the credential (for example, `Authorization: Bearer {access_token}`).
+Each profile can combine service presets, custom rules, cloud signing, and network controls:
 
-A profile also has a **Network scope** that controls outbound traffic for the agent's computer. The default is **None (all traffic allowed)**.
+- **Choose services**: Select prebuilt cards for OAuth services (such as GitHub, Slack, Google, and Linear) and API-key services (such as OpenAI, Anthropic, and Google Gemini). Each card pre-fills the service's hosts and headers. Only services configured in your workspace appear.
+- **Custom rules**: Add rules for unlisted services with the **Custom rule** card or under **Show advanced options**. Specify **Match Hosts** (use `*` as a wildcard, for example `*.example.com`) and choose **Connection** (OAuth) or **Workspace Secret** (static API key). Configure **Inject Headers** with placeholders such as `{access_token}` or `{value}` (for example, `Authorization: Bearer {access_token}`).
+- **Cloud access**: Enable **AWS access** or **GCP access** under **Show advanced options** to sign cloud API requests using workspace secrets.
+- **Network scope**: Control outbound traffic under **Show advanced options**. Choose **None (all traffic allowed)** (default), **Allow List (block all except listed)**, or **Deny List (allow all except listed)**.
+
+### Whose credentials are used
+
+Which credential an access profile injects depends on the rule's source type and the agent's [identity](/langsmith/fleet/agent-identity), not on who created the profile.
+
+| Source type | Per-user agent | Shared agent |
+| --- | --- | --- |
+| **Workspace secret** (API-key services, AWS, GCP) | The workspace's secret, shared across all users | The workspace's secret, shared across all users |
+| **Connection** (OAuth services such as GitHub, Slack, Linear) | The connected account of the person running the agent | The agent's own connected account |
+
+For scheduled runs on a **Per-user** agent, Fleet uses the schedule creator's account. For email triggers, it uses the account of the user who connected the mailbox. For Slack or Teams, it uses the sender's account when Fleet can match that sender to a LangSmith user who can run the agent. Otherwise Fleet rejects the message.
+
+The Per-user Connection column applies when each run has its own computer. In **Shared computer** mode, threads share one proxy configuration, so OAuth credentials are not isolated per user.
+
+<Warning>
+**Shared computer** mode shares files, running processes, and a single proxy configuration across every user who runs the agent. For **Per-user** agents that attach OAuth access profiles and are shared with teammates, use **Computer per thread** mode.
+</Warning>
 
 ### Add an access profile
 
+To create an access profile and attach it to an agent:
+
 <Steps>
   <Step title="Create the access profile">
-    Go to the [Fleet Integrations tab](https://smith.langchain.com/agents/tools) and navigate to the **Computer** section. Click **+ Create profile** and follow the prompts to configure the host patterns and credentials.
+    In [Fleet](https://smith.langchain.com/agents?utm_source=docs&utm_medium=cta&utm_campaign=langsmith-signup&utm_content=langsmith-fleet-computer-use), go to **Computers** > **Access profiles** and click **Create profile**. Enter a **Profile Name**, select services or add custom rules, and save.
   </Step>
   <Step title="Attach the profile to an agent">
-    In the agent editor, click the **Computer** node. Click **+ Add** next to **Access profiles** and select the profile you created.
+    Open the agent, go to the **Computer** section, and select the profile under **Access profiles**. You can also create a new profile directly from this panel.
   </Step>
   <Step title="Save changes">
     Click **Save changes**.
