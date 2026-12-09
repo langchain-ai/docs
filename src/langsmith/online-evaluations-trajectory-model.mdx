@@ -59,7 +59,44 @@ An organization admin can also accept the terms and turn on raven-1 when first s
 
 The evaluator runs on each thread that matches its filter once the thread is idle. LangSmith converts each answer to feedback as described in [Map answers to feedback keys](/langsmith/online-evaluations-decision-models#map-answers-to-feedback-keys). On the **Evaluators** page, the evaluator's type is **Trajectory**.
 
-You can create trajectory model evaluators only in the LangSmith UI. The LangSmith API and SDKs do not support creating them yet.
+You can also create a trajectory model evaluator [with the API or SDKs](#create-the-evaluator-with-the-api).
+
+## Create the evaluator with the API
+
+To create a trajectory model evaluator and attach it to an agent environment in one request, send a `POST` request to the `/api/v1/runs/rules/trajectory-models` endpoint. LangSmith sets raven-1 as the model and evaluates each thread's trajectory, so the request takes only your questions. Each question's key becomes a feedback key.
+
+The LangSmith SDKs call the same endpoint with `evaluators.create_trajectory_model()` in Python and `evaluators.createTrajectoryModel()` in TypeScript. They take the same fields as the request body.
+
+The request fails with a `403` until an organization admin turns on raven-1, as described in [US data processing](#us-data-processing).
+
+The following request creates a trajectory model evaluator on an agent environment. Set `LANGSMITH_API_KEY` to your LangSmith API key and `LANGSMITH_WORKSPACE_ID` to the ID of the workspace that contains the agent environment, and replace `<your-session-id>` with the agent environment's `tracer_session_id`. To get it, see [Resolve an agent environment](/langsmith/resolve-an-agent).
+
+```bash
+curl -X POST 'https://api.smith.langchain.com/api/v1/runs/rules/trajectory-models' \
+  -H 'Content-Type: application/json' \
+  -H "X-API-Key: $LANGSMITH_API_KEY" \
+  -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID" \
+  -d '{
+    "display_name": "user-satisfaction",
+    "session_id": "<your-session-id>",
+    "questions": {
+      "satisfaction": {
+        "type": "noul",
+        "instructions": "Is the user satisfied?"
+      }
+    }
+  }'
+```
+
+The request body accepts the following fields:
+
+- **`display_name`**: The evaluator name. Required.
+- **`session_id`**: The `tracer_session_id` of the agent environment whose threads to evaluate. Required.
+- **`questions`**: The questions, keyed by feedback key, in the order to ask them. Required. They take the same fields as [decision model questions](/langsmith/decision-model-evaluator#create-the-evaluator-with-the-api), except that a `choice` question takes at most 16 `options`.
+- **`sampling_rate`**: The fraction of threads to evaluate, from 0 to 1. Defaults to 1.
+- **`filter`**: Evaluate only threads whose runs match this filter. Trajectory evaluators accept the fields described in [Settings and constraints](/langsmith/online-evaluations-multi-turn#settings-and-constraints).
+
+For the full schema, see [Create trajectory model rule](/langsmith/smith-api/run/create-trajectory-model-rule) in the API reference.
 
 ## View evidence for feedback
 
