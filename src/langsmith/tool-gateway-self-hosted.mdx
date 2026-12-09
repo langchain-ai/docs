@@ -127,9 +127,11 @@ One Microsoft Entra app registration enables the Outlook, Teams, SharePoint, One
 
    The Tool Gateway also requests `openid`, `profile`, `email`, and `offline_access`.
 5. Select **Grant admin consent** if your tenant requires it.
-6. Open **Certificates & secrets** and create a client secret. Copy the secret **Value**, not the **Secret ID**, and the **Application (client) ID**.
+6. Open **Certificates & secrets** and configure a client credential:
+   - **Client secret**: Create a client secret and copy the secret **Value** (not the **Secret ID**) and the **Application (client) ID**.
+   - **Certificate**: Under **Certificates**, upload your public X.509 certificate and copy the **Application (client) ID**. Leave client secrets empty. See [Authenticate Microsoft with a certificate](#authenticate-microsoft-with-a-certificate).
 
-If sign-in fails with `AADSTS50194`, configure tenant-specific endpoints for your single-tenant app, or change **Supported account types** to a multitenant option. For `AADSTS700016`, also check that the tenant ID in both endpoints matches the tenant where you registered the app.
+If sign-in fails with `AADSTS50194`, configure tenant-specific endpoints for your single-tenant app, or change **Supported account types** to a multitenant option. For `AADSTS700016`, check that the tenant ID in both endpoints matches the tenant where you registered the app. For `AADSTS700027`, verify that the uploaded certificate matches `MICROSOFT_OAUTH_CLIENT_CERTIFICATE` and is not expired.
 
 </Tab>
 
@@ -205,7 +207,7 @@ GitHub uses a GitHub App, not an OAuth app.
 | Salesforce | `SALESFORCE_OAUTH_CLIENT_ID` | `SALESFORCE_OAUTH_CLIENT_SECRET` |
 | GitHub | `FLEET_GITHUB_APP_CLIENT_ID` | `FLEET_GITHUB_APP_CLIENT_SECRET` |
 
-GitHub also requires `FLEET_GITHUB_APP_STATE_JWT_SECRET`. Without it, `platform-backend` logs an error and does not register the GitHub App callback and webhook routes.
+GitHub also requires `FLEET_GITHUB_APP_STATE_JWT_SECRET`. Without it, `platform-backend` logs an error and does not register the GitHub App callback and webhook routes. Microsoft also supports X.509 certificate authentication (`private_key_jwt`) in place of `MICROSOFT_OAUTH_CLIENT_SECRET`; see [Authenticate Microsoft with a certificate](#authenticate-microsoft-with-a-certificate).
 
 1. Create a Kubernetes Secret in the LangSmith namespace. Include only the providers that you enable, and keep the file out of version control.
 
@@ -256,6 +258,75 @@ GitHub also requires `FLEET_GITHUB_APP_STATE_JWT_SECRET`. Without it, `platform-
 
 4. In the LangSmith UI, go to **Tools**, select a built-in tool, click **Connect**, and complete the consent screen.
 
+### Authenticate Microsoft with a certificate
+
+To authenticate the built-in Microsoft Entra app without a static client secret, configure RFC 7523 `private_key_jwt` authentication. `platform-backend` signs 5-minute `client_assertion` JWTs using your RSA private key and includes the certificate's SHA-256 thumbprint (`x5t#S256`) in the JWT header.
+
+<Note>
+Certificate authentication for the built-in Microsoft provider requires a LangSmith v0.18 patch release that includes certificate support, or v0.19 or later. Confirm the minimum release version before enabling these variables.
+</Note>
+
+Set these variables in `platformBackend.deployment.extraEnv` alongside `MICROSOFT_OAUTH_CLIENT_ID`, and remove `MICROSOFT_OAUTH_CLIENT_SECRET`:
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `MICROSOFT_OAUTH_CLIENT_PRIVATE_KEY` | Yes | Unencrypted RSA private key in PEM format (PKCS#1 or PKCS#8), 2048 bits or larger. |
+| `MICROSOFT_OAUTH_CLIENT_CERTIFICATE` | Yes | Matching X.509 leaf certificate in PEM format within its validity window (`NotBefore` to `NotAfter`). |
+| `MICROSOFT_OAUTH_CLIENT_ASSERTION_SIGNING_ALG` | No | JWT signing algorithm: `PS256` (default) or `RS256`. |
+
+Validation and precedence rules:
+
+- **Fail-closed validation**: `platform-backend` validates both the private key and certificate at startup. If either value is missing, malformed, encrypted, non-RSA, smaller than 2048 bits, mismatched, or outside its validity window, startup logs an error and disables Microsoft without falling back to `MICROSOFT_OAUTH_CLIENT_SECRET`.
+- **Both credentials set**: If both certificate credentials and `MICROSOFT_OAUTH_CLIENT_SECRET` are set, `platform-backend` uses `private_key_jwt`, ignores the client secret, and logs a warning.
+- **Signing algorithm only**: If only `MICROSOFT_OAUTH_CLIENT_ASSERTION_SIGNING_ALG` is set alongside `MICROSOFT_OAUTH_CLIENT_SECRET`, `platform-backend` logs a warning and keeps client secret authentication active.
+
+To configure certificate authentication:
+
+1. Create a Kubernetes Secret using `--from-file` so PEM newlines stay intact:
+
+   ```bash
+   kubectl create secret generic tool-gateway-microsoft-oauth \
+     -n "<your-langsmith-namespace>" \
+     --from-literal=client-id="<your-microsoft-client-id>" \
+     --from-file=client-private-key=./ms-oauth-key.pem \
+     --from-file=client-certificate=./ms-oauth-cert.pem
+   ```
+
+2. Reference the Secret keys in `platformBackend.deployment.extraEnv`:
+
+   ```yaml
+   platformBackend:
+     deployment:
+       extraEnv:
+         - name: MICROSOFT_OAUTH_CLIENT_ID
+           valueFrom:
+             secretKeyRef:
+               name: tool-gateway-microsoft-oauth
+               key: client-id
+         - name: MICROSOFT_OAUTH_CLIENT_PRIVATE_KEY
+           valueFrom:
+             secretKeyRef:
+               name: tool-gateway-microsoft-oauth
+               key: client-private-key
+         - name: MICROSOFT_OAUTH_CLIENT_CERTIFICATE
+           valueFrom:
+             secretKeyRef:
+               name: tool-gateway-microsoft-oauth
+               key: client-certificate
+         # Optional: defaults to PS256. Allowed values: PS256, RS256.
+         - name: MICROSOFT_OAUTH_CLIENT_ASSERTION_SIGNING_ALG
+           value: "PS256"
+   ```
+
+3. Apply the chart and roll `platform-backend` pods if only the Secret changed.
+
+To rotate the certificate without downtime or user re-authentication:
+
+1. Upload the new public certificate in Microsoft Entra under **Certificates & secrets** > **Certificates** while keeping the previous certificate active.
+2. Update the Kubernetes Secret with the new private key and certificate.
+3. Restart `platform-backend` with `kubectl rollout restart deploy/langsmith-platform-backend`.
+4. Confirm a connection or token refresh succeeds, then delete the old certificate in Entra.
+
 ### Override OAuth endpoints
 
 By default, the Tool Gateway sends each user to the provider's public authorization URL and exchanges the code at the provider's public token URL. To use different URLs, such as the tenant-specific URLs that a single-tenant Microsoft Entra app requires, set the variables in this section.
@@ -264,7 +335,7 @@ By default, the Tool Gateway sends each user to the provider's public authorizat
 Custom OAuth endpoints require LangSmith v0.18.2026120100 or later (Helm chart version 0.18.8 or later). Earlier releases ignore these variables.
 </Note>
 
-Set the optional variables in `platformBackend.deployment.extraEnv`. Keep the client ID and client secret entries configured in the previous section.
+Set the optional variables in `platformBackend.deployment.extraEnv`. Keep the client ID and credential entries configured in the previous sections.
 
 | Provider | Authorization URL variable | Token URL variable |
 | --- | --- | --- |
@@ -307,7 +378,7 @@ If your cluster routes egress through a proxy, set `fleet.egressProxy.url` for t
 
 - **The Tools page lists no built-in tools**: Check that `fleetToolServer.enabled` is `true`, that the `langsmith-fleet-tool-server` pod is `Running`, and that your chart version is 0.18.0-rc.87 or later.
 - **Adding an MCP server fails for an internal URL**: Use an HTTPS URL that is not a `*.svc.cluster.local` hostname, and set `SSRF_ALLOW_PRIVATE_IPS_MCP_SERVERS` on `platform-backend`. See [Enable the gateway](#enable-the-gateway).
-- **Connect shows that the provider is not configured**: Set both variables for that provider. Check the Secret keys and namespace, then restart `platform-backend`.
+- **Connect shows that the provider is not configured**: Set all required variables for that provider. For Microsoft certificate authentication, check `platform-backend` startup logs for PEM, key-size, validity-window, or certificate-mismatch errors. Verify the Secret keys and namespace, then restart `platform-backend`.
 - **The provider reports a redirect mismatch**: The redirect URL in the app must match your [callback URL](#find-your-callback-url) exactly, including scheme, host, base path, and path.
 - **`platform-backend` does not start after upgrade**: Check that the Secret exists and contains every key that `extraEnv` references.
 
