@@ -146,7 +146,7 @@ export SPLUNK_HEC_TOKEN=<hec-token>
 python3 splunk_forwarder.py --minutes 5
 ```
 
-`LANGSMITH_API_URL` defaults to the GCP US API URL. For another region, set it to that region's API URL from [Regions](/langsmith/cloud#regions). On a self-hosted instance, set it to your instance's base URL, without `/api/v1`.
+`LANGSMITH_API_URL` defaults to the GCP US API URL. For another region, set it to that region's API URL from [Region URLs](/langsmith/cloud-regions#region-urls). On a self-hosted instance, set it to your instance's base URL, without `/api/v1`.
 
 To run the script every 5 minutes, add a cron entry:
 
