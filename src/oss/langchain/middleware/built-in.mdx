@@ -2452,6 +2452,39 @@ agent = create_agent(
 
 For client-side search, the default retriever is `BM25ToolRetriever`. For semantic matches, pass `EmbeddingToolRetriever` as `retriever`. Configure it with an embeddings model or a vector store. The default in-memory store requires NumPy. Do not pass a retriever in native mode.
 
+<Accordion title="Build a custom tool retriever">
+
+Implement `ToolRetriever` to control how client-side search ranks and filters tools. The middleware passes your `retrieve` method the query, the current searchable catalog, and the tool runtime. Return `SearchHit` objects in best-first order. Each hit contains a tool from the catalog and an optional score.
+
+This example matches an exact tool name, ignoring case:
+
+```python
+from collections.abc import Sequence
+
+from langchain.agents.middleware import ToolSearchMiddleware
+from langchain.agents.middleware.tool_search import SearchHit, ToolRetriever
+from langchain.tools import ToolRuntime
+from langchain_core.tools import BaseTool
+
+
+class ExactNameRetriever(ToolRetriever):
+    def retrieve(
+        self, query: str, tools: Sequence[BaseTool], runtime: ToolRuntime
+    ) -> list[SearchHit]:
+        name = query.strip().casefold()
+        return [SearchHit(tool=tool) for tool in tools if tool.name.casefold() == name]
+
+
+middleware = ToolSearchMiddleware(
+    retriever=ExactNameRetriever(),
+    searchable_tools=["lookup_order"],
+)
+```
+
+Use this middleware in place of the default middleware in the first example. To run retrieval asynchronously without a thread executor, also implement `async def aretrieve` with the same arguments and return type. Otherwise, the async agent runs `retrieve` in an executor.
+
+</Accordion>
+
 <Accordion title="Run discovered tools in a code interpreter">
 
 Set `loading=None` when the model should run discovered tools from code. Install `langchain-quickjs` and place `CodeInterpreterMiddleware` before `ToolSearchMiddleware` so the interpreter sees the tools before search hides them from the model. Add the tool to the `ptc` allowlist and mark it with `defer_loading`. The flag keeps the tool schema out of the interpreter prompt without removing the tool from the interpreter.
