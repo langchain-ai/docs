@@ -64,6 +64,40 @@ const searchDatabase = tool(
     Prefer `snake_case` for tool names (e.g., `web_search` instead of `Web Search`). Some model providers have issues with or reject names containing spaces or special characters with errors. Sticking to alphanumeric characters, underscores, and hyphens helps to improve compatibility across providers.
 </Warning>
 
+### Wrap an existing application
+
+When an agent needs data or actions from an existing web app, wrap that app's service layer as tools. Keep the agent graph independent of the web framework. The graph can run in the same process as the app. Pass plain inputs and outputs through tool functions. Do not pass request objects, ORM models, or framework session state into the graph.
+
+For write tools, enforce permissions in the service using a trusted caller identity from [runtime context](#context), not a model-supplied argument.
+
+
+
+```ts
+import * as z from "zod"
+import { tool } from "langchain"
+import { createDocument } from "./services.js"
+
+const createDocumentTool = tool(
+  async ({ title, body }, config) => {
+    // Trusted identity from invoke-time context, not a tool argument
+    const actorId = config.context.user_id
+    const doc = await createDocument({ title, body, actorId })
+    return `Created document ${doc.id}`
+  },
+  {
+    name: "create_document",
+    description: "Create a document in the application database.",
+    schema: z.object({
+      title: z.string().describe("Document title"),
+      body: z.string().describe("Document body text"),
+    }),
+  }
+);
+```
+
+
+Specialized domains can each expose their own tools. Coordinate them with the [subagents](/oss/javascript/langchain/multi-agent/subagents) pattern rather than coupling the graph to a specific web framework.
+
 
 
 ## Access context
