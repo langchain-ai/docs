@@ -93,7 +93,7 @@ const finalState = await stream.output;
 | `stream.messages` | Model message streams, one per LLM call. |
 | `message.text` | Text deltas and final text for a message. |
 | `message.reasoning` | Reasoning deltas for models that expose reasoning content. |
-| `message.toolCalls` | Tool-call argument chunks and finalized tool calls. |
+| `message.toolCalls` | Completed tool calls from a model message. |
 | `message.output` | Final message object after the model call completes. |
 | `message.usage` | Token usage metadata when the provider returns it. |
 | `stream.values` | Agent state snapshots. |
@@ -229,8 +229,8 @@ const stream = await agent.streamEvents(input, { version: "v3" });
 await Promise.all([
   (async () => {
     for await (const message of stream.messages) {
-      for await (const chunk of message.toolCalls) {
-        console.log("tool call chunk", chunk);
+      for await (const call of message.toolCalls) {
+        console.log("tool call", call);
       }
     }
   })(),
@@ -384,6 +384,46 @@ for await (const snapshot of stream.values) {
 const finalState = await stream.output;
 ```
 :::
+
+### Stream structured output
+
+Use the final agent state to read the validated [structured output](/oss/langchain/structured-output). With the [tool calling strategy](/oss/langchain/structured-output#tool-calling-strategy), you can also stream tool-call argument chunks as the model generates them. A chunk may contain only a JSON fragment, not a standalone JSON object. The message stream can include other tool calls, so do not use it to identify the final response.
+
+The following examples use an agent configured with the tool calling strategy. They log argument chunks as they arrive, then read the structured response after the run completes.
+
+:::python
+```python
+stream = agent.stream_events(input, version="v3")
+
+for message in stream.messages:
+    for chunk in message.tool_calls:
+        print(chunk)
+
+print(stream.output["structured_response"])
+```
+:::
+
+:::js
+```ts
+const stream = await agent.streamEvents(input, { version: "v3" });
+
+for await (const message of stream.messages) {
+  for await (const event of message) {
+    if (
+      event.event === "content-block-delta" &&
+      event.delta.type === "tool-call-delta"
+    ) {
+      console.log(event.delta.args);
+    }
+  }
+}
+
+const finalState = await stream.output;
+console.log(finalState.structuredResponse);
+```
+:::
+
+With the [provider strategy](/oss/langchain/structured-output#provider-strategy), read the same field from the final state. This strategy does not use a tool call to return the structured response.
 
 ## Multiple projections
 
