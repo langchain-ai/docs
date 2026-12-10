@@ -1,0 +1,105 @@
+---
+title: Decommission self-managed external ClickHouse
+sidebarTitle: Self-managed external ClickHouse
+description: Disconnect self-hosted LangSmith from a ClickHouse deployment you run, then back up and remove that deployment.
+---
+
+This guide disconnects LangSmith from an external ClickHouse deployment that you run, such as one managed by a Kubernetes operator or your own ClickHouse Cloud service, then removes it. You run the backup and removal with your own tooling. For in-cluster or LangSmith-managed ClickHouse, see [Identify your ClickHouse deployment](/langsmith/self-host-smithdb-decommission-clickhouse#identify-your-clickhouse-deployment).
+
+Before you start Step 4, complete [Steps 1 to 3](/langsmith/self-host-smithdb-decommission-clickhouse#prepare-every-deployment) in Decommission ClickHouse. The **ClickHouse** section of **Settings** > **Infrastructure** > **Instance** must show **Safe to turn off**. Apply each change to a development installation before production.
+
+Your ClickHouse deployment keeps running until [Step 7](#step-7-delete-the-clickhouse-data). Until then, a rollback only changes the LangSmith Helm values.
+
+## Step 4. Keep the credentials available
+
+A rollback needs the ClickHouse credentials Secret before Helm recreates any chart resources:
+
+- If `clickhouse.external.existingSecretName` is set, the chart does not delete that Secret. Keep it until the [rollback window](/langsmith/self-host-smithdb-decommission-clickhouse#before-you-begin) ends.
+- If it is not set, the chart deletes its own credentials Secret when you disable ClickHouse. Move the credentials into your own Secret first, as described in [Move the credentials into your own Secret](/langsmith/self-host-smithdb-decommission-clickhouse-langsmith-managed#step-5-move-the-credentials-into-your-own-secret).
+
+## Step 5. Disconnect LangSmith from ClickHouse
+
+Change your LangSmith Helm values as follows:
+
+1. Set `clickhouse.enabled` and `clickhouse.external.enabled` to `false`. The chart refuses to render if `clickhouse.external.enabled` stays `true`.
+1. Keep `clickhouse.external.existingSecretName` so you can roll back.
+1. Remove the `CLICKHOUSE_QUERY_ENABLED` entry that you added to `commonEnv` in [Stop ClickHouse reads](/langsmith/self-host-smithdb-decommission-clickhouse#step-2-stop-clickhouse-reads). With ClickHouse disabled, the chart sets it to `false`.
+1. Keep the SmithDB settings unchanged:
+
+```yaml
+clickhouse:
+  enabled: false
+  external:
+    enabled: false
+    existingSecretName: CLICKHOUSE_SECRET
+smithdb:
+  enabled: true
+  langsmith:
+    ingestion:
+      enabled: true
+    query:
+      enabled: true
+    migration:
+      enabled: false
+```
+
+Apply the release. Do not change your ClickHouse deployment yet.
+
+## Step 6. Verify the removal
+
+Confirm the instance flags:
+
+```bash
+curl -s https://LANGSMITH_HOST/api/v1/info | jq '.instance_flags | {ch_query_enabled, ch_ingestion_enabled, sdb_query_enabled, sdb_ingestion_enabled}'
+```
+
+`ch_query_enabled` and `ch_ingestion_enabled` are `false`. `sdb_query_enabled` and `sdb_ingestion_enabled` are `true`.
+
+Then confirm that new traces appear in the LangSmith UI.
+
+## Step 7. Delete the ClickHouse data
+
+<Warning>
+This step permanently deletes the ClickHouse data. After it, a rollback requires restoring every volume from backup.
+</Warning>
+
+After the [rollback window](/langsmith/self-host-smithdb-decommission-clickhouse#before-you-begin) ends, remove the ClickHouse deployment:
+
+1. Take a final backup. LangSmith no longer writes to ClickHouse, so the data does not change. Snapshot every ClickHouse and ClickHouse Keeper volume, or use your ClickHouse service's backup feature. Keep a copy of the ClickHouse credentials for as long as you keep the backups.
+1. Wait until the backup completes, and confirm it is usable.
+1. Remove the ClickHouse cluster resources and wait until their pods are gone.
+1. If a Kubernetes operator manages ClickHouse, remove the operator last. If you remove the operator first, the cluster resources can get stuck on their finalizers.
+1. If your StorageClass uses `reclaimPolicy: Retain`, the disks remain after the PVCs are deleted. Delete the disks, backups, and credentials Secret when you no longer need a way back.
+
+## Roll back
+
+A rollback re-enables ClickHouse but keeps queries on SmithDB. Traces ingested while ClickHouse was disabled exist only in SmithDB.
+
+If you already completed [Step 7](#step-7-delete-the-clickhouse-data), first restore the ClickHouse and ClickHouse Keeper volumes from your backups, then redeploy the operator and the ClickHouse cluster. Contact LangChain through the [Support Portal](https://support.langchain.com/) before you attempt this.
+
+1. Confirm that the credentials Secret still exists.
+1. Set these Helm values, keep `existingSecretName` and the SmithDB settings from [Step 5](#step-5-disconnect-langsmith-from-clickhouse) unchanged, and apply the release:
+
+    ```yaml
+    clickhouse:
+      enabled: true
+      external:
+        enabled: true
+    commonEnv:
+      - name: CLICKHOUSE_QUERY_ENABLED
+        value: "false"
+    ```
+
+    Add the `CLICKHOUSE_QUERY_ENABLED` entry to your existing `commonEnv` list. Do not replace the list, because Helm does not merge lists.
+
+1. Within 10 minutes, confirm that the `ch-migrations` Job completed. The chart deletes the Job 10 minutes after it finishes.
+
+    ```bash
+    kubectl get jobs -n NAMESPACE | grep ch-migrations
+    ```
+
+1. Confirm that `ch_ingestion_enabled` is `true` and `ch_query_enabled` is `false`, and that new traces appear in the LangSmith UI:
+
+    ```bash
+    curl -s https://LANGSMITH_HOST/api/v1/info | jq '.instance_flags | {ch_query_enabled, ch_ingestion_enabled}'
+    ```

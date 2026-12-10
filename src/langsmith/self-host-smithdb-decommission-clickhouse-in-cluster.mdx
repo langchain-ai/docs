@@ -1,0 +1,149 @@
+---
+title: Decommission in-cluster ClickHouse
+sidebarTitle: In-cluster ClickHouse
+description: Back up, disable, and remove the ClickHouse StatefulSet that the LangSmith Helm chart runs, and roll back if needed.
+---
+
+This guide removes the ClickHouse StatefulSet that the LangSmith Helm chart runs in your cluster. For LangSmith-managed or self-managed external ClickHouse, see [Identify your ClickHouse deployment](/langsmith/self-host-smithdb-decommission-clickhouse#identify-your-clickhouse-deployment).
+
+Before you start Step 4, complete [Steps 1 to 3](/langsmith/self-host-smithdb-decommission-clickhouse#prepare-every-deployment) in Decommission ClickHouse. The **ClickHouse** section of **Settings** > **Infrastructure** > **Instance** must show **Safe to turn off**.
+
+## Step 4. Find the ClickHouse resources
+
+List the ClickHouse resources in the release namespace:
+
+```bash
+kubectl get statefulset,secret,pvc -n NAMESPACE | grep clickhouse
+```
+
+Record the names. The steps below use these placeholders:
+
+- **`CLICKHOUSE_SECRET`**: The Secret with the ClickHouse credentials. It has the same name as the StatefulSet, for example `langsmith-clickhouse`. If you set `clickhouse.external.existingSecretName`, it is that Secret instead.
+- **`CLICKHOUSE_PVC`**: The PVC that holds the ClickHouse data, `data-` followed by the StatefulSet name and `-0`, for example `data-langsmith-clickhouse-0`.
+
+## Step 5. Back up the credentials and data
+
+<Warning>
+Disabling ClickHouse deletes the chart-managed StatefulSet, Service, ConfigMap, and credentials Secret. You cannot roll back without the backups from this step.
+</Warning>
+
+1. Export the credentials Secret:
+
+    ```bash
+    kubectl get secret CLICKHOUSE_SECRET -n NAMESPACE -o yaml > clickhouse-secret.yaml
+    ```
+
+    In the file, delete the `resourceVersion`, `uid`, `creationTimestamp`, and `managedFields` fields. Keep the labels and annotations: Helm uses them to adopt the Secret during a rollback. Store the file securely, because it contains the ClickHouse password.
+
+1. Snapshot `CLICKHOUSE_PVC` with your cloud provider's volume snapshot tooling. Take the snapshot immediately before [Step 6](#step-6-disable-clickhouse), because ClickHouse keeps receiving writes until then.
+1. Wait until your provider reports the snapshot as ready. Do not continue until it is.
+
+## Step 6. Disable ClickHouse
+
+Change your Helm values as follows:
+
+1. Set `clickhouse.enabled` to `false`.
+1. Remove the `CLICKHOUSE_QUERY_ENABLED` entry that you added to `commonEnv` in [Stop ClickHouse reads](/langsmith/self-host-smithdb-decommission-clickhouse#step-2-stop-clickhouse-reads). With ClickHouse disabled, the chart sets it to `false`.
+1. Keep the SmithDB settings unchanged:
+
+```yaml
+clickhouse:
+  enabled: false
+smithdb:
+  enabled: true
+  langsmith:
+    ingestion:
+      enabled: true
+    query:
+      enabled: true
+    migration:
+      enabled: false
+```
+
+Apply the release. The chart deletes the ClickHouse StatefulSet, Service, ConfigMap, and chart-managed credentials Secret. It refuses to render if SmithDB ingestion or queries are off, because LangSmith needs at least one backend for each.
+
+Kubernetes keeps `CLICKHOUSE_PVC` when `clickhouse.statefulSet.persistentVolumeClaimRetentionPolicy` is empty, which is the default. A `whenDeleted: Delete` policy deletes it with the StatefulSet. If you deploy with Argo CD and automatic pruning, review the sync before you apply it and make sure `CLICKHOUSE_PVC` is not marked for pruning.
+
+## Step 7. Verify the removal
+
+Confirm the instance flags, and confirm that no ClickHouse pods run and the PVC still exists:
+
+```bash
+curl -s https://LANGSMITH_HOST/api/v1/info | jq '.instance_flags | {ch_query_enabled, ch_ingestion_enabled, sdb_query_enabled, sdb_ingestion_enabled}'
+kubectl get pods -n NAMESPACE | grep clickhouse
+kubectl get pvc CLICKHOUSE_PVC -n NAMESPACE
+```
+
+Expected results:
+
+- `ch_query_enabled` and `ch_ingestion_enabled` are `false`. `sdb_query_enabled` and `sdb_ingestion_enabled` are `true`.
+- No ClickHouse pods are listed.
+- `CLICKHOUSE_PVC` is listed. If it is missing, keep the snapshot: it is now the only copy of the ClickHouse data.
+
+Then confirm that new traces appear in the LangSmith UI.
+
+## Step 8. Delete the ClickHouse data
+
+<Warning>
+This step permanently deletes the ClickHouse data. You cannot roll back afterward.
+</Warning>
+
+After the [rollback window](/langsmith/self-host-smithdb-decommission-clickhouse#before-you-begin) ends, delete `CLICKHOUSE_PVC`, its snapshot, and `clickhouse-secret.yaml`:
+
+```bash
+kubectl delete pvc CLICKHOUSE_PVC -n NAMESPACE
+```
+
+## Roll back
+
+You can roll back until you complete [Step 8](#step-8-delete-the-clickhouse-data). A rollback re-enables ClickHouse but keeps queries on SmithDB. Traces ingested while ClickHouse was disabled exist only in SmithDB.
+
+If `CLICKHOUSE_PVC` no longer exists, restore it from the snapshot first, with the same name and in the same namespace. The StatefulSet binds to the PVC by name.
+
+The rollback sets these Helm values. Keep the SmithDB settings from [Step 6](#step-6-disable-clickhouse) unchanged:
+
+```yaml
+clickhouse:
+  enabled: true
+commonEnv:
+  - name: CLICKHOUSE_QUERY_ENABLED
+    value: "false"
+```
+
+Add the `CLICKHOUSE_QUERY_ENABLED` entry to your existing `commonEnv` list. Do not replace the list, because Helm does not merge lists.
+
+<Tabs>
+<Tab title="Plain Helm">
+
+Helm runs the chart's pre-upgrade Jobs before it creates the ClickHouse Secret and StatefulSet. Those Jobs need the Secret, and the ClickHouse migrations Job also needs a running ClickHouse. To work around this, restore the Secret by hand and skip the ClickHouse migrations for one upgrade:
+
+1. Restore the Secret:
+
+    ```bash
+    kubectl apply --server-side --field-manager=helm --force-conflicts -f clickhouse-secret.yaml
+    ```
+
+1. Upgrade the release with the rollback values and `--set backend.clickhouseMigrations.enabled=false`.
+1. Wait for the ClickHouse pod to become ready.
+1. Upgrade the release again with the rollback values only.
+
+</Tab>
+<Tab title="Argo CD">
+
+1. Restore the Secret:
+
+    ```bash
+    kubectl apply -f clickhouse-secret.yaml
+    ```
+
+1. Commit the rollback values and sync the application.
+
+</Tab>
+</Tabs>
+
+Within 10 minutes of the last upgrade or sync, confirm that the `ch-migrations` Job completed. The chart deletes the Job 10 minutes after it finishes. Then confirm that `ch_ingestion_enabled` is `true` and `ch_query_enabled` is `false`:
+
+```bash
+kubectl get jobs -n NAMESPACE | grep ch-migrations
+curl -s https://LANGSMITH_HOST/api/v1/info | jq '.instance_flags | {ch_query_enabled, ch_ingestion_enabled}'
+```
