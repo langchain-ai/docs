@@ -85,25 +85,33 @@ const searchDatabase = tool(
 
 ### Wrap an existing application
 
-When an agent needs data or actions from an existing web app, wrap that app's service layer as tools. Keep the agent graph outside the web framework. Pass plain inputs and outputs through tool functions. Do not pass request objects, ORM models, or framework session state into the graph.
+When an agent needs data or actions from an existing web app, wrap that app's service layer as tools. Keep the agent graph independent of the web framework. The graph can run in the same process as the app. Pass plain inputs and outputs through tool functions. Do not pass request objects, ORM models, or framework session state into the graph.
+
+For write tools, enforce permissions in the service using a trusted caller identity from [runtime context](#context), not a model-supplied argument.
 
 :::python
 ```python
-from langchain.tools import tool
+from langchain.tools import tool, ToolRuntime
 
 # Existing service used by your API views or handlers
 from myapp.services import create_document
 
 
-@tool
-def create_document_tool(title: str, body: str) -> str:
+@tool("create_document")
+def create_document_tool(
+    title: str,
+    body: str,
+    runtime: ToolRuntime,
+) -> str:
     """Create a document in the application database.
 
     Args:
         title: Document title
         body: Document body text
     """
-    doc = create_document(title=title, body=body)
+    # Trusted identity from invoke-time context, not a tool argument
+    actor_id = runtime.context.user_id
+    doc = create_document(title=title, body=body, actor_id=actor_id)
     return f"Created document {doc.id}"
 ```
 :::
@@ -115,8 +123,10 @@ import { tool } from "langchain"
 import { createDocument } from "./services.js"
 
 const createDocumentTool = tool(
-  async ({ title, body }) => {
-    const doc = await createDocument({ title, body })
+  async ({ title, body }, config) => {
+    // Trusted identity from invoke-time context, not a tool argument
+    const actorId = config.context.user_id
+    const doc = await createDocument({ title, body, actorId })
     return `Created document ${doc.id}`
   },
   {
