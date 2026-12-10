@@ -321,6 +321,80 @@ ai_msg
     Gemini 2.5 and earlier return a plain string for `.content`.
 </Note>
 
+## Streaming
+
+`ChatGoogleGenerativeAI` streams responses as @[`AIMessageChunk`] objects through `stream()` and `astream()`. Streaming displays tokens as the model generates them while keeping response metadata intact for multi-turn state.
+
+For Gemini 3 and later models, each streamed chunk stores a list of indexed content blocks in `.content`. The [thought signature](#thought-signatures) typically arrives on the final chunk of a block, which can contain an empty `text` string. On text blocks it lives in `extras["signature"]`; on thinking blocks it is a top-level `"signature"` field.
+
+- Use `chunk.text` to extract plain text without parsing content blocks or thought signatures.
+- Use `chunk.content_blocks` to inspect typed blocks such as `"reasoning"`, `"text"`, and `"tool_call_chunk"`.
+- Sum chunks with `+` to assemble the complete message while preserving thought signatures and tool calls.
+
+```python
+from langchain.messages import HumanMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
+messages = [HumanMessage("Summarize why thought signatures matter in one sentence.")]
+
+full = None
+for chunk in model.stream(messages):
+    if chunk.text:
+        print(chunk.text, end="", flush=True)
+    full = chunk if full is None else full + chunk
+
+# Pass the accumulated AIMessageChunk directly to the next turn
+messages.append(full)
+```
+
+Summing chunks with `+` merges incremental `text` and `thinking` blocks by index and populates `full.tool_calls` from `tool_call_chunks`. It also retains thought signatures on those content blocks and in `additional_kwargs["__gemini_function_call_thought_signatures__"]`. Because `AIMessageChunk` is a subclass of `AIMessage`, you can append `full` directly to your message history instead of constructing a new `AIMessage`.
+
+For general streaming patterns, see [Stream](/oss/langchain/models#stream) and [Streaming and chunks](/oss/langchain/messages#streaming-and-chunks).
+
+### Stream with tool calls
+
+`ChatGoogleGenerativeAI` supports streaming with bound tools through `stream()` and `astream()`. Tool calls arrive in `chunk.tool_call_chunks`, and their thought signatures arrive in `chunk.additional_kwargs["__gemini_function_call_thought_signatures__"]`.
+
+Sum chunks with `+` before executing tools so `full.tool_calls` and tool call signatures stay intact:
+
+```python
+from langchain.messages import HumanMessage
+from langchain.tools import tool
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+
+@tool(description="Get the current weather in a given location")
+def get_weather(location: str) -> str:
+    return "It is sunny."
+
+
+model_with_tools = ChatGoogleGenerativeAI(model="gemini-4-hydrogen").bind_tools(
+    [get_weather]
+)
+messages = [HumanMessage("What is the weather in Boston?")]
+
+full = None
+for chunk in model_with_tools.stream(messages):
+    full = chunk if full is None else full + chunk
+
+messages.append(full)
+for tool_call in full.tool_calls:
+    messages.append(get_weather.invoke(tool_call))
+
+for chunk in model_with_tools.stream(messages):
+    if chunk.text:
+        print(chunk.text, end="", flush=True)
+```
+
+### Stream in LangGraph and agents
+
+In a LangGraph graph or agent with `stream_mode="messages"`, call `model.invoke()` or `model.ainvoke()` inside nodes instead of `stream()` or `astream()`.
+
+LangChain automatically streams tokens from `invoke()` and `ainvoke()` into the graph's `messages` stream. Your node still receives the complete `AIMessage` with parsed `tool_calls` and thought signatures intact, so you can return it straight to graph state.
+
+For more information, see [Streaming LLM tokens in LangGraph](/oss/langgraph/streaming#llm-tokens) and [Streaming tool calls in LangChain](/oss/langchain/streaming#streaming-tool-calls).
+
 ## Multimodal usage
 
 Gemini models accept multimodal inputs (text, images, audio, video, PDFs) and some models can generate multimodal outputs.
@@ -1636,13 +1710,17 @@ See the [Gemini API docs](https://ai.google.dev/gemini-api/docs/thinking) for mo
 </Note>
 
 Signatures appear in `AIMessage` responses:
-- **Text blocks**: `extras.signature` within the content block
+
+- **Text blocks**: `extras["signature"]` within the content block
+- **Thinking blocks**: Top-level `signature` on the content block (`content_blocks` exposes this as `extras["signature"]` on a `"reasoning"` block)
 - **Tool calls**: `additional_kwargs["__gemini_function_call_thought_signatures__"]`
 
 For multi-turn conversations, pass the full `AIMessage` back to the model so signatures are preserved. This happens automatically when you append the `AIMessage` to your messages list (as shown in the [tool calling](#tool-calling) example above).
 
+When streaming, sum chunks with `+` and append the result to your message list, or call `invoke()` inside LangGraph nodes. For details and code examples, see [Streaming](#streaming).
+
 <Warning>
-    **Don't reconstruct messages manually.** If you create a new `AIMessage` instead of passing the original object, the signatures will be lost and the API may reject the request.
+    **Do not reconstruct messages manually.** Creating a new `AIMessage` from extracted text drops thought signatures, and the API may reject follow-up requests. When streaming directly, accumulate chunks with `+` instead of building a new `AIMessage`.
 </Warning>
 
 ## Built-in tools

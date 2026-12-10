@@ -48,7 +48,7 @@ standard, and **two pointer forms are both established**:
 > Refer to [Spend policies](/langsmith/llm-gateway-spend-policies).
 
 > For the full project layout, see [Project
-> structure](/langsmith/managed-deep-agents-project-structure).
+> structure](/langsmith/managed-agents-project-structure).
 
 Neither is canonical. Different authors favor different ones, so match the form
 the page already uses and do not mass-convert one into the other.
