@@ -1,8 +1,8 @@
 ---
 title: Alerts in LangSmith
 sidebarTitle: Alerts
+description: Get notified when run count, errors, cost, latency, or feedback scores in LangSmith cross a threshold you set.
 ---
-
 
 <Note>
 **Self-hosted version requirement**: Access to alerts requires Helm chart version **0.10.3** or later.
@@ -15,57 +15,57 @@ Effective observability in LLM applications requires proactive detection of fail
 - Application changes that affect feedback scores reflecting end-user experience.
 - Unexpected cost spikes from LLM usage.
 
-An alert is scoped to one [environment](/langsmith/agent-environments#select-an-environment) of one [agent](/langsmith/agent-registry#agent), so each environment you monitor needs its own alert. Alerting on production behavior therefore does not require a filter that excludes test traffic, because the environment already excludes it.
+An alert is scoped to one [environment](/langsmith/agent-environments#select-an-environment) of one [agent](/langsmith/agent-registry#agent), so each environment you monitor needs its own alert. Alerting on production behavior therefore does not require a filter that excludes test traffic because the environment already excludes it.
 
-<Tip>
-Alerts can [route](#step-4-configure-notification-channel) to Slack, PagerDuty, Dynatrace, or any HTTP endpoint via webhook. The **Webhook** tab includes [example recipes](#example-recipes) for Microsoft Teams, email, Slack on self-hosted deployments, and Google Chat (which requires middleware).
-</Tip>
-
-<Tip>
-The [`langchain-agent-monitoring`](https://github.com/langchain-ai/langchain-skills/tree/main/skills/langchain-agent-monitoring) skill helps your coding agent turn online evaluator feedback into alerts. To install it, see [LangSmith skills](/langsmith/skills).
-</Tip>
+Alerts created from the LLM Gateway or the **Evaluators** page are the exception. Gateway alerts watch all traffic routed through the gateway, and evaluator alerts watch the runs of the workspace's evaluators, instead of an agent environment. For more information on gateway alerts, see [Alert on gateway traffic](/langsmith/llm-gateway-monitoring#alert-on-gateway-traffic).
 
 Follow these steps to configure an alert.
 
-## Step 1: Navigate to create alert
+## Step 1: Open the alert builder
 
-In the [UI](https://smith.langchain.com), select your agent in the [agent switcher](/langsmith/navigate-agents), go to **Tracing**, and select the environment you want to configure alerts for. Click the **Alerts** <Icon icon="bell"/> icon in the top right, next to **+ New**, to view existing alerts for that environment and set up a new alert. You can also open the **Alerts** tab on the **Monitoring** page.
+You can create an alert from any of the following places in the [UI](https://smith.langchain.com). Each one opens the same alert builder.
+
+- **Tracing**: Select your agent in the [agent switcher](/langsmith/navigate-agents). Go to **Tracing**, and select the environment you want to alert on. Click **+ New** > **New Alert**. To view the environment's existing alerts, click the **Alerts** <Icon icon="bell"/> icon in the top right, which opens them on the **Monitoring** page in a new tab.
+- **Monitoring**: Go to **Monitoring**, select the **Alerts** tab, and click **+ Alert**. The tab lists all of the agent's alerts, which you can filter by environment.
+- **LLM Gateway**: In the LLM Gateway, select the **Alerts** tab and click **+ Alert**. These alerts always target gateway traffic, so the builder does not ask for an agent or environment.
+- **Evaluators**: Go to **Evaluators** in the left sidebar, click **Alerts**, and click **+ Alert**. These alerts target the runs of the workspace's [evaluators](/langsmith/evaluators), for example to catch evaluator errors or rising LLM-as-a-judge cost. The **Alerts** view is empty until an evaluator has run.
 
 ## Step 2: Select metric type
 
 LangSmith provides threshold-based alerting on the following metrics:
 
-| Metric Type        | Description                         | Use Case                                                                                                                                                                                 |
-| ------------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Run Count**      | Tracks the total number of [runs](/langsmith/observability-concepts#runs) over a time window. | Monitor whether a pipeline is producing runs at the expected volume and alert when it drops unexpectedly. |
-| **Cost**           | Tracks the total cost of runs over a time window. | Monitor LLM spending to alert when costs exceed expected thresholds. Requires [cost tracking](/langsmith/cost-tracking) to be configured. |
-| **Errors**   | Tracks runs with an error status. Alert on total error count or error percent (rate of errored runs out of all runs). | Monitor for failures in an application, or alert when the error rate exceeds an acceptable threshold. |
+| Metric type | Description | Use case |
+| --- | --- | --- |
+| **Run Count** | Tracks the total number of [runs](/langsmith/observability-concepts#runs) over a time window. | Monitor whether a pipeline is producing runs at the expected volume and alert when it drops unexpectedly. |
+| **Cost** | Tracks the total cost of runs over a time window. | Monitor LLM spending to alert when costs exceed expected thresholds. Requires [cost tracking](/langsmith/cost-tracking) to be configured. |
+| **Errors** | Tracks runs with an error status. Alert on total error count or error percent (rate of errored runs out of all runs). | Monitor for failures in an application, or alert when the error rate exceeds an acceptable threshold. |
 | **Feedback Score** | Measures the average feedback score. | Track [feedback from end users](/langsmith/attach-user-feedback) or [online evaluation results](/langsmith/online-evaluations-llm-as-judge) to alert on regressions. |
-| **Latency**        | Measures average run execution time. | Tracks the latency of your application to alert on spikes and performance bottlenecks. |
+| **Latency** | Measures average run execution time. | Track the latency of your application to alert on spikes and performance bottlenecks. |
 
-Additionally, for **Errors** and **Latency**, you can use the filter builder to stack conditions on fields such as **Status**, **Run Type**, **Tag**, and **Error**. For example, you can scope an error alert to runs where **Status** is `error`, **Run Type** is `llm`, **Tag** is `support_agent`, and **Error** matches `RateLimitExceeded`.
+For **Run Count**, **Errors**, and **Latency**, use the filter builder under **Filtered On** to narrow which runs the metric counts. Stack conditions on fields such as **Run Type**, **Tag**, and **Error**. For example, you can scope an error alert to runs where **Run Type** is `llm`, **Tag** is `support_agent`, and **Error** matches `RateLimitExceeded`. An **Errors** alert already counts only runs with status `error`, so its **Status** filter is locked.
 
 Alert filters combine conditions with AND only. For the filter syntax that alert rules accept through the API, refer to [Alert filters](/langsmith/trace-query-syntax#alert-filters).
 
+<Tip>
+To alert on online evaluator results, the [`langchain-agent-monitoring`](https://github.com/langchain-ai/langchain-skills/tree/main/skills/langchain-agent-monitoring) skill helps your coding agent turn evaluator feedback into **Feedback Score** alerts. To install it, see [LangSmith skills](/langsmith/skills).
+</Tip>
+
 ## Step 3: Define alert conditions
 
-Alert conditions consist of several components:
+Under **Alert When**, the condition reads as a sentence that the metric you chose in Step 2 shapes. For example, a **Latency** alert reads "The average trace latency is `>=` 60 seconds in the last 5 minutes."
 
-- **Aggregation Method**: Average, Percentage, or Count.
-- **Comparison Operator**: `>=`, `<=`, or exceeds threshold.
-- **Threshold Value**: Numerical value triggering the alert.
-- **Aggregation Window**: Time period for metric calculation (choose between 5 or 15 minutes).
-- **Feedback Key** (Feedback Score alerts only): Specific feedback metric to monitor.
+Every condition has the same three inputs:
 
-<div style={{ textAlign: 'center' }}>
+- **Comparison operator**: `>=`, `>`, `<=`, or `<`.
+- **Threshold**: The value that triggers the alert.
+- **Window**: The number of most recent minutes the metric is calculated over, from 1 to 60. The default is 5.
 
-![Alert Condition Configuration](/langsmith/images/define-conditions.png)
+The metric sets how values are aggregated over the window, so you do not choose an aggregation method for most metrics. **Run Count**, **Errors**, and **Cost** use a total, and **Latency** and **Feedback Score** use an average. Two metrics add an input:
 
-</div>
+- **Errors**: Choose **Count** to alert on the number of errored runs, or **Percent** to alert on errored runs as a percentage of all runs.
+- **Feedback Score**: Choose the feedback key to average.
 
-**Example:** The configuration in the screenshot would generate an alert when more than 5% of runs within the past 5 minutes result in errors.
-
-You can preview alert behavior over a historical time window to understand how many datapoints, and which ones, would have triggered an alert at a chosen threshold (indicated in red). For example, setting an average latency threshold of 60 seconds for a project lets you visualize potential alerts, as shown in the following screenshot.
+You can preview alert behavior over a historical time window to understand how many data points, and which ones, would have triggered an alert at a chosen threshold (indicated in red). For example, setting an average latency threshold of 60 seconds for a project lets you visualize potential alerts, as shown in the following screenshot.
 
 <div style={{ textAlign: 'center' }}>
 
@@ -74,6 +74,8 @@ You can preview alert behavior over a historical time window to understand how m
 </div>
 
 ## Step 4: Configure notification channel
+
+An alert sends a notification each time its condition is met. Under **Notification Settings**, choose where to send it: Slack, PagerDuty, Dynatrace, or any HTTP endpoint through a webhook. The **Webhook** tab includes [example recipes](#example-recipes) for Microsoft Teams, email, Slack on self-hosted deployments, and Google Chat (which requires middleware).
 
 <Tabs>
   <Tab title="Slack">
@@ -92,7 +94,7 @@ You can preview alert behavior over a historical time window to understand how m
     1. In the **Notification Settings** section of your alert setup, select **Slack**.
     1. Click the channel selector. If no Slack workspace is linked yet, click **Connect Slack** and complete the OAuth flow to authorize the configured Slack app.
     1. Select the workspace and channel from the dropdown. Click the refresh icon if the channel does not appear immediately.
-    1. Click **Save** to save the notification configuration.
+    1. Click **Create Alert** to save the alert and its notification configuration.
 
     LangSmith joins the selected public channel when it first delivers a message, if needed. To post to a private channel, invite the configured Slack app to that channel in Slack first.
 
@@ -113,31 +115,31 @@ You can preview alert behavior over a historical time window to understand how m
 
     **Prerequisites**
 
-    - An active PagerDuty account with administrator access
-    - Appropriate service-level permissions in PagerDuty
+    - An active PagerDuty account with administrator access.
+    - Appropriate service-level permissions in PagerDuty.
 
     If on a custom deployment of LangSmith, make sure there are no firewall settings blocking egress traffic from LangSmith services.
 
     ### 1. Create a Service in PagerDuty
 
-    1. Log in to your PagerDuty account
-    2. Navigate to **Services > Service Directory**
-    3. Click **+ New Service**
+    1. Log in to your PagerDuty account.
+    2. Navigate to **Services > Service Directory**.
+    3. Click **+ New Service**.
     4. Complete the following fields:
-       - **Name**: Provide a descriptive name (e.g., "LangSmith Monitoring")
-       - **Description**: Add details about the monitored application
-       - **Escalation Policy**: Select the appropriate team escalation policy
-       - **Integration Type**: Select "Events API V2"
-    5. Click **Add Service** to create the service
+       - **Name**: Provide a descriptive name (e.g., "LangSmith Monitoring").
+       - **Description**: Add details about the monitored application.
+       - **Escalation Policy**: Select the appropriate team escalation policy.
+       - **Integration Type**: Select "Events API V2".
+    5. Click **Add Service** to create the service.
 
     ### 2. Obtain integration key
 
     After creating the service, retrieve the Integration Key:
 
-    1. From the **Service Directory**, locate and click on your newly created service
-    2. Select the **Integrations** tab
-    3. Find the "Events API V2" integration
-    4. Copy the **Integration Key** (a 32-character alphanumeric string)
+    1. From the **Service Directory**, locate and click on your newly created service.
+    2. Select the **Integrations** tab.
+    3. Find the "Events API V2" integration.
+    4. Copy the **Integration Key** (a 32-character alphanumeric string).
 
     ![PagerDuty Integration Key Location](/langsmith/images/pager-duty.png)
 
@@ -149,22 +151,22 @@ You can preview alert behavior over a historical time window to understand how m
 
     ![PagerDuty Setup](/langsmith/images/pagerduty-setup.png)
 
-    1. In the notification section of your alert set-up in LangSmith, select **PagerDuty**
+    1. In the notification section of your alert set-up in LangSmith, select **PagerDuty**.
     2. Click the key icon to save the Integration Key as a Workspace secret or select an existing Workspace secret. As a best practice, we recommend saving the Integration Key as a Workspace Secret rather than adding it directly. This will allow you to reuse the same key across alerts for a workspace.
     3. Configure additional notification options:
-       - **Severity**: Maps to PagerDuty incident priority
-    4. Send a test alert by clicking **Send Test Alert**
-    5. Verify the incident is triggered by PagerDuty and contains relevant LangSmith alert information
+       - **Severity**: Maps to PagerDuty incident priority.
+    4. Send a test alert by clicking **Send Test Notification**.
+    5. Verify the incident is triggered by PagerDuty and contains relevant LangSmith alert information.
 
     ### Troubleshooting
 
     If incidents are not being created in PagerDuty:
 
-    - Verify the Integration Key is entered correctly in LangSmith
-    - Ensure the PagerDuty service is active and not in maintenance mode
-    - Check that your PagerDuty account has Events API v2 enabled
+    - Verify the Integration Key is entered correctly in LangSmith.
+    - Ensure the PagerDuty service is active and not in maintenance mode.
+    - Check that your PagerDuty account has Events API v2 enabled.
     - If an alert trigger appears to be missing in PagerDuty, check whether the expected trigger occurred within one hour of a previous trigger from the same alert rule, and whether the incident created by the previous alert is still open.
-    - Review network connectivity if your LangSmith instance is behind a firewall
+    - Review network connectivity if your LangSmith instance is behind a firewall.
 
     ### Additional resources
 
@@ -207,7 +209,7 @@ You can preview alert behavior over a historical time window to understand how m
     1. Enter your Dynatrace environment URL.
     1. Click the key icon to save the API token as a workspace secret or select an existing workspace secret. As a best practice, save the API token as a workspace secret rather than adding it directly. This allows you to reuse the same token across alerts for a workspace.
     1. Configure additional notification options:
-       - **Event Type**: Select the Dynatrace event type (e.g., `CUSTOM_ALERT`, `ERROR_EVENT`)
+       - **Event Type**: Select the Dynatrace event type (e.g., `CUSTOM_ALERT`, `ERROR_EVENT`).
     1. Send a test alert by clicking **Send Test Notification**.
     1. Verify the event appears in your Dynatrace environment.
 
@@ -231,17 +233,17 @@ You can preview alert behavior over a historical time window to understand how m
 
     **Prerequisites**
 
-    - An endpoint that can receive HTTP POST requests
-    - Appropriate authentication credentials for your receiving service (if required)
+    - An endpoint that can receive HTTP POST requests.
+    - Appropriate authentication credentials for your receiving service (if required).
 
     ### 1. Prepare your receiving endpoint
 
     Before configuring the webhook in LangSmith, ensure your receiving endpoint:
 
-    - Accepts HTTP POST requests
-    - Can process JSON payloads
-    - Is accessible from external services
-    - Has appropriate authentication mechanisms (if required)
+    - Accepts HTTP POST requests.
+    - Can process JSON payloads.
+    - Is accessible from external services.
+    - Has appropriate authentication mechanisms (if required).
 
     If on a custom deployment of LangSmith, make sure there are no firewall settings blocking egress traffic from LangSmith services.
 
@@ -253,19 +255,19 @@ You can preview alert behavior over a historical time window to understand how m
 
     **Required fields**
 
-    - **URL**: The complete URL of your receiving endpoint
+    - **URL**: The complete URL of your receiving endpoint.
       - Example: `https://api.example.com/incident-webhook`
 
     **Optional fields**
 
-    - **Headers**: JSON key-value pairs sent with the webhook request
+    - **Headers**: JSON key-value pairs sent with the webhook request.
       - Common headers include:
-        - `Authorization`: For authentication tokens
-        - `Content-Type`: Usually set to `application/json` (default)
-        - `X-Source`: To identify the source as LangSmith
-      - If no headers, use `{}`
+        - `Authorization`: For authentication tokens.
+        - `Content-Type`: Usually set to `application/json` (default).
+        - `X-Source`: To identify the source as LangSmith.
+      - If no headers, use `{}`.
 
-    - **Request Body Template**: Customize the JSON payload sent to your endpoint
+    - **Request Body Template**: Customize the JSON payload sent to your endpoint.
       - Default: LangSmith sends the payload defined and the following additional key-value pairs appended to the payload:
         - `project_name`: The [`tracer_session_name`](/langsmith/create-an-agent#use-an-environment-project) of the agent environment the alert is scoped to.
         - `workspace_name`: Name of the LangSmith workspace.
@@ -273,7 +275,7 @@ You can preview alert behavior over a historical time window to understand how m
         - `alert_rule_name`: The name of the alert rule.
         - `alert_rule_description`: The description of the alert rule (empty string if none set).
         - `alert_rule_type`: The type of alert (as of 04/01/2025 all alerts are of type `threshold`).
-        - `alert_rule_attribute`: The attribute associated with the alert rule - `error_count`, `feedback_score`, `latency`, or `cost`.
+        - `alert_rule_attribute`: The metric the alert rule tracks: `run_count`, `total_cost`, `error_count`, `feedback_score`, `latency`, or `run_latency`.
         - `alert_rule_url`: A direct link to the alert rule in LangSmith.
         - `runs_url`: A direct link to the runs that triggered the alert in LangSmith.
         - `triggered_metric_value`: The value of the metric at the time the threshold was triggered.
@@ -286,28 +288,28 @@ You can preview alert behavior over a historical time window to understand how m
 
     ### 3. Test the webhook
 
-    Click **Send Test Alert** to send the webhook notification to ensure the notification works as intended.
+    Click **Send Test Notification** to send the webhook notification to ensure the notification works as intended.
 
     ### Troubleshooting
 
     If webhook notifications are not being delivered:
 
-    - Verify the webhook URL is correct and accessible
-    - Ensure any authentication headers are properly formatted
-    - Check that your receiving endpoint accepts POST requests
-    - Examine your endpoint's logs for received but rejected requests
-    - Verify your custom payload template is valid JSON format
+    - Verify the webhook URL is correct and accessible.
+    - Ensure any authentication headers are properly formatted.
+    - Check that your receiving endpoint accepts POST requests.
+    - Examine your endpoint's logs for received but rejected requests.
+    - Verify your custom payload template is valid JSON format.
 
     <Warning>
-    **Send Test Alert does not validate the downstream response.** The UI reports **your configuration is working correctly and the test notification was delivered** even if the receiving endpoint returned an error (for example, a 400 or 422 rejection). Always verify receipt on the receiver side, check your endpoint's logs or the target platform's message history, rather than relying solely on the LangSmith success message.
+    **Send Test Notification does not validate the downstream response.** The UI reports **Your configuration is working correctly and the test notification was delivered.** even if the receiving endpoint returned an error (for example, a 400 or 422 rejection). Always verify receipt on the receiver side, check your endpoint's logs or the target platform's message history, rather than relying solely on the LangSmith success message.
     </Warning>
 
     ### Security considerations
 
-    - Use HTTPS for your webhook endpoints
-    - Implement authentication for your webhook endpoint
-    - Consider adding a shared secret in your headers to verify webhook sources
-    - Validate incoming webhook requests before processing them
+    - Use HTTPS for your webhook endpoints.
+    - Implement authentication for your webhook endpoint.
+    - Consider adding a shared secret in your headers to verify webhook sources.
+    - Validate incoming webhook requests before processing them.
 
     ### Example recipes
 
@@ -408,11 +410,11 @@ You can preview alert behavior over a historical time window to understand how m
       }
       ```
 
-      6. Click **Save** to activate the webhook configuration.
+      6. Click **Create Alert** to save the alert and its webhook configuration.
 
       **Step 6: Test the integration**
 
-      1. In the LangSmith alert configuration, click **Test Alert**.
+      1. In the LangSmith alert configuration, click **Send Test Notification**.
       2. Check your specified Slack channel for the test notification.
       3. Verify that the message contains the expected alert information.
 
@@ -427,7 +429,7 @@ You can preview alert behavior over a historical time window to understand how m
       1. Save your alert.
       2. Find your saved alert in the alerts table and click it.
       3. Copy the displayed URL.
-      4. Click "Edit Alert".
+      4. Click **Edit Alert**.
       5. Replace the existing project URL with the copied alert preview URL.
     </Accordion>
 
@@ -494,11 +496,11 @@ You can preview alert behavior over a historical time window to understand how m
       {}
       ```
 
-      6. Click **Save** to activate the webhook configuration.
+      6. Click **Create Alert** to save the alert and its webhook configuration.
 
       **Step 4: Test the integration**
 
-      1. In the LangSmith alert configuration, click **Send Test Alert**.
+      1. In the LangSmith alert configuration, click **Send Test Notification**.
       2. Check your specified Teams channel for the test notification.
       3. Verify that the card contains the expected alert information.
 
@@ -585,11 +587,11 @@ You can preview alert behavior over a historical time window to understand how m
       }
       ```
 
-      6. Click **Save** to activate the webhook configuration.
+      6. Click **Create Alert** to save the alert and its webhook configuration.
 
       **Step 4: Test the integration**
 
-      1. In the LangSmith alert configuration, click **Send Test Alert**.
+      1. In the LangSmith alert configuration, click **Send Test Notification**.
       2. Check the recipient inbox for the test notification.
       3. Verify the email contains the expected alert information.
 
@@ -755,6 +757,8 @@ You can preview alert behavior over a historical time window to understand how m
 
 ## Best practices
 
-- Adjust sensitivity based on application criticality
-- Start with broader thresholds and refine based on observed patterns
-- Ensure alert routing reaches appropriate on-call personnel
+An alert that fires too often gets ignored, and one that never fires misses real issues. Keep alerts useful as your application changes:
+
+- Adjust sensitivity based on application criticality.
+- Start with broader thresholds and refine based on observed patterns.
+- Ensure alert routing reaches appropriate on-call personnel.

@@ -149,6 +149,119 @@ agent = create_deep_agent(model=model)
 To choose the API or set storage options, configure a `ChatOpenAI` instance or call `initChatModel`. Pass the resulting model instance to `createDeepAgent({ model })` so those settings are preserved.
 :::
 
+### OpenAI-compatible endpoints
+
+:::python
+Deep Agents middleware appends instructions to the system prompt as structured `content_blocks` (`[{"type": "text", "text": "..."}]`). OpenAI's [Chat Completions API](https://platform.openai.com/docs/api-reference/chat/create#chat_create-messages) accepts an array of text content parts for `system` messages, and @[`ChatOpenAI`] forwards them as-is.
+
+Some OpenAI-compatible proxies and inference servers only accept a plain string for `system` message `content`. Against those endpoints, array-formatted system messages fail validation or drop the system prompt silently.
+
+To flatten `system` and `developer` message content to a single string before each request, subclass `ChatOpenAI` and override `_get_request_payload` with `use_responses_api=False`:
+
+```python
+from typing import Any
+
+from deepagents import create_deep_agent
+from langchain_core.language_models import LanguageModelInput
+from langchain_openai import ChatOpenAI
+
+
+class FlatSystemChatOpenAI(ChatOpenAI):
+    def _get_request_payload(
+        self,
+        input_: LanguageModelInput,
+        *,
+        stop: list[str] | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        for message in payload.get("messages", []):
+            if message.get("role") in ("system", "developer") and isinstance(
+                message.get("content"), list
+            ):
+                message["content"] = "".join(
+                    block["text"]
+                    for block in message["content"]
+                    if isinstance(block, dict) and block.get("type") == "text"
+                )
+        return payload
+
+
+model = FlatSystemChatOpenAI(
+    base_url="https://your-proxy.example.com/v1",
+    api_key="your-api-key",
+    model="my-model",
+    use_responses_api=False,
+)
+agent = create_deep_agent(model=model)
+```
+
+Flattening in `_get_request_payload` covers sections appended by @[`SkillsMiddleware`] and @[`MemoryMiddleware`]. Those middleware layers run after user-supplied `middleware` in the [Deep Agents stack](/oss/deepagents/customization#deep-agents-stack). For general proxy setup, see [OpenAI-compatible endpoints](/oss/concepts/providers-and-models#openai-compatible-endpoints).
+:::
+
+:::js
+Deep Agents middleware appends instructions to the system prompt as structured `contentBlocks` (`[{ type: "text", text: "..." }]`). OpenAI's [Chat Completions API](https://platform.openai.com/docs/api-reference/chat/create#chat_create-messages) accepts an array of text content parts for `system` messages, and @[`ChatOpenAI`] forwards them as-is.
+
+Some OpenAI-compatible proxies and inference servers only accept a plain string for `system` message `content`. Against those endpoints, array-formatted system messages fail validation or drop the system prompt silently.
+
+To flatten system message content to a single string before each request, subclass `ChatOpenAI` and override `_generate`, `_streamResponseChunks`, and `_streamChatModelEvents` with `useResponsesApi: false`:
+
+```typescript
+import {
+  type BaseMessage,
+  SystemMessage,
+} from "@langchain/core/messages";
+import { ChatOpenAI } from "@langchain/openai";
+import { createDeepAgent } from "deepagents";
+
+function flattenSystemMessages(messages: BaseMessage[]): BaseMessage[] {
+  return messages.map((message) =>
+    SystemMessage.isInstance(message) && Array.isArray(message.content)
+      ? new SystemMessage(message.text)
+      : message
+  );
+}
+
+class FlatSystemChatOpenAI extends ChatOpenAI {
+  async _generate(messages, options, runManager) {
+    return super._generate(
+      flattenSystemMessages(messages),
+      options,
+      runManager
+    );
+  }
+
+  async *_streamResponseChunks(messages, options, runManager) {
+    yield* super._streamResponseChunks(
+      flattenSystemMessages(messages),
+      options,
+      runManager
+    );
+  }
+
+  async *_streamChatModelEvents(messages, options, runManager) {
+    yield* super._streamChatModelEvents(
+      flattenSystemMessages(messages),
+      options,
+      runManager
+    );
+  }
+}
+
+const model = new FlatSystemChatOpenAI({
+  model: "my-model",
+  apiKey: "your-api-key",
+  configuration: {
+    baseURL: "https://your-proxy.example.com/v1",
+  },
+  useResponsesApi: false,
+});
+const agent = createDeepAgent({ model });
+```
+
+Flattening in these model methods covers sections appended by @[`SkillsMiddleware`] and @[`MemoryMiddleware`]. Those middleware layers run after user-supplied `middleware` in the [Deep Agents stack](/oss/deepagents/customization#deep-agents-stack). A `wrapModelCall` [middleware](/oss/langchain/middleware/custom#wrap-style-hooks) hook that passes `new SystemMessage(request.systemMessage.text)` into `handler` therefore misses those sections. For general proxy setup, see [OpenAI-compatible endpoints](/oss/concepts/providers-and-models#openai-compatible-endpoints).
+:::
+
 ## Select a model at runtime
 
 If your application lets users choose a model (for example using a dropdown in the UI), use [middleware](/oss/langchain/middleware) to swap the model at runtime without rebuilding the agent.
