@@ -7,10 +7,11 @@ Two update kinds:
 - **Feature docs** (`update_kind: docs`): for each eligible release (published
   7–30 days ago), compare the source diff to the docs, then open **one Linear
   DOC ticket and one draft PR per feature**.
-- **Changelogs** (`update_kind: changelog`): for each eligible published package
-  version (shorter minimum age from the registry, often 1 day), curate **one
-  `<Update>` entry** and open **one Linear DOC ticket and one draft PR per
-  version**.
+- **Changelogs** (`update_kind: changelog`): for eligible published package
+  versions (shorter minimum age from the registry, often 1 day), walk
+  candidates **oldest-first**, curate **one `<Update>` entry** for the first
+  version not already documented, and open **one Linear DOC ticket and one
+  draft PR per version**.
 
 The 30-day cap keeps first runs from backfilling older history.
 

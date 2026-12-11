@@ -53,8 +53,8 @@ Do not invent content from release notes alone. Research first, then ship.
 3. Delegate to the `release-research` subagent via `task` with that product
    named. The subagent branches on `update_kind`:
    - **docs**: `release-research` skill → feature list with evidence
-   - **changelog**: `changelog-research` skill → one curated entry;
-     calls `check_changelog_has_version`
+   - **changelog**: `changelog-research` skill → walk candidates oldest-first,
+     then one curated entry; calls `check_changelog_has_version` per candidate
 4. If the report has nothing to ship (`needs_docs` features empty, or
    `needs_changelog` false), say so briefly and stop.
 
@@ -148,8 +148,10 @@ summary across products.
   ago (`get_eligible_release` defaults). Prefer the newest release in that
   window. Do not backfill older history, including on the first run when memory
   is empty.
-- Changelog products: use the registry `changelog_min_age_days` (applied when
-  you leave `min_age_days` at the default). Still cap at `max_age_days`.
+- Changelog products: omit `min_age_days` so the tool applies
+  `changelog_min_age_days` from the registry. Still cap at `max_age_days`.
+  Walk `candidates_in_window` oldest-first and ship the first version that is
+  neither documented nor already tracked; do not skip intermediate releases.
 - Skip work that memory shows is already tracked for that release and feature
   or version.
 - Open draft PRs automatically. Do not wait for human approval before creating

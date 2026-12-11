@@ -168,33 +168,47 @@ async def list_watched_products() -> str:
 @tool(parse_docstring=True)
 async def get_eligible_release(
     product: str = "openwiki",
-    min_age_days: int = 7,
+    min_age_days: int | None = None,
     max_age_days: int = 30,
 ) -> str:
-    """Find the newest product release in the age window.
+    """Find a product release in the age window.
 
     A release is eligible when it is at least ``min_age_days`` old and at most
     ``max_age_days`` old. That keeps first runs from backfilling ancient
     history: only versions from roughly the last month are in scope.
 
+    Feature-docs products (``update_kind: docs``) select the newest candidate.
+    Changelog products select the oldest candidate and also return
+    ``candidates_in_window`` oldest-first so research can walk forward past
+    versions that are already documented.
+
     Args:
         product: Product key from the registry (for example openwiki or deepagents).
-        min_age_days: Minimum age in days before a release is eligible (default: 7).
+        min_age_days: Minimum age in days before a release is eligible. When
+            omitted, feature-docs products use 7 and changelog products use
+            ``changelog_min_age_days`` from the registry (or 7 if unset).
         max_age_days: Maximum age in days; older releases are ignored (default: 30).
             Must be greater than min_age_days.
     """
+    config = get_product(product)
+    update_kind = str(config.get("update_kind") or "docs")
+    if min_age_days is None:
+        if update_kind == "changelog":
+            configured = config.get("changelog_min_age_days")
+            min_age_days = (
+                configured
+                if isinstance(configured, int) and configured >= 0
+                else 7
+            )
+        else:
+            min_age_days = 7
+
     if max_age_days <= min_age_days:
         raise ValueError(
             f"max_age_days ({max_age_days}) must be greater than "
             f"min_age_days ({min_age_days})."
         )
 
-    config = get_product(product)
-    # Changelog products can publish an entry sooner than feature-docs checks.
-    if config.get("update_kind") == "changelog" and min_age_days == 7:
-        configured = config.get("changelog_min_age_days")
-        if isinstance(configured, int) and configured >= 0:
-            min_age_days = configured
     repo = config["github_repo"]
     prefix = str(config.get("release_tag_prefix") or "")
     token = None
@@ -259,20 +273,37 @@ async def get_eligible_release(
             }
         )
 
-    # Releases endpoint is newest-first; keep that order among eligible ones.
-    newest = eligible[0]
-    previous = eligible[1] if len(eligible) > 1 else None
+    # Releases endpoint is newest-first. Feature docs take the newest;
+    # changelogs walk oldest-first so intermediate versions are not skipped.
+    if update_kind == "changelog":
+        candidates = list(reversed(eligible))
+        selected = candidates[0]
+        selection_policy = "oldest_first"
+    else:
+        candidates = eligible
+        selected = candidates[0]
+        selection_policy = "newest_first"
+
+    previous = None
+    if len(candidates) > 1:
+        # For newest-first, previous is the next-older in the window.
+        # For oldest-first, previous is unset here; get_release_diff resolves it.
+        if selection_policy == "newest_first":
+            previous = candidates[1]
+
     return json.dumps(
         {
             **_public_product_fields(product, config),
-            "eligible": newest,
+            "eligible": selected,
             "previous": previous,
+            "selection_policy": selection_policy,
             "candidates_in_window": [
                 {
                     "tag": row["tag"],
+                    "version": row["version"],
                     "published_at": row["published_at"],
                 }
-                for row in eligible
+                for row in candidates
             ],
             "min_age_days": min_age_days,
             "max_age_days": max_age_days,

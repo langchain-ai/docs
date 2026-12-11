@@ -21,16 +21,20 @@ separate PRs.
 
 1. Call `list_watched_products` or use the product key from the prompt. Confirm
    `update_kind` is `changelog`.
-2. Call `get_eligible_release` for the product (defaults apply;
-   changelog products lower `min_age_days` via `changelog_min_age_days`).
-   Stop if nothing is eligible.
-3. Call `check_changelog_has_version` for that product and tag. If
-   `already_documented` is true, return a report with `needs_changelog: false`
-   and stop.
-4. Read product memory (`memory_file` from the registry) and skip if that tag
-   is already tracked as shipped.
-5. Call `get_release_diff` for the eligible tag (omit `base_tag`). Treat
-   commits and changed files as the primary signal.
+2. Call `get_eligible_release` for the product with defaults. Changelog products
+   use `changelog_min_age_days` from the registry and return
+   `candidates_in_window` **oldest-first** (`selection_policy: oldest_first`).
+   Stop if the list is empty.
+3. Walk `candidates_in_window` from oldest to newest. For each tag:
+   - Skip if product memory already tracks that tag as shipped.
+   - Call `check_changelog_has_version` for that product and tag. Skip when
+     `already_documented` is true.
+   - The first remaining tag is the version to curate this run. Ship only that
+     one version (later schedules pick up the next undocumented candidate).
+4. If every candidate is documented or tracked, return
+   `needs_changelog: false` and stop.
+5. Call `get_release_diff` for the chosen tag (omit `base_tag`). Treat commits
+   and changed files as the primary signal.
 6. Call `get_release_notes` as secondary context. Notes are leads, not ground
    truth. Prefer user-facing Features / Fixes / Breaking changes; drop chores,
    dependency bumps, and internal-only noise unless they change documented

@@ -138,7 +138,7 @@ PRODUCTS: dict[str, dict[str, Any]] = {
         "changelog_package_name": "langchain",
         "changelog_url": "https://github.com/langchain-ai/langchainjs/releases",
         "release_tag_prefix": "langchain@",
-        "source_path_prefixes": ["langchain/"],
+        "source_path_prefixes": ["libs/langchain/"],
         "language_scope": "js",
         "memory_file": "/memories/agent/langchainjs-changelog.md",
         "changelog_min_age_days": 1,
