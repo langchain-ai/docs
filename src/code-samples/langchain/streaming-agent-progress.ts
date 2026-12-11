@@ -18,7 +18,7 @@ const getWeather = tool(
 );
 
 const agent = createAgent({
-  model: "gpt-5-nano",
+  model: "openai:gpt-6.1-sol",
   tools: [getWeather],
   checkpointer: new MemorySaver(),
 });

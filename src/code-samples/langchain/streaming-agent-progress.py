@@ -8,7 +8,7 @@ def get_weather(city: str) -> str:
     return f"It's always sunny in {city}!"
 
 agent = create_agent(
-    model="gpt-5-nano",
+    model="openai:gpt-6.1-sol",
     tools=[get_weather],
     checkpointer=InMemorySaver()
 )

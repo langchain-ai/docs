@@ -5,7 +5,7 @@ from langchain.agents import create_agent
 from langchain.tools import tool
 from langgraph.types import Command
 
-model = "openai:gpt-5-nano"
+model = "openai:gpt-6.1-sol"
 
 
 @tool

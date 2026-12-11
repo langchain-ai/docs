@@ -13,7 +13,7 @@ def fruit_info(fruit_name: str) -> str:
 
 
 agent = create_agent(
-    model="gpt-5-nano",
+    model="openai:gpt-6.1-sol",
     tools=[fruit_info],
     system_prompt="You are a fruit expert. Use the fruit_info tool for every fruit question.",
     checkpointer=MemorySaver(),
