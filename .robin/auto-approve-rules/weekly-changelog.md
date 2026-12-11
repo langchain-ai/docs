@@ -2,10 +2,9 @@
 match-all-files:
   - src/langsmith/changelog.mdx
   - src/snippets/langsmith/fleet-changelog.mdx
-  - src/snippets/langsmith/managed-agents-changelog.mdx
   - scripts/.changelog_held.json.enc
 ---
-Robin may approve the weekly LangSmith, Fleet, and Managed Agents changelog when all of the following hold:
+Robin may approve the weekly LangSmith and Fleet changelog when all of the following hold:
 
 - The PR author, read from the GitHub API and not from the PR title or body, is `langchain-oss-automated-triage[bot]`.
 - The head branch matches `changelog/weekly-YYYY-MM-DD`.
