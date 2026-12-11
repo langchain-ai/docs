@@ -1,0 +1,31 @@
+```ts
+import { StateGraph, StateSchema, GraphNode, START, END } from "@langchain/langgraph";
+import { InMemoryCache } from "@langchain/langgraph-checkpoint";
+import * as z from "zod";
+
+const State = new StateSchema({
+  x: z.number(),
+  result: z.number(),
+});
+
+const expensiveNode: GraphNode<typeof State> = async (state) => {
+  // Simulate an expensive operation
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  return { result: state.x * 2 };
+};
+
+const graph = new StateGraph(State)
+  .addNode("expensive_node", expensiveNode, { cachePolicy: { ttl: 3 } })
+  .addEdge(START, "expensive_node")
+  .addEdge("expensive_node", END)
+  .compile({ cache: new InMemoryCache() });
+
+await graph.invoke({ x: 5 }, { streamMode: "updates" });  // [!code highlight]
+// [{"expensive_node": {"result": 10}}]
+await graph.invoke({ x: 5 }, { streamMode: "updates" });  // [!code highlight]
+// [{"expensive_node": {"result": 10}, "__metadata__": {"cached": true}}]
+```
+
+<Card title="View example trace" icon="chart-line" href="https://smith.langchain.com/public/d21cff58-78d7-4c92-8de3-f4cd2cc376e5/r" arrow horizontal>
+  Open a public LangSmith run for this example.
+</Card>
