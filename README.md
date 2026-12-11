@@ -105,6 +105,8 @@ API reference is generated and deployed outside this repo. Browse [Python](https
 * `make build` - Build documentation to `./build` directory
 * `make broken-links-with-anchors` - Check for broken links, including anchors (the check CI runs)
 * `make broken-links` - Check for broken links, without anchors
+* `make check-orphans` - Report files in `src/` that nothing uses (pages excluded)
+* `make clean-orphans` - Delete those files, keeping any that another file still mentions
 * `make install` - Install all dependencies and link authoring skills
 * `make clean` - Remove build artifacts
 * `make test` - Run the test suite
