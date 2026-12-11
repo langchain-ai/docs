@@ -5,10 +5,10 @@ description: Display specialist subagents with streaming content, progress track
 
 When a coordinator agent spawns specialist subagents (a researcher, an
 analyst, a writer), you need to render the orchestrator's messages separately
-from each subagent's streaming output. The v1 SDK keeps coordinator messages on
-the root stream and exposes subagents as discovery snapshots. Pass a snapshot to
-selector hooks or composables such as `useMessages(stream, subagent)` to render
-the specialist's scoped stream.
+from each subagent's streaming output. @[`useStream`] keeps coordinator messages
+on the root stream and exposes subagents as discovery snapshots. Pass a snapshot
+to a selector hook such as `useMessages(stream, subagent)` to render the
+specialist's scoped stream.
 
 This is where the LangChain frontend SDKs go beyond a flat chat transcript:
 subagents are first-class stream entities with their own status, messages,
@@ -44,13 +44,11 @@ No extra stream options are required. Point the stream at your deep agent,
 render coordinator messages from `stream.messages`, and use `stream.subagents`
 to mount cards for active specialists. In chat layouts, index subagents by the
 tool-call ID that spawned them so each card appears under the coordinator turn
-Point the stream at your deep agent, render coordinator messages from `stream.messages`, and use `stream.subagents` to mount cards for active specialists. In chat layouts, index subagents by the
-tool-call ID that spawned them so each card appears under the coordinator turn that delegated the work.
+that delegated the work.
 
 <UseStreamTypeInference />
 
-<CodeGroup>
-```tsx React
+```tsx
 import { useStream } from "@langchain/react";
 import { AIMessage, HumanMessage } from "langchain";
 
@@ -90,104 +88,6 @@ export function DeepAgentChat() {
 }
 ```
 
-```vue Vue
-<script setup lang="ts">
-import { computed } from "vue";
-import { useStream } from "@langchain/vue";
-import { AIMessage, HumanMessage } from "langchain";
-
-const AGENT_URL = "http://localhost:2024";
-
-const stream = useStream<typeof myAgent>({
-  apiUrl: AGENT_URL,
-  assistantId: "deep_agent_subagent_cards",
-});
-
-const subagentsByCallId = computed(
-  () => new Map([...stream.subagents.value.values()].map((s) => [s.id, s]))
-);
-
-function subagentsForMessage(msg: unknown) {
-  if (!AIMessage.isInstance(msg)) return [];
-  return (msg.tool_calls ?? [])
-    .map((tc) => subagentsByCallId.value.get(tc.id ?? ""))
-    .filter(Boolean);
-}
-</script>
-
-<template>
-  <div>
-    <div
-      v-for="msg in stream.messages.value"
-      :key="msg.id"
-    >
-      <HumanBubble v-if="HumanMessage.isInstance(msg)">
-        {{ msg.text }}
-      </HumanBubble>
-      <AIBubble v-else-if="AIMessage.isInstance(msg) && msg.text.trim()">
-        {{ msg.text }}
-      </AIBubble>
-      <SubagentCard
-        v-for="subagent in subagentsForMessage(msg)"
-        :key="subagent.id"
-        :stream="stream"
-        :subagent="subagent"
-      />
-    </div>
-  </div>
-</template>
-```
-
-```svelte Svelte
-<script lang="ts">
-  import { useStream } from "@langchain/svelte";
-
-  const AGENT_URL = "http://localhost:2024";
-
-  const stream = useStream<typeof myAgent>({
-    apiUrl: AGENT_URL,
-    assistantId: "deep_agent_subagent_cards",
-  });
-</script>
-
-<div>
-  {#each stream.messages as msg (msg.id)}
-    <Message {msg} />
-  {/each}
-  {#each [...stream.subagents.values()] as subagent (subagent.id)}
-    <SubagentCard {stream} {subagent} />
-  {/each}
-</div>
-```
-
-```ts Angular
-import { Component, computed } from "@angular/core";
-import { injectStream } from "@langchain/angular";
-
-const AGENT_URL = "http://localhost:2024";
-
-@Component({
-  selector: "app-deep-agent-chat",
-  template: `
-    @for (msg of stream.messages(); track msg.id) {
-      <app-message [message]="msg" />
-    }
-    @for (subagent of subagents(); track subagent.id) {
-      <app-subagent-card [stream]="stream" [subagent]="subagent" />
-    }
-  `,
-})
-export class DeepAgentChatComponent {
-  stream = injectStream<typeof myAgent>({
-    apiUrl: AGENT_URL,
-    assistantId: "deep_agent_subagent_cards",
-  });
-
-  subagents = computed(() => [...this.stream.subagents().values()]);
-}
-```
-</CodeGroup>
-
 ## Submitting messages
 
 Submit messages through the root stream. Deep agent workflows often involve
@@ -217,7 +117,16 @@ The snapshot does **not** include the subagent's streamed messages or tool calls
 Instead, pass the snapshot to selector hooks such as
 `useMessages(stream, subagent)` or `useToolCalls(stream, subagent)`. These hooks
 use the snapshot namespace to subscribe to the subagent's stream primitives only
-when the corresponding card or panel is mounted.
+when the corresponding card or panel is mounted. On Agent Server 0.19 or later,
+the open cards share one connection that carries only their subagents' events.
+On an older server, the run streams every subagent's events, and each card picks
+out its own.
+
+A snapshot's `status` is `"running"`, `"complete"`, `"error"`, or
+`"incomplete"`. A subagent is `"incomplete"` when it has no result and no run is
+streaming one, for example while its run waits on an interrupt. A run that
+resumes it makes it `"running"` again. Once it completes, `output` holds the text
+the subagent answered.
 
 ## Building the SubagentCard
 
@@ -250,7 +159,8 @@ function SubagentCard({
     .at(-1);
 
   const displayContent =
-    lastAIMessage?.text ?? subagent.output ?? "";
+    lastAIMessage?.text ??
+    (typeof subagent.output === "string" ? subagent.output : "");
 
   return (
     <div className="rounded-lg border bg-white shadow-sm">

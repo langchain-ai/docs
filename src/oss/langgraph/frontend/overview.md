@@ -14,7 +14,7 @@ explain what the system is doing instead of hiding execution behind one
 assistant message.
 
 <Note>
-These patterns use the v1 frontend SDK packages. If you are using an earlier version, see the migration guides for [React](https://github.com/langchain-ai/langgraphjs/blob/main/libs/sdk-react/docs/v1-migration.md), [Vue](https://github.com/langchain-ai/langgraphjs/blob/main/libs/sdk-vue/docs/v1-migration.md), [Svelte](https://github.com/langchain-ai/langgraphjs/blob/main/libs/sdk-svelte/docs/v1-migration.md), and [Angular](https://github.com/langchain-ai/langgraphjs/blob/main/libs/sdk-angular/docs/v1-migration.md).
+These patterns use `@langchain/react` 2.0. If you are using an earlier version, see the [`@langchain/react` 2.0 migration guide](/oss/javascript/migrate/react-v2). The Vue, Svelte, and Angular packages have no 2.0. For them, use the 0.4.x line (npm tag `lts`), which streams over the Agent Server's run streams, as `@langchain/react` 2.0 does.
 </Note>
 
 ## Architecture
@@ -109,8 +109,7 @@ const graph = new StateGraph(State)
 On the frontend, @[`useStream`] exposes `stream.subgraphs` for graph-node discovery
 and selector helpers such as `useMessages(stream, node)` for node-scoped
 streaming content. `stream.values` still holds the full graph state when you
-need fields such as the final `synthesis`. Angular uses the same stream API
-shape through @[`injectStream`].
+need fields such as the final `synthesis`.
 
 ```ts
 import { useStream } from "@langchain/react";
@@ -153,7 +152,7 @@ chat panel to a full workflow debugger without changing the backend protocol.
     Visualize multi-step graph pipelines with per-node status and streaming content.
   </Card>
   <Card title="Custom stream channels" icon="broadcast" href="/oss/langgraph/frontend/custom-stream-channels">
-    Stream custom server-side data to the frontend and read it with `useExtension` and `useChannel`.
+    Stream custom server-side data to the frontend and read it with `useChannel` and `useChannelEffect`.
   </Card>
 </CardGroup>
 
