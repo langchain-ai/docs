@@ -17,22 +17,9 @@ class State(TypedDict):
 append_strings(left=["draft"], right=["review"])  # returns ["draft", "review"]
 # :snippet-end:
 
-from typing_extensions import TypedDict
-
-
-class State(TypedDict):
-    foo: int
-    bar: list[str]
 
 from operator import add
 from typing import Annotated
-
-from typing_extensions import TypedDict
-
-
-class State(TypedDict):
-    foo: int
-    bar: Annotated[list[str], add]
 
 # :snippet-start: langgraph-graph-api-reducers-merge-does-not-clear-py
 from operator import add
