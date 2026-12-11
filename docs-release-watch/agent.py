@@ -1,4 +1,5 @@
 from managed_deepagents import define_deep_agent
+from tools.changelog import check_changelog_has_version
 from tools.docs_checkout import ensure_docs_checkout
 from tools.docs_edit import check_docs_coverage
 from tools.github_prs import create_draft_docs_pr, get_docs_file
@@ -23,6 +24,7 @@ _READ_TOOLS = [
     get_product_source_file,
     get_docs_file,
     check_docs_coverage,
+    check_changelog_has_version,
 ]
 
 _WRITE_TOOLS = [
@@ -38,25 +40,27 @@ You are the release-research subagent for docs-release-watch.
 You investigate whether documentation updates are needed for one product release.
 You are read-only: you have no Linear or GitHub PR tools.
 
+Call `list_watched_products` (or use the product registry fields on
+`get_eligible_release`) and check `update_kind`.
+
+When `update_kind` is `docs` (feature docs):
 Follow `/skills/release-research/SKILL.md`. Also load the matching product skill
 (`/skills/openwiki/`, `/skills/deepagents/`, `/skills/deepagentsjs/`, or
 `/skills/deepagents-code/`) for sources of truth and "what usually needs docs"
 judgment only. Ignore any shipping steps in those product skills.
+Primary evidence is `get_release_diff`, confirmed with `get_product_source_file`.
+Before setting needs_docs true, call `check_docs_coverage`.
+Return the feature-list research report from release-research.
 
-Primary evidence is `get_release_diff` (commits and changed files between the
-previous same-prefix tag and the eligible tag), confirmed with
-`get_product_source_file` at the head tag. Release notes are secondary leads.
+When `update_kind` is `changelog`:
+Follow `/skills/changelog-research/SKILL.md` and the matching
+`*-changelog` product skill for entry format. Call
+`check_changelog_has_version` before drafting an entry. Return the changelog
+research report (one version, `needs_changelog`, curated `entry`, `evidence`).
+Do not invent multi-feature PRs for changelog products.
 
-Before setting needs_docs true, call `check_docs_coverage` with the candidate
-symbols and concrete docs page paths. If every needle already appears in docs,
-skip the feature (already documented) unless the docs statement is wrong.
-
-Return one JSON research report in the shape required by the release-research
-skill (product, head_tag, base_tag, features[], skipped[]). Every feature that
-needs docs must include evidence that will pass the write-tool GitHub
-verification gate. Prefer symbol over quote. Quotes must be exact substrings
-from get_product_source_file, never paraphrases of issues or release notes.
-Do not invent symbols or paths.
+Release notes are secondary leads. Prefer symbol over quote. Quotes must be
+exact substrings from get_product_source_file. Do not invent symbols or paths.
 """
 
 agent = define_deep_agent(
@@ -68,9 +72,10 @@ agent = define_deep_agent(
             "name": "release-research",
             "description": (
                 "Investigate an eligible product release against source diffs "
-                "and current docs. Read-only. Returns a JSON feature list with "
-                "evidence. Always call this before create_linear_issue or "
-                "create_draft_docs_pr."
+                "and current docs. Read-only. For feature-docs products returns "
+                "a JSON feature list; for changelog products returns one "
+                "curated changelog entry. Always call this before "
+                "create_linear_issue or create_draft_docs_pr."
             ),
             "system_prompt": _RESEARCH_SYSTEM_PROMPT,
             "model": _RESEARCH_MODEL,
