@@ -35,7 +35,7 @@ For configuring the reject double text option, refer to the [how-to guide](/lang
 
 ## Interrupt
 
-This option halts the current execution and preserves the progress made up to the interruption point. The new user input is then inserted, and execution continues from that state.
+This option stops the current run and preserves its latest saved checkpoint. Agent Server starts a new run from that state with the new user input.
 
 When using this option, your graph must account for potential edge cases. For example, a tool call may have been initiated but not yet completed at the time of interruption. In these cases, handling or removing partial tool calls may be necessary to avoid unresolved operations.
 
