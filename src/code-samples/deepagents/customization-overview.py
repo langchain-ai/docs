@@ -28,14 +28,6 @@ agent = create_deep_agent(
 assert agent is not None
 # :remove-end:
 
-from deepagents import create_deep_agent
-
-agent = create_deep_agent(
-    model="anthropic:claude-sonnet-4-6",
-    system_prompt="You are a customer-support agent for ACME Corp.",
-
-# :remove-start:
-assert agent is not None
 
 # :snippet-start: customization-gp-subagent-profile-py
 from deepagents import (
