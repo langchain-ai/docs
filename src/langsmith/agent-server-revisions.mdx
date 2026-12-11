@@ -58,17 +58,22 @@ When drained-run resumption is enabled, the old revision asks eligible runs to s
 - **Drained runs**: Each run returns to `pending`. The next available worker resumes from the run's latest checkpoint without repeating checkpointed work. A drain counts toward the per-run limit set by [`BG_JOB_MAX_DRAINS`](/langsmith/env-var-cloud#bg_job_max_drains), which defaults to `50`. It does not count toward [`BG_JOB_MAX_RETRIES`](/langsmith/env-var-cloud#bg_job_max_retries).
 - **Runs still inside a step when the grace period ends**: The server cancels them and returns them to `pending` for retry. If a Python run wrote the thread's latest checkpoint, the worker uses it to resume without resending the original input or command.
 
-With `langgraph` 1.3.2 or later, a [subgraph](/oss/langgraph/use-subgraphs) that a node runs, such as a [sync subagent](/oss/deepagents/subagents), also stops at its own next superstep boundary instead of finishing first. When the run resumes, the node restarts from the beginning, so any code before the subgraph call runs again. The subgraph continues from its last completed step. Graph code that catches exceptions around a subgraph call must re-raise `GraphDrained`.
+<Tabs>
+  <Tab title="Python">
+    With `langgraph` 1.3.2 or later, a [subgraph](/oss/langgraph/use-subgraphs) that a node runs, such as a [sync subagent](/oss/deepagents/subagents), also stops at its own next superstep boundary instead of finishing first. When the run resumes, the node restarts from the beginning, so any code before the subgraph call runs again. The subgraph continues from its last completed step. Graph code that catches exceptions around a subgraph call must re-raise `GraphBubbleUp`, which covers both `GraphDrained` and interrupt. For the pattern, see [Graceful shutdown](/oss/langgraph/fault-tolerance#graceful-shutdown).
 
-Do not wrap a subgraph that has a static breakpoint (`interrupt_before` or `interrupt_after`) in `.with_retry()`. If the subgraph drains, the resumed run can continue past the breakpoint without stopping. [`interrupt()`](/oss/langgraph/interrupts) is not affected.
+    Do not wrap a subgraph that has a static breakpoint (`interrupt_before` or `interrupt_after`) in `.with_retry()`. If the subgraph drains, the resumed run can continue past the breakpoint without stopping. [`interrupt()`](/oss/langgraph/interrupts) is not affected.
+  </Tab>
+  <Tab title="JavaScript">
+    JavaScript runs on Agent Server do not drain. On shutdown, the server gives them the grace period to finish instead of requesting a drain. For drain handling in local LangGraph runs, including re-throwing when `isGraphBubbleUp` is true, see [Graceful shutdown](/oss/langgraph/fault-tolerance#graceful-shutdown).
+  </Tab>
+</Tabs>
 
 <Note>
-Drained-run resumption requires a Postgres-backed deployment with `langgraph>=1.2.15`. The first stable release to support it was Agent Server v0.17.0, behind the [`FF_RESUME_DRAINED_RUNS`](/langsmith/env-var-cloud#ff_resume_drained_runs) flag. In v0.17.0 through v0.19.x, set the flag to `true` to turn it on. It is on by default starting in v0.20.0rc1.
+Drained-run resumption requires a Postgres-backed deployment with `langgraph>=1.2.15`. The first stable release to support it was Agent Server v0.17.0, behind the [`FF_RESUME_DRAINED_RUNS`](/langsmith/env-var-cloud#ff_resume_drained_runs) flag. In v0.17.0 through v0.19.x, set the flag to `true` to turn it on. It is on by default starting in v0.20.0rc1. Subgraph drains (Python) require `langgraph` 1.3.2 or later.
 </Note>
 
-On shutdown, the server gives JavaScript and stateless runs the grace period to finish instead of requesting a drain. Stateless runs have no checkpoint to resume from.
-
-For how graph code can react to a drain request, see [Graceful shutdown](/oss/langgraph/fault-tolerance#graceful-shutdown).
+On shutdown, the server also gives [stateless runs](/langsmith/stateless-runs) the grace period to finish instead of requesting a drain. Stateless runs have no checkpoint to resume from.
 
 ### Retry runs without drained-run resumption
 
