@@ -166,11 +166,6 @@ over RSS:
 When one of these carries the problem you were asked to fix, fix the generator
 or the upstream source and say so. Do not edit the output.
 
-`src/snippets/langsmith/managed-agents-changelog.mdx` is not in that list. Add
-entries there by hand when a `managed-deepagents` version publishes to PyPI and
-npm, the same way the OSS releases changelog is curated. Do not route Managed
-Agents through `changelog-weekly.yml`.
-
 ### When an instruction reverses an earlier one
 
 Reviewers change their minds, and on a long thread they will ask for a format
