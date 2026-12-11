@@ -250,7 +250,7 @@ Six tabs, all files flat in `src/langsmith/`:
 |-----|--------|
 | Overview | Hosting, Agent Registry |
 | Account | Billing & usage |
-| Cloud | Reference |
+| Cloud | Network, Reference |
 | BYOC | No groups |
 | Self-hosted | Get started by cloud provider, Deploy with Terraform (AWS, GCP, Azure), Install an instance (Additional features → Enable Sandboxes), Configure an instance, Connect external services, Platform auth & access control, SmithDB, Manage an instance, Self-hosted observability, Hybrid, Scripts, Reference |
 | Govern | Organization (Workspace setup), Users & access control, Tools, Auditing, Data & compliance, Additional resources (FAQ) |
@@ -655,7 +655,7 @@ Notes:
 
 ### Update the egress IP inventory
 
-The LangSmith and LangSmith Agent Server egress IP tables on `/langsmith/cloud` and
+The LangSmith and LangSmith Agent Server egress IP tables on `/langsmith/cloud-ip-allowlist` and
 `/langsmith/cloud-platform-features` are generated from
 `src/langsmith/egress-ip-addresses.json` by `scripts/generate_egress_ip_tables.py`. The JSON is
 also published as-is at `/langsmith/egress-ip-addresses.json` for customers to poll.
