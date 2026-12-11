@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -22,6 +23,26 @@ def _matches_prefix(tag: str | None, prefix: str) -> bool:
     if not prefix:
         return True
     return bool(tag) and str(tag).startswith(prefix)
+
+
+def tag_matches_product(tag: str | None, config: dict[str, Any]) -> bool:
+    """Return True when ``tag`` matches the product's prefix and optional regex."""
+    if not _matches_prefix(tag, str(config.get("release_tag_prefix") or "")):
+        return False
+    pattern = str(config.get("release_tag_regex") or "").strip()
+    if not pattern:
+        return True
+    return bool(tag) and re.search(pattern, str(tag)) is not None
+
+
+def version_from_tag(tag: str, config: dict[str, Any]) -> str:
+    """Strip the product's release tag prefix to get a package version string."""
+    prefix = str(config.get("release_tag_prefix") or "")
+    if prefix and tag.startswith(prefix):
+        return tag[len(prefix) :]
+    if tag.startswith("v") and re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+        return tag[1:]
+    return tag
 
 
 async def _github_get(path: str, *, token: str | None = None) -> Any:
@@ -61,8 +82,15 @@ def _public_product_fields(product: str, config: dict[str, Any]) -> dict[str, An
         "docs_path_exclude_prefixes": config.get("docs_path_exclude_prefixes", []),
         "source_path_prefixes": config.get("source_path_prefixes", []),
         "skill": config["skill"],
+        "update_kind": config.get("update_kind", "docs"),
+        "changelog_docs_path": config.get("changelog_docs_path"),
+        "changelog_format": config.get("changelog_format"),
+        "changelog_package_name": config.get("changelog_package_name"),
+        "changelog_mintlify_tags": config.get("changelog_mintlify_tags", []),
         "changelog_url": config["changelog_url"],
         "release_tag_prefix": config.get("release_tag_prefix", ""),
+        "release_tag_regex": config.get("release_tag_regex", ""),
+        "changelog_min_age_days": config.get("changelog_min_age_days"),
         "memory_file": config.get(
             "memory_file",
             f"/memories/agent/{product}-releases.md",
@@ -128,8 +156,10 @@ async def list_watched_products() -> str:
                 "product": key,
                 "display_name": config["display_name"],
                 "skill": config["skill"],
+                "update_kind": config.get("update_kind", "docs"),
                 "release_tag_prefix": config.get("release_tag_prefix", ""),
                 "docs_paths": config["docs_paths"],
+                "changelog_docs_path": config.get("changelog_docs_path"),
             }
         )
     return json.dumps({"products": rows})
@@ -160,6 +190,11 @@ async def get_eligible_release(
         )
 
     config = get_product(product)
+    # Changelog products can publish an entry sooner than feature-docs checks.
+    if config.get("update_kind") == "changelog" and min_age_days == 7:
+        configured = config.get("changelog_min_age_days")
+        if isinstance(configured, int) and configured >= 0:
+            min_age_days = configured
     repo = config["github_repo"]
     prefix = str(config.get("release_tag_prefix") or "")
     token = None
@@ -188,7 +223,7 @@ async def get_eligible_release(
         if release.get("draft") or release.get("prerelease"):
             continue
         tag = release.get("tag_name")
-        if not _matches_prefix(tag, prefix):
+        if not tag_matches_product(tag, config):
             continue
         published_at = release.get("published_at")
         if not published_at:
@@ -199,6 +234,7 @@ async def get_eligible_release(
             eligible.append(
                 {
                     "tag": tag,
+                    "version": version_from_tag(str(tag), config),
                     "name": release.get("name") or tag,
                     "published_at": published_at,
                     "html_url": release.get("html_url"),
@@ -208,13 +244,15 @@ async def get_eligible_release(
 
     if not eligible:
         prefix_note = f" matching prefix {prefix!r}" if prefix else ""
+        regex = str(config.get("release_tag_regex") or "")
+        regex_note = f" and regex {regex!r}" if regex else ""
         return json.dumps(
             {
                 **_public_product_fields(product, config),
                 "eligible": None,
                 "reason": (
-                    f"No non-prerelease release for {repo}{prefix_note} is between "
-                    f"{min_age_days} and {max_age_days} days old."
+                    f"No non-prerelease release for {repo}{prefix_note}{regex_note} "
+                    f"is between {min_age_days} and {max_age_days} days old."
                 ),
                 "min_age_days": min_age_days,
                 "max_age_days": max_age_days,
@@ -253,9 +291,10 @@ async def get_release_notes(product: str, tag: str) -> str:
     config = get_product(product)
     repo = config["github_repo"]
     prefix = str(config.get("release_tag_prefix") or "")
-    if not _matches_prefix(tag, prefix):
+    if not tag_matches_product(tag, config):
         raise ValueError(
-            f"Tag {tag!r} does not match required prefix {prefix!r} for product {product!r}."
+            f"Tag {tag!r} does not match required prefix {prefix!r} "
+            f"(and release_tag_regex, when set) for product {product!r}."
         )
 
     token = None
@@ -290,7 +329,6 @@ async def _resolve_previous_tag(
     """Return the next-older non-prerelease tag with the same product prefix."""
     config = get_product(product)
     repo = config["github_repo"]
-    prefix = str(config.get("release_tag_prefix") or "")
     releases = await _github_get(f"/repos/{repo}/releases?per_page=100", token=token)
     if not isinstance(releases, list):
         return None
@@ -299,7 +337,7 @@ async def _resolve_previous_tag(
         if release.get("draft") or release.get("prerelease"):
             continue
         tag = release.get("tag_name")
-        if not _matches_prefix(tag, prefix):
+        if not tag_matches_product(tag, config):
             continue
         matching.append(str(tag))
     try:
@@ -332,10 +370,10 @@ async def get_release_diff(
     config = get_product(product)
     repo = config["github_repo"]
     prefix = str(config.get("release_tag_prefix") or "")
-    if not _matches_prefix(head_tag, prefix):
+    if not tag_matches_product(head_tag, config):
         raise ValueError(
             f"head_tag {head_tag!r} does not match required prefix {prefix!r} "
-            f"for product {product!r}."
+            f"(and release_tag_regex, when set) for product {product!r}."
         )
 
     token = None
@@ -346,10 +384,11 @@ async def get_release_diff(
 
     resolved_base = (base_tag or "").strip()
     if resolved_base:
-        if not _matches_prefix(resolved_base, prefix):
+        if not tag_matches_product(resolved_base, config):
             raise ValueError(
                 f"base_tag {resolved_base!r} does not match required prefix "
-                f"{prefix!r} for product {product!r}."
+                f"{prefix!r} (and release_tag_regex, when set) for product "
+                f"{product!r}."
             )
     else:
         resolved_base = await _resolve_previous_tag(
