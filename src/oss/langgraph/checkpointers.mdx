@@ -767,6 +767,49 @@ When checkpointers save the graph state, they need to serialize the channel valu
 
 `langgraph_checkpoint` defines @[protocol][SerializerProtocol] for implementing serializers provides a default implementation (@[`JsonPlusSerializer`]) that handles a wide variety of types, including LangChain and LangGraph primitives, datetimes, enums and more.
 
+#### Restrict which types load from checkpoints
+
+To restore Python objects, `JsonPlusSerializer` saves the module and type name of each object next to its data. When it loads a checkpoint, it imports that module and calls the named type to rebuild the object. Anyone who can write to your checkpoint storage can therefore make your application import and call other Python callables when it loads state.
+
+By default, the serializer rebuilds any type it finds and logs a warning for each type outside its built-in safe list. The safe list covers common standard library types such as `datetime`, `UUID`, and `Decimal`, LangChain messages and documents, and LangGraph types such as `Send` and `Command`. Restrict deserialization when other services or users can write to your checkpoint storage, for example a database shared across applications.
+
+<Note>
+Strict mode requires `langgraph-checkpoint>=4.0.1`. Automatic schema allowlisting requires `langgraph>=1.0.10`.
+</Note>
+
+To block every type outside the safe list, set the `LANGGRAPH_STRICT_MSGPACK` environment variable to `true`:
+
+```bash
+export LANGGRAPH_STRICT_MSGPACK=true
+```
+
+LangGraph reads this variable once, when it first imports the checkpoint serializer. Set it in the environment before your process starts. Changing `os.environ` after LangGraph is imported has no effect.
+
+In strict mode, compiling a graph also allows the types declared in its state, input, output, and context schemas. A Pydantic model used as a state field type loads as that model. A value stored in a field annotated as `Any` is not covered, because the schema does not declare its type.
+
+Strict mode does not raise an error when it blocks a type. The serializer returns the stored data instead, usually as a `dict`, and logs a warning that names the blocked type. After you enable strict mode, check your logs for blocked types that your application needs.
+
+To allow additional types, pass `allowed_msgpack_modules` to `JsonPlusSerializer`. Each entry is a class or a `(module, name)` tuple:
+
+```python
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+
+from my_agent.models import Order
+
+serde = JsonPlusSerializer(
+    allowed_msgpack_modules=[
+        Order,
+        ("my_agent.models", "Invoice"),
+    ]
+)
+checkpointer = InMemorySaver(serde=serde)
+```
+
+Passing `allowed_msgpack_modules` restricts that serializer even when `LANGGRAPH_STRICT_MSGPACK` is not set. Without the environment variable, LangGraph does not add your schema types automatically, so list every custom type that your state stores.
+
+On Agent Server, set the allowlist with `checkpointer.serde.allowed_msgpack_modules` in `langgraph.json`. For more information, see [Configuring checkpointer serde](/langsmith/cli#configuring-checkpointer-serde).
+
 #### Serialization with `pickle`
 
 The default serializer, @[`JsonPlusSerializer`], uses ormsgpack and JSON under the hood, which is not suitable for all types of objects.
@@ -783,6 +826,10 @@ graph.compile(
     checkpointer=InMemorySaver(serde=JsonPlusSerializer(pickle_fallback=True))
 )
 ```
+
+<Warning>
+With `pickle_fallback=True`, the serializer loads pickled values with Python's `pickle` module, which can run arbitrary code. Strict mode and `allowed_msgpack_modules` do not apply to pickled values. Enable `pickle_fallback` only when no other service or user can write to your checkpoint storage.
+</Warning>
 
 #### Encryption
 
