@@ -18,9 +18,6 @@ append_strings(left=["draft"], right=["review"])  # returns ["draft", "review"]
 # :snippet-end:
 
 
-from operator import add
-from typing import Annotated
-
 # :snippet-start: langgraph-graph-api-reducers-merge-does-not-clear-py
 from operator import add
 from typing import Annotated
