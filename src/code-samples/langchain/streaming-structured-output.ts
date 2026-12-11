@@ -8,7 +8,7 @@ const ContactInfo = z.object({
 });
 
 const agent = createAgent({
-  model: "gpt-5-nano",
+  model: "gpt-5.4-mini",
   tools: [],
   responseFormat: toolStrategy(ContactInfo),
 });

@@ -13,7 +13,7 @@ class ContactInfo(BaseModel):
 
 
 agent = create_agent(
-    model="gpt-5-nano",
+    model="gpt-5.4-mini",
     tools=[],
     response_format=ToolStrategy(ContactInfo),
 )
