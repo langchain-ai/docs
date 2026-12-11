@@ -27,11 +27,11 @@ Key changes:
 2. `stream.messages` and `message.text`: `streamMode: "messages"`, which yields `[token, metadata]` pairs. Keep only tokens where `AIMessageChunk.isInstance(token)`, because this mode also yields each tool's `ToolMessage`. Read `token.text`. For `message.reasoning`, read the `reasoning` blocks in `token.contentBlocks`. For `message.toolCalls`, read `token.tool_call_chunks`. For `message.usage`, read `token.usage_metadata`.
 3. A chat model's `streamEvents(messages)` or `streamV2(messages)`, `.text`, and `.output`: `await model.stream(messages)`. Read `chunk.text`, and merge the chunks with `concat()` for the full message.
 4. `stream.output`, `stream.interrupted`, and `stream.interrupts`: `await graph.invoke(inputs, config)` returns the state. `isInterrupted(result)` tells whether the run paused, and `result[INTERRUPT]` lists the pending interrupts as `{ id, value }` (was `{ interruptId, payload }`). Resume with `new Command({ resume: ... })` on the same thread.
-5. `stream.toolCalls` and consumers run with `Promise.all`: `streamMode: ["messages", "tools"]`, one loop over `[mode, chunk]` pairs. `tools` chunks are `on_tool_start` (`name`, `input`), `on_tool_event` (`data`), `on_tool_end` (`output`), and `on_tool_error` (`error`) events, each with a `toolCallId`.
+5. `stream.toolCalls` and consumers run with `Promise.all`: `streamMode: ["messages", "tools"]`, one loop over `[mode, chunk]` pairs (requires `@langchain/langgraph>=1.2.0` for the `tools` stream mode). `tools` chunks are `on_tool_start` (`name`, `input`), `on_tool_event` (`data`), `on_tool_end` (`output`), and `on_tool_error` (`error`) events, each with a `toolCallId`.
 6. `stream.subagents` and `stream.subgraphs`: add `subgraphs: true`, which yields `[namespace, mode, chunk]`. A subagent's chunks have a `tools:` segment in `namespace`. Its `messages` metadata holds the subagent name in `lc_agent_name` and, for Deep Agents, the ID of the `task` tool call in `lc_subagent_tool_call_id`. `subagent.taskInput` is the `input` of the `task` call's `on_tool_start` event.
 7. Stream transformers (`transformers`, `streamTransformers`, `StreamChannel`) and `stream.extensions`: write the data with `config.writer?.(...)` in the tool or node that produces it, or `runtime.writer?.(...)` in a middleware hook, and read it with `streamMode: "custom"`.
 8. Iterating the run object for protocol events: pass a list of stream modes.
-9. The SDK's `client.threads.stream(...)`: `client.runs.stream(threadId, assistantId, { input, streamMode })`. Use `"messages-tuple"` for messages and skip its `tool` messages, `"values"` for state and for interrupts (an `__interrupt__` key), `streamSubgraphs: true` for subgraphs, and `command: { resume: ... }` to answer an interrupt. A deployment's `tools` events use the same `on_tool_*` names as `stream()`.
+9. The SDK's `client.threads.stream(...)`: `client.runs.stream(threadId, assistantId, { input, streamMode })`. Use `"messages-tuple"` for messages and skip its `tool` messages, `"values"` for state and for interrupts (an `__interrupt__` key), `streamSubgraphs: true` for subgraphs, and `command: { resume: ... }` to answer an interrupt. A deployment's `tools` events use the same `on_tool_*` names as `stream()`. Rejoin a run with `client.runs.joinStream(threadId, runId)`. Follow every run on a thread with `client.threads.joinStream(threadId)`.
 
 Search the codebase for `streamEvents(`, `streamV2(`, `version: "v3"`, `.subagents`, `.subgraphs`, `.toolCalls`, `.extensions`, `StreamTransformer`, `StreamChannel`, `streamTransformers`, `transformers:`, and `threads.stream(`, and apply the changes. Flag anything that cannot be migrated automatically. For components that stream with `useStream` from `@langchain/react` 1.x, follow https://docs.langchain.com/oss/javascript/migrate/react-v2.md instead.
 </Prompt>
@@ -178,6 +178,10 @@ After:
 
 <MigrateEventStreamingToolsJs />
 
+<Note>
+The `tools` stream mode requires `@langchain/langgraph>=1.2.0`.
+</Note>
+
 Request several stream modes in one call, in place of consumers run with `Promise.all`, and branch on `mode`. Each `tools` chunk carries one event for a tool call:
 
 | `stream.toolCalls` | `tools` event |
@@ -294,7 +298,8 @@ for await (const chunk of client.runs.stream(thread.thread_id, "agent", {
 | `thread.subgraphs` | `streamSubgraphs: true`, which names a subgraph's events `<mode>\|<namespace>` |
 | `thread.interrupted`, `thread.interrupts` | An `__interrupt__` key in a `values` event |
 | `thread.input.respond(...)` | `client.runs.stream(threadId, assistantId, { command: { resume: ... } })` |
-| Opening the stream of a running thread | `client.runs.joinStream(threadId, runId)` |
+| Rejoining a run's stream | `client.runs.joinStream(threadId, runId)` |
+| Following every run on a thread | `client.threads.joinStream(threadId)` |
 
 <Note>
 On a deployment, `streamMode: "tools"` requires Agent Server 0.19.0 or later (`langgraph-api>=0.19.0`), and `@langchain/langgraph>=1.6.0` in a JavaScript graph or `langgraph>=1.2.19` in a Python graph.
