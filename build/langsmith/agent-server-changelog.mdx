@@ -21,13 +21,129 @@ rss: true
 
 Deployments use the newest `stable` version by default and are automatically updated to the newest `stable` version on each new revision. To pin to a specific version, set [`api_version`](/langsmith/cli#pinning-api-version) to the desired version in langgraph.json.
 
-## v0.20
+## v0.21
 
-Latest version: `0.20.0rc6`
+Latest version: `0.21.0rc3`
 
 <Callout icon="info" color="#F59E0B">
-This minor line is still a release candidate. The last stable release is `0.19.3`.
+This minor line is still a release candidate. The last stable release is `0.20.2`.
 </Callout>
+### Changes
+
+#### New Features
+- Adds an opt-in background cleanup of thread GIN index pending lists (`LS_GIN_CLEANUP_ENABLED`, `LS_GIN_CLEANUP_INTERVAL_MS`) to prevent lock timeouts on run creation with large thread tables.
+- Adds `LS_APM_DATADOG_USE_EXTERNAL_AGENT` to send Datadog traces to an existing Datadog Agent (sidecar or host) instead of the embedded agent
+- Adds a `run_status` event to the thread stream (`lifecycle` and `run_modes` modes) that reports each change to a run's status, including runs that are queued or cancelled before they start.
+- Adds `CORE_LOG_FILE` to mirror core gRPC application logs to a file and support rename-based rotation.
+- Cron create endpoints accept an optional `cron_id` and `if_exists` (`raise` or `do_nothing`), so clients can create crons idempotently.
+- Multi-process dispatch writes the same run start, outcome and failure log lines as single-process, and every log line says whether the platform or the deployment's code wrote it (`origin`).
+- Adds A2UI v1.0 support to the A2A endpoint alongside v0.9, including bidirectional function calls between the UI and the agent
+- In multi-process dispatch, log lines name the executor process that ran each run, and executor output that isn't JSON is written as JSON with its executor id.
+- Reduces per-token streaming overhead by serializing small stream events inline on the event loop instead of offloading every event to a thread pool.
+- Adds `lg_api_run_success_counter_total` and `lg_api_run_failed_terminal_counter_total` (labeled by `error_category`) to the Prometheus `/metrics` endpoint for all deployments, and counts calls to a disabled agent (`agent_disabled`) and refused interrupt resumes (`refused_resume`) as run failures.
+- Allows server-side cache entries set with `cache_set` to be kept for up to 7 days, and `swr` entries for up to 6 days, when the caller asks for it. Entries with no TTL still expire after 24 hours.
+- Adds an `error_category` label to 5xx responses in `lg_api_http_requests_total`, counts requests answered before routing under `path="not-routed"`, and attributes run and API failures caused by custom auth, priority callbacks, routes, and checkpointers to user code. The access logger now runs before custom middleware: if you log request headers and your middleware strips a sensitive one, add it to `http.logging_headers.excludes`.
+- Runs accept `langsmith_tracer.project_names`, a list of up to 10 extra LangSmith projects that each get a copy of the run's traces.
+- Improves thread read latency and memory usage by passing raw JSON bytes through without intermediate parsing
+
+#### Fixes
+- Keeps streaming events to live subscribers when Redis reaches its memory limit, frees expired stream entries so Redis recovers on its own, and tells resuming clients about events that could not be stored.
+- Fixes thread streams on the in-memory runtime (`langgraph dev`) sometimes dropping an event when two were published to a thread at once.
+- Upgrades the bundled langgraph to 1.2.25. Messages that a node writes now carry their saved id in `updates` stream events, and replays keep those ids.
+- Keeps a long thread history read from holding up other requests and running streams on the same server.
+- Fixes rollback leaving the cancelled run's checkpoints on threads that use DeltaChannel, including runs rolled back while pending.
+- Keeps an image or file that Deep Agents moved out of thread state (its `deepagents_blob` digest) in thread transcripts instead of dropping it.
+- Initialize run and sweep failure metrics at zero so Prometheus counts the first event after it has scraped the baseline.
+- Fixes an intermittent `PermissionError` when the local dev server starts on Windows.
+- Fixes thread values and status after a state update that forks from a past checkpoint or updates a subgraph, which stored the forked-from or subgraph state on the thread.
+- Fixes thread history paging with `before` when `before` is a checkpoint config, which returned the newest checkpoints again on the in-memory runtime and failed with a 500 on the Postgres runtime's Python checkpointer.
+- An image or file that Deep Agents moved out of thread state keeps its `deepagents_blob` digest under the transcript data block's `extras`.
+- Preserves the reason a run was cancelled while loading or saving a checkpoint.
+- Fixes runs that kept running, calling tools and writing checkpoints after their thread or the run itself was deleted. Deleting a running run now also frees its thread and starts the thread's next queued run. Deprecates the delete run endpoint: cancel a run with `action=rollback` instead.
+- Fixes deleting a running run, or cancelling it with `action=rollback`, clearing the error its thread had from an earlier run.
+- Reduces serialization overhead for thread history requests that use `select` with `LANGGRAPH_THREAD_HISTORY_MAX_STATE_BYTES` enabled.
+- Stops stream publishing for the rest of a run after a publish exhausts its retries when the async publish queue is enabled, so runs no longer stall during a stream outage. A single event over the stream publish rate limit burst is replaced with a gap instead of failing the stream.
+- Fixes `keep_latest` thread pruning and thread TTL leaving every checkpoint in place on threads with DeltaChannels, such as deep agent threads. Pruning now keeps only the checkpoints needed to read each thread's latest state.
+- Fixed Agent Server startup failures when BYOC or self-hosted deployments use an organization-scoped LangSmith API key.
+
+#### Security
+- Stops the unauthenticated `/info` endpoint from reporting the workspace and deployment IDs.
+- Update the bundled Datadog init binary to address vulnerable dependencies.
+- Requires cryptography 50.0.0 or later on all platforms, including Intel macOS, where it is built from source.
+- Enforces thread update and delete permissions for cancel-on-disconnect and for deleting an assistant together with its threads, in deployments with custom auth.
+- Replaces orjson with meteorjson to address disclosed vulnerabilities. In Agent Server images, code importing orjson now loads meteorjson.
+
+#### General Notes
+- Requires protobuf 7 (7.35.1 or later) and grpcio 1.86. Deployments whose dependencies pin protobuf below 7 must upgrade them.
+
+<Accordion title="v0.21 releases">
+<Update label="2026-12-11" tags={["agent-server"]}>
+## v0.21.0rc3
+
+### Fixes
+- Fixed Agent Server startup failures when BYOC or self-hosted deployments use an organization-scoped LangSmith API key.
+
+</Update>
+<Update label="2026-12-10" tags={["agent-server"]}>
+## v0.21.0rc2
+
+### Security
+- Replaces orjson with meteorjson to address disclosed vulnerabilities. In Agent Server images, code importing orjson now loads meteorjson.
+
+</Update>
+<Update label="2026-12-10" tags={["agent-server"]}>
+## v0.21.0rc1
+
+### New Features
+- Adds an opt-in background cleanup of thread GIN index pending lists (`LS_GIN_CLEANUP_ENABLED`, `LS_GIN_CLEANUP_INTERVAL_MS`) to prevent lock timeouts on run creation with large thread tables.
+- Adds `LS_APM_DATADOG_USE_EXTERNAL_AGENT` to send Datadog traces to an existing Datadog Agent (sidecar or host) instead of the embedded agent
+- Adds a `run_status` event to the thread stream (`lifecycle` and `run_modes` modes) that reports each change to a run's status, including runs that are queued or cancelled before they start.
+- Adds `CORE_LOG_FILE` to mirror core gRPC application logs to a file and support rename-based rotation.
+- Cron create endpoints accept an optional `cron_id` and `if_exists` (`raise` or `do_nothing`), so clients can create crons idempotently.
+- Multi-process dispatch writes the same run start, outcome and failure log lines as single-process, and every log line says whether the platform or the deployment's code wrote it (`origin`).
+- Adds A2UI v1.0 support to the A2A endpoint alongside v0.9, including bidirectional function calls between the UI and the agent
+- In multi-process dispatch, log lines name the executor process that ran each run, and executor output that isn't JSON is written as JSON with its executor id.
+- Reduces per-token streaming overhead by serializing small stream events inline on the event loop instead of offloading every event to a thread pool.
+- Adds `lg_api_run_success_counter_total` and `lg_api_run_failed_terminal_counter_total` (labeled by `error_category`) to the Prometheus `/metrics` endpoint for all deployments, and counts calls to a disabled agent (`agent_disabled`) and refused interrupt resumes (`refused_resume`) as run failures.
+- Allows server-side cache entries set with `cache_set` to be kept for up to 7 days, and `swr` entries for up to 6 days, when the caller asks for it. Entries with no TTL still expire after 24 hours.
+- Adds an `error_category` label to 5xx responses in `lg_api_http_requests_total`, counts requests answered before routing under `path="not-routed"`, and attributes run and API failures caused by custom auth, priority callbacks, routes, and checkpointers to user code. The access logger now runs before custom middleware: if you log request headers and your middleware strips a sensitive one, add it to `http.logging_headers.excludes`.
+- Runs accept `langsmith_tracer.project_names`, a list of up to 10 extra LangSmith projects that each get a copy of the run's traces.
+- Improves thread read latency and memory usage by passing raw JSON bytes through without intermediate parsing
+
+### Fixes
+- Keeps streaming events to live subscribers when Redis reaches its memory limit, frees expired stream entries so Redis recovers on its own, and tells resuming clients about events that could not be stored.
+- Fixes thread streams on the in-memory runtime (`langgraph dev`) sometimes dropping an event when two were published to a thread at once.
+- Upgrades the bundled langgraph to 1.2.25. Messages that a node writes now carry their saved id in `updates` stream events, and replays keep those ids.
+- Keeps a long thread history read from holding up other requests and running streams on the same server.
+- Fixes rollback leaving the cancelled run's checkpoints on threads that use DeltaChannel, including runs rolled back while pending.
+- Keeps an image or file that Deep Agents moved out of thread state (its `deepagents_blob` digest) in thread transcripts instead of dropping it.
+- Initialize run and sweep failure metrics at zero so Prometheus counts the first event after it has scraped the baseline.
+- Fixes an intermittent `PermissionError` when the local dev server starts on Windows.
+- Fixes thread values and status after a state update that forks from a past checkpoint or updates a subgraph, which stored the forked-from or subgraph state on the thread.
+- Fixes thread history paging with `before` when `before` is a checkpoint config, which returned the newest checkpoints again on the in-memory runtime and failed with a 500 on the Postgres runtime's Python checkpointer.
+- An image or file that Deep Agents moved out of thread state keeps its `deepagents_blob` digest under the transcript data block's `extras`.
+- Preserves the reason a run was cancelled while loading or saving a checkpoint.
+- Fixes runs that kept running, calling tools and writing checkpoints after their thread or the run itself was deleted. Deleting a running run now also frees its thread and starts the thread's next queued run. Deprecates the delete run endpoint: cancel a run with `action=rollback` instead.
+- Fixes deleting a running run, or cancelling it with `action=rollback`, clearing the error its thread had from an earlier run.
+- Reduces serialization overhead for thread history requests that use `select` with `LANGGRAPH_THREAD_HISTORY_MAX_STATE_BYTES` enabled.
+- Stops stream publishing for the rest of a run after a publish exhausts its retries when the async publish queue is enabled, so runs no longer stall during a stream outage. A single event over the stream publish rate limit burst is replaced with a gap instead of failing the stream.
+- Fixes `keep_latest` thread pruning and thread TTL leaving every checkpoint in place on threads with DeltaChannels, such as deep agent threads. Pruning now keeps only the checkpoints needed to read each thread's latest state.
+
+### Security
+- Stops the unauthenticated `/info` endpoint from reporting the workspace and deployment IDs.
+- Update the bundled Datadog init binary to address vulnerable dependencies.
+- Requires cryptography 50.0.0 or later on all platforms, including Intel macOS, where it is built from source.
+- Enforces thread update and delete permissions for cancel-on-disconnect and for deleting an assistant together with its threads, in deployments with custom auth.
+
+### General Notes
+- Requires protobuf 7 (7.35.1 or later) and grpcio 1.86. Deployments whose dependencies pin protobuf below 7 must upgrade them.
+
+</Update>
+</Accordion>
+
+## v0.20
+
+Latest version: `0.20.2`
 ### Changes
 
 #### New Features
@@ -46,6 +162,8 @@ This minor line is still a release candidate. The last stable release is `0.19.3
 - Adds `LS_APM_DATADOG_USE_EXTERNAL_AGENT` to send Datadog traces to an existing Datadog Agent (sidecar or host) instead of the embedded agent
 - Adds `CORE_LOG_FILE` to mirror core gRPC application logs to a file and support rename-based rotation.
 - Adds a `run_status` event to the thread stream (`lifecycle` and `run_modes` modes) for every run status change, keeps streaming to live subscribers when Redis reaches its memory limit, and fixes `langgraph dev` thread streams sometimes dropping an event.
+- Reduces per-token streaming overhead by serializing small stream events inline on the event loop instead of offloading every event to a thread pool.
+- Improves thread read latency and memory usage by passing raw JSON bytes through without intermediate parsing
 
 #### Fixes
 - Fixes checkpoint writes hanging indefinitely when a database write stops responding. The `CHECKPOINT_MAX_BATCH_SIZE`, `CHECKPOINT_BATCH_DELAY`, `CHECKPOINT_QUEUE_SIZE` and `CHECKPOINT_PEEK_TIMEOUT` settings now take effect.
@@ -71,6 +189,9 @@ This minor line is still a release candidate. The last stable release is `0.19.3
 - An image or file that Deep Agents moved out of thread state keeps its `deepagents_blob` digest under the transcript data block's `extras`.
 - Fixes `keep_latest` thread pruning and thread TTL leaving every checkpoint in place on threads with DeltaChannels, such as deep agent threads. Pruning now keeps only the checkpoints needed to read each thread's latest state. Fixes rollback leaving the cancelled run's checkpoints on threads that use DeltaChannel, including runs rolled back while pending.
 - Fixes runs that kept running, calling tools and writing checkpoints after their thread or the run itself was deleted. Deleting a running run now also frees its thread and starts the thread's next queued run. Deprecates the delete run endpoint: cancel a run with `action=rollback` instead. Also fixes deleting a running run, or cancelling it with `action=rollback`, clearing the error its thread had from an earlier run.
+- Reduces serialization overhead for thread history requests that use `select` with `LANGGRAPH_THREAD_HISTORY_MAX_STATE_BYTES` enabled.
+- Stops stream publishing for the rest of a run after a publish exhausts its retries when the async publish queue is enabled, so runs no longer stall during a stream outage. A single event over the stream publish rate limit burst is replaced with a gap instead of failing the stream. Allows server-side cache entries set with `cache_set` to be kept for up to 7 days, and `swr` entries for up to 6 days, when the caller asks for it. Entries with no TTL still expire after 24 hours.
+- Fixed Agent Server startup failures when BYOC or self-hosted deployments use an organization-scoped LangSmith API key.
 
 #### Security
 - Python packages in the Wolfi -fips images (psycopg, cryptography, grpcio) now use the image's FIPS-validated OpenSSL instead of their own bundled copies.
@@ -85,11 +206,45 @@ This minor line is still a release candidate. The last stable release is `0.19.3
 - Updates Go dependencies and the Go toolchain to patched versions to address published security advisories.
 - Stops self-hosted log export from sending exception messages and tracebacks.
 - Requires cryptography 50 or later; Intel macOS builds the dependency from source.
+- Replaces orjson with meteorjson to address disclosed vulnerabilities. In Agent Server images, code importing orjson now loads meteorjson.
 
 #### General Notes
 - Drops support for langgraph versions older than 1.2.6, which fixes nested subgraph checkpoints being saved under the parent's namespace.
 
 <Accordion title="v0.20 releases">
+<Update label="2026-12-11" tags={["agent-server"]}>
+## v0.20.2
+
+### Fixes
+- Fixed Agent Server startup failures when BYOC or self-hosted deployments use an organization-scoped LangSmith API key.
+
+</Update>
+<Update label="2026-12-10" tags={["agent-server"]}>
+## v0.20.1
+
+### Security
+- Replaces orjson with meteorjson to address disclosed vulnerabilities. In Agent Server images, code importing orjson now loads meteorjson.
+
+</Update>
+<Update label="2026-12-10" tags={["agent-server"]}>
+## v0.20.0
+
+### Security
+- Includes dependency and security maintenance updates.
+
+</Update>
+<Update label="2026-12-10" tags={["agent-server"]}>
+## v0.20.0rc7
+
+### New Features
+- Reduces per-token streaming overhead by serializing small stream events inline on the event loop instead of offloading every event to a thread pool.
+- Improves thread read latency and memory usage by passing raw JSON bytes through without intermediate parsing
+
+### Fixes
+- Reduces serialization overhead for thread history requests that use `select` with `LANGGRAPH_THREAD_HISTORY_MAX_STATE_BYTES` enabled.
+- Stops stream publishing for the rest of a run after a publish exhausts its retries when the async publish queue is enabled, so runs no longer stall during a stream outage. A single event over the stream publish rate limit burst is replaced with a gap instead of failing the stream. Allows server-side cache entries set with `cache_set` to be kept for up to 7 days, and `swr` entries for up to 6 days, when the caller asks for it. Entries with no TTL still expire after 24 hours.
+
+</Update>
 <Update label="2026-12-08" tags={["agent-server"]}>
 ## v0.20.0rc6
 
@@ -194,7 +349,7 @@ This minor line is still a release candidate. The last stable release is `0.19.3
 
 ## v0.19
 
-Latest version: `0.19.3`
+Latest version: `0.19.6`
 ### Changes
 
 #### New Features
@@ -230,14 +385,42 @@ Latest version: `0.19.3`
 - Keeps streaming events to live subscribers when Redis reaches its memory limit, frees expired stream entries so Redis recovers on its own, and tells resuming clients about events that could not be stored.
 - Fixes joins of a run that was cancelled before it started, or that had already ended, returning no outcome: a run stream join now ends with the run's error, and `/join` and `/wait` return it as `__error__`.
 - When a run streams subgraphs (`stream_subgraphs=True`), stores the thread's `status`, `values` and `interrupts`, and a webhook's `values`, from the root graph only, the same as for a run that does not stream subgraphs. Before, a subgraph's last checkpoint could become the thread's stored state. While a subgraph waits at an interrupt, `GET /threads/{thread_id}` no longer returns the values that the subgraph's nodes wrote; read them from the paused task's `state` in `GET /threads/{thread_id}/state?subgraphs=true`. Also keeps an interrupt on the thread when its resumed task fails.
+- Fixes an intermittent `PermissionError` when the local dev server starts on Windows.
+- Fixed Agent Server startup failures when BYOC or self-hosted deployments use an organization-scoped LangSmith API key.
 
 #### Security
 - Upgrades the bundled langgraph to 1.2.14 (GHSA-3fx2-cqw9-xr3c) and langgraph-checkpoint-postgres to 3.1.3 (GHSA-6hmw-9432-67qq). Interrupts in run outputs and in `values` and `updates` stream events now include `response_schema` (`null` when unset).
+- Requires cryptography 50 or later; Intel macOS builds the dependency from source.
+- Replaces orjson with meteorjson to address disclosed vulnerabilities. In Agent Server images, code importing orjson now loads meteorjson.
 
 #### General Notes
 - The Agent Server OpenAPI spec is now titled "LangSmith Agent Server".
 
 <Accordion title="v0.19 releases">
+<Update label="2026-12-11" tags={["agent-server"]}>
+## v0.19.6
+
+### Fixes
+- Fixed Agent Server startup failures when BYOC or self-hosted deployments use an organization-scoped LangSmith API key.
+
+</Update>
+<Update label="2026-12-10" tags={["agent-server"]}>
+## v0.19.5
+
+### Fixes
+- Fixes an intermittent `PermissionError` when the local dev server starts on Windows.
+
+### Security
+- Replaces orjson with meteorjson to address disclosed vulnerabilities. In Agent Server images, code importing orjson now loads meteorjson.
+
+</Update>
+<Update label="2026-12-10" tags={["agent-server"]}>
+## v0.19.4
+
+### Security
+- Requires cryptography 50 or later; Intel macOS builds the dependency from source.
+
+</Update>
 <Update label="2026-12-03" tags={["agent-server"]}>
 ## v0.19.3
 
@@ -380,7 +563,7 @@ Latest version: `0.19.3`
 
 ## v0.18
 
-Latest version: `0.18.8`
+Latest version: `0.18.9`
 ### Changes
 
 #### New Features
@@ -476,8 +659,16 @@ Latest version: `0.18.8`
 - Updates locked Vite versions in the JavaScript runtime to patched releases to address a published security advisory.
 - Update the bundled Datadog init binary to address vulnerable dependencies.
 - Update the bundled PostgreSQL driver to address security advisories.
+- Replaces orjson with meteorjson to address disclosed vulnerabilities. In Agent Server images, code importing orjson now loads meteorjson.
 
 <Accordion title="v0.18 releases">
+<Update label="2026-12-10" tags={["agent-server"]}>
+## v0.18.9
+
+### Security
+- Replaces orjson with meteorjson to address disclosed vulnerabilities. In Agent Server images, code importing orjson now loads meteorjson.
+
+</Update>
 <Update label="2026-12-07" tags={["agent-server"]}>
 ## v0.18.8
 
