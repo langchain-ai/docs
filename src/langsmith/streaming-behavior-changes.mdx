@@ -1,0 +1,111 @@
+---
+title: Streaming behavior changes
+sidebarTitle: Streaming behavior changes
+description: Streaming fixes in Agent Server, LangGraph, and LangChain that change what apps receive, who notices each one, and the first release that has it.
+---
+
+Recent releases of [Agent Server](/langsmith/agent-server), [LangGraph](/oss/langgraph/overview), and [LangChain](/oss/langchain/overview) fix bugs in run streams, thread streams, and stream modes. Some of these fixes change what an app receives, even when the app itself has not changed. Use this page to find out why a stream looks different after an upgrade. Each entry says what changed, who notices, and the first release that has the change. Each new release adds its changes to this page.
+
+<Note>
+Agent Server entries name the first stable release with the change. The release candidates of that version have it too, starting with rc1, for example v0.19.0rc1. LangGraph and LangChain entries apply wherever your graph runs, locally or on Agent Server, once it uses that package version or later.
+</Note>
+
+## Agent Server
+
+These changes reach every deployment that runs the listed Agent Server version or later. For every change in a release, see the [Agent Server changelog](/langsmith/agent-server-changelog).
+
+### Run streams end with an `end` event
+
+Run streams now end with an `end` event. Its data holds the run ID and the run's final status. The status is `success` (also when the run stops at an interrupt), `error`, `timeout`, `interrupted` (cancelled), or `rollback` for a stateless run. `POST /threads/{thread_id}/runs/stream`, `POST /runs/stream`, and `GET /threads/{thread_id}/runs/{run_id}/stream` all send it. Thread streams do not.
+
+- **Who notices**: Code that reads run stream chunks, directly or through an SDK, receives one more chunk at the end, with the event `end`. The Python SDK's `version="v2"` stream format leaves it out. Code that takes the last chunk as the run's result, or checks whether the last chunk is an `error` event, needs to skip `end`.
+- **First release**: Agent Server v0.19.0. The [JS development server](/langsmith/cli#dev) sends `end` from `@langchain/langgraph-cli` 1.6.0.
+
+### Joins of an ended run report its outcome
+
+A client that joins a run after it ended, or waits on a run cancelled before it started, now learns how the run ended. This applies to a cancelled run, and to a failed or timed-out run that is still the thread's latest. A run stream join then ends with the same `error` event that a live join gets. The `/join` and `/wait` routes return that error as `__error__`, and so does a cancel with `wait=true` on a pending run. A cancelled run's error is `UserInterrupt`. Before, the join stream closed with no events, and `/join` returned a cancelled run's partial values. A wait on a run cancelled while pending returned `{}`.
+
+- **Who notices**: Apps that join or wait on runs that may already be over, such as a client that reloads its page during a run. Code that reads an empty stream or an empty result as success now gets an error for these runs.
+- **First release**: Agent Server v0.19.0.
+
+### Thread streams announce answered interrupts
+
+Some runs resume with a `Command` that maps [interrupt IDs to resume values](/oss/langgraph/interrupts#handling-multiple-interrupts). For these runs, thread streams now send an `interrupts` event right after the run's `metadata` event. Its data holds the run ID and, under `answered`, the IDs of the interrupts the run answers. Other clients watching the thread can use it to stop showing those interrupts. Thread streams send it in the default `run_modes` mode and in `lifecycle` mode. Run streams and joins never carry it.
+
+- **Who notices**: Clients that read [thread streams](/langsmith/streaming#stream-a-thread) and raise an error on event names they do not know.
+- **First release**: Agent Server v0.19.0.
+
+### Values and updates follow the output schema
+
+For JS graphs, and for Python runs whose `stream_mode` includes [`events`](/langsmith/streaming#stream-events), `values` and `updates` events now carry only the keys in the graph's output schema. For a JS graph, `/runs/wait` also returns only those keys. In the `events` stream, the root graph's `on_chain_end` output follows the output schema too. Python runs without `events` already worked this way, and the thread's state stays the same.
+
+- **Who notices**: Apps that read state keys outside the output schema from these events or from `/runs/wait`. Read those keys from the thread's state instead. A JS graph whose output schema leaves out `messages` also stops getting `messages/complete` in the `messages` stream mode. Its tokens still arrive as `messages/partial`.
+- **First release**: Agent Server v0.19.0.
+
+### Redis keeps every run's stream events
+
+Deployments now store the stream events of every run in Redis for [`RESUMABLE_STREAM_TTL_SECONDS`](/langsmith/env-var-cloud#resumable_stream_ttl_seconds), 120 seconds by default. Before, only runs created with `stream_resumable=True` kept their events, unless [`FF_OPTIMIZED_STREAMING`](/langsmith/env-var-cloud#ff_optimized_streaming) was set to `true`. A client can now rejoin any run with `Last-Event-ID`, and a thread stream opened with `Last-Event-ID: -` replays every run still in that window.
+
+- **Who notices**: Apps that [resume streams](/langsmith/streaming#resume-from-last-event) now get the events of runs that were not created as resumable. Self-hosted deployments need more Redis memory for these events. To size it, see [Size Redis memory for streaming](/langsmith/agent-server-scale#size-redis-memory-for-streaming).
+- **First release**: Agent Server v0.19.0.
+
+### Run joins reject a malformed `Last-Event-ID`
+
+A run join, `GET /threads/{thread_id}/runs/{run_id}/stream`, with a malformed `Last-Event-ID` header now gets a 422 response, as a thread stream already did. Before, the join answered with a 200 response and ended its stream with an `error` event. Run joins and thread streams also send a `gap` event when events meant for the client may be missing. For example, a `Last-Event-ID` older than the oldest stored event gets one.
+
+- **Who notices**: Clients that resume run streams with a stored or hand-built `Last-Event-ID`. A malformed ID now fails the request instead of the stream.
+- **First release**: Agent Server v0.19.0.
+
+### Streams cut by Redis end without an error event
+
+When Redis drops the connection that a run or thread stream reads from, the server now ends the response without an `error` event. The LangGraph SDKs then reconnect with `Last-Event-ID`. Thread streams now send a `Location` header, so they reconnect too. Before, such a stream ended with an `error` event while the run kept going, or, with Redis Pub/Sub, carried on with events missing.
+
+- **Who notices**: Clients that read the SSE response without an SDK, which need to reconnect on their own. Deployments that read streams through Redis Pub/Sub, with [`FF_OPTIMIZED_STREAMING`](/langsmith/env-var-cloud#ff_optimized_streaming) set to `false`, and use Amazon ElastiCache with [IAM authentication](/langsmith/configure-iam-auth). ElastiCache closes those connections after 12 hours, so their open thread streams end and reconnect every 12 hours. A deployment with [custom middleware](/langsmith/custom-middleware) built on Starlette's `BaseHTTPMiddleware` still sends the `error` event.
+- **First release**: Agent Server v0.19.0.
+
+### Timed-out runs end with an error event
+
+A run that exceeds [`BG_JOB_TIMEOUT_SECS`](/langsmith/env-var-cloud#bg_job_timeout_secs) now ends its stream with the same `error` event as a failed run, carrying a `TimeoutError`. Before, its stream ended as if the run had succeeded.
+
+- **Who notices**: Apps with runs that reach the background run timeout, 24 hours by default. Their clients now get an error for these runs.
+- **First release**: Agent Server v0.18.0.
+
+## LangGraph
+
+### Task tokens stream as the calling graph's own
+
+In Python, `messages` and `tools` events from a model or tool called inside an [`@task`](/oss/langgraph/functional-api#task) now belong to the graph that called the task. They stream without `subgraphs=True`, so a Functional API agent's `messages` stream carries its tokens. With `subgraphs=True`, their namespace moves from the calling node's, such as `("workflow:<task_id>",)`, to their graph's own, `()` at the root.
+
+- **Who notices**: Apps that stream a graph whose nodes or entrypoint call tasks, and that route `messages` or `tools` events by namespace. Before, these events arrived only with `subgraphs=True`, under the calling node's namespace.
+- **First release**: `langgraph` 1.2.19.
+
+### LangGraph.js events carry their graph's namespace
+
+In LangGraph.js, `messages` and `tools` events now carry the namespace of the graph that ran them. They no longer end with the segment of the node that made the call. Root tokens have the namespace `[]` instead of one such as `["model:<task_id>"]`. With subgraphs on, Agent Server streams them as `messages` events instead of `messages|model:<task_id>`. Without `subgraphs: true`, events from inside subgraphs no longer stream, though a subgraph node's returned messages still stream whole when the node ends. Events from a model or tool called inside `task()` stream as the calling graph's own.
+
+- **Who notices**: Apps with JS graphs that read the namespace or event name of `messages` or `tools` events. Apps that show a subgraph's tokens as they stream now need `streamSubgraphs: true` when they start the run, as they already did with Python graphs.
+- **First release**: `@langchain/langgraph` 1.6.0.
+
+## LangChain
+
+### Middleware model calls leave the messages and events streams
+
+[`SummarizationMiddleware`](/oss/langchain/middleware/built-in#summarization), [`LLMToolSelectorMiddleware`](/oss/langchain/middleware/built-in#llm-tool-selector), and [`LLMToolEmulator`](/oss/langchain/middleware/built-in#llm-tool-emulator) call a model of their own to write a summary, pick tools, or emulate a tool result. These calls are now tagged [`nostream`](/oss/langgraph/streaming#omit-messages-from-the-stream), so their tokens no longer show up in `stream_mode="messages"` as if the agent wrote them. Agent Server now also leaves runs tagged `nostream` out of the `events` stream mode, as the `messages` mode already did. For JS graphs, it does the same for `langsmith:nostream`. The calls still appear in LangSmith traces, and in `astream_events` when you call it directly.
+
+- **Who notices**: Chat UIs that showed these tokens, and apps that read them from the stream, for example to show a summarization step in progress. On Agent Server, apps that stream `events` also stop seeing their own calls tagged `nostream`. LangChain.js has kept these calls off the `messages` stream since the `langchain` npm package 1.5.6. The JS development server leaves them out of the `events` stream mode from `@langchain/langgraph-cli` 1.8.0.
+- **First release**: `langchain` 1.4.10 for the `messages` stream mode, and Agent Server v0.18.0 for the `events` stream mode.
+
+## JS development server
+
+### Runs on a busy thread wait in the queue
+
+On the JS development server, started with `npx @langchain/langgraph-cli dev`, a run created on a busy thread now waits in the queue. This applies when the request sets no `multitask_strategy`, and matches the [`enqueue`](/langsmith/double-texting#enqueue-default) default on Agent Server. Before, the server rejected the run with a 422 response.
+
+- **Who notices**: Local apps and tests that create a run while the thread is still running another one. To keep the old behavior, set `multitask_strategy` to `reject`.
+- **First release**: `@langchain/langgraph-cli` 1.5.7, which runs `@langchain/langgraph-api` 1.5.7.
+
+## See also
+
+- [Streaming API](/langsmith/streaming)
+- [Agent Server changelog](/langsmith/agent-server-changelog)
+- [LangGraph streaming](/oss/langgraph/streaming)
