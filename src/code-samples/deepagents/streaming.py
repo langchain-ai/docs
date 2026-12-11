@@ -116,6 +116,8 @@ print("✓ streaming-subagent-progress validated")
 # :remove-end:
 
 # :snippet-start: streaming-llm-tokens-py
+from langchain.messages import AIMessage
+
 current_source = ""
 
 for chunk in agent.stream(
@@ -136,15 +138,15 @@ for chunk in agent.stream(
             if subagent_ns != current_source:
                 print(f"\n\n--- [subagent: {subagent_ns}] ---")
                 current_source = subagent_ns
-            if token.content:
-                print(token.content, end="", flush=True)
+            if isinstance(token, AIMessage) and token.text:
+                print(token.text, end="", flush=True)
         else:
             # Token from the main agent
             if "main" != current_source:
                 print("\n\n--- [main agent] ---")
                 current_source = "main"
-            if token.content:
-                print(token.content, end="", flush=True)
+            if isinstance(token, AIMessage) and token.text:
+                print(token.text, end="", flush=True)
 
 print()
 # :snippet-end:
