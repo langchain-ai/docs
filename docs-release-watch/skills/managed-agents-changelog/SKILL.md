@@ -58,7 +58,12 @@ the upstream notes use them. Drop chores and dependency-only noise.
 ```md
 # Managed Agents changelog tracking
 
+## v0.11.0
+- status: skipped
+- reason: Dependency-only bump; no user-facing docs impact.
+
 ## v0.11.1
+- status: shipped
 - linear: https://linear.app/...
 - pr: https://github.com/langchain-ai/docs/pull/...
 ```

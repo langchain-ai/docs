@@ -25,25 +25,31 @@ separate PRs.
    use `changelog_min_age_days` from the registry and return
    `candidates_in_window` **oldest-first** (`selection_policy: oldest_first`).
    Stop if the list is empty.
-3. Walk `candidates_in_window` from oldest to newest. For each tag:
-   - Skip if product memory already tracks that tag as shipped.
-   - Call `check_changelog_has_version` for that product and tag. Skip when
-     `already_documented` is true.
-   - The first remaining tag is the version to curate this run. Ship only that
-     one version (later schedules pick up the next undocumented candidate).
-4. If every candidate is documented or tracked, return
-   `needs_changelog: false` and stop.
-5. Call `get_release_diff` for the chosen tag (omit `base_tag`). Treat commits
-   and changed files as the primary signal.
-6. Call `get_release_notes` as secondary context. Notes are leads, not ground
-   truth. Prefer user-facing Features / Fixes / Breaking changes; drop chores,
-   dependency bumps, and internal-only noise unless they change documented
-   behavior.
-7. Confirm important claims with `get_product_source_file` at the head tag.
-   Build `evidence` that will pass the write-tool verification gate.
-8. Load the matching product skill for format rules (`versioned` vs
+3. Walk `candidates_in_window` from oldest to newest until you find **one**
+   shippable version (or exhaust the list). For each tag:
+   - If product memory already tracks that tag (shipped **or** skipped),
+     continue to the next tag.
+   - Call `check_changelog_has_version` for that product and tag. If
+     `already_documented` is true, continue to the next tag.
+   - Triage whether the release has user-facing items worth a docs entry:
+     call `get_release_diff` (omit `base_tag`) and use `get_release_notes` only
+     as leads. Pure refactors, dependency-only bumps, and chore-only patches
+     are **not** shippable.
+   - If not shippable, append `{ "tag", "version", "reason" }` to
+     `skipped_versions` and **continue** to the next candidate. Do not stop the
+     walk on a rejected version (that would stall newer releases).
+   - If shippable, that tag is the version to curate this run. Stop the walk.
+     Later schedules pick up further undocumented candidates.
+4. If no shippable candidate remains, return `needs_changelog: false` with the
+   full `skipped_versions` list (so the main agent can record them in memory)
+   and stop.
+5. For the chosen shippable tag, confirm important claims with
+   `get_product_source_file` at the head tag. Build `evidence` that will pass
+   the write-tool verification gate.
+6. Load the matching product skill for format rules (`versioned` vs
    `oss-tagged`, section names, mintlify tags).
-9. Return one JSON research report. Do not call Linear or PR tools.
+7. Return one JSON research report. Include every tag you rejected this run
+   under `skipped_versions`. Do not call Linear or PR tools.
 
 ## Research report format
 
@@ -84,6 +90,13 @@ separate PRs.
       }
     ]
   },
+  "skipped_versions": [
+    {
+      "tag": "v0.11.0",
+      "version": "0.11.0",
+      "reason": "Dependency-only bump; no user-facing docs impact."
+    }
+  ],
   "skipped": [
     {
       "name": "chore: bump deps",
@@ -92,6 +105,10 @@ separate PRs.
   ]
 }
 ```
+
+`skipped_versions` is required whenever you reject one or more tags during the
+walk (including when `needs_changelog` is false). The main agent records those
+tags in product memory as skipped so the next run does not stall on them.
 
 For `oss-tagged` products, put user-facing items in `entry.bullets` (and leave
 `sections` empty or omit it). Set `mintlify_tags` from the product registry
@@ -104,14 +121,20 @@ Same as feature docs: prefer `symbol` over `quote`. Quotes must be exact
 substrings from `get_product_source_file`. Never paraphrase release notes into
 `quote`.
 
-Set `needs_changelog` to false when the version is already on the docs page,
-when memory shows it shipped, or when the release has no user-facing items
-worth documenting.
+Set `needs_changelog` to false only when every candidate in the window is
+already documented, already tracked in memory, or was added to
+`skipped_versions` as not worth an entry. Never stop after rejecting a single
+chore-only version while newer candidates remain.
+
+Still recommend no entry for pure refactors or dependency-only bumps; put those
+tags in `skipped_versions` and keep walking.
 
 ## Do not
 
 - Open Linear issues or draft PRs
 - Invent APIs, flags, or behavior that are not in tagged source or the diff
 - Dump the raw GitHub release body into the docs entry
-- Bundle multiple versions into one report
+- Bundle multiple shippable versions into one report (one shippable version per
+  run; skipped versions may be many)
+- Stall the oldest-first walk on a version you judged not worth documenting
 - Recommend a changelog entry for pure refactors or dependency-only bumps

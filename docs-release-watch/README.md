@@ -9,9 +9,9 @@ Two update kinds:
   DOC ticket and one draft PR per feature**.
 - **Changelogs** (`update_kind: changelog`): for eligible published package
   versions (shorter minimum age from the registry, often 1 day), walk
-  candidates **oldest-first**, curate **one `<Update>` entry** for the first
-  version not already documented, and open **one Linear DOC ticket and one
-  draft PR per version**.
+  candidates **oldest-first**, skip chore-only versions in memory, curate
+  **one `<Update>` entry** for the first shippable version, and open **one
+  Linear DOC ticket and one draft PR per shipped version**.
 
 The 30-day cap keeps first runs from backfilling older history.
 

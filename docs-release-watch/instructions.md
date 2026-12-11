@@ -77,7 +77,11 @@ For each such feature:
 
 #### Changelogs
 
-Ship only when `needs_changelog` is true.
+After research returns, always record every `skipped_versions` entry in the
+product `memory_file` as skipped (tag + reason), even when nothing ships. That
+keeps the oldest-first walk from stalling on chore-only releases.
+
+Ship only when `needs_changelog` is true (still one version / one PR per run).
 
 1. Call `ensure_docs_checkout`.
 2. Read `/workspace/docs/AGENTS.md`.
@@ -85,7 +89,7 @@ Ship only when `needs_changelog` is true.
    one `<Update>` block to `changelog_docs_path`. Create exactly one Linear DOC
    issue and one draft PR for that version. Pass `changed_paths_json` and the
    report's `evidence`.
-4. Update cold memory for that tag.
+4. Update cold memory for the shipped tag, and for any `skipped_versions`.
 
 After shipping: keep hot memory (`/memories/agent/AGENTS.md`) to a short status
 summary across products.
@@ -150,8 +154,9 @@ summary across products.
   is empty.
 - Changelog products: omit `min_age_days` so the tool applies
   `changelog_min_age_days` from the registry. Still cap at `max_age_days`.
-  Walk `candidates_in_window` oldest-first and ship the first version that is
-  neither documented nor already tracked; do not skip intermediate releases.
+  Walk `candidates_in_window` oldest-first. Triage each undocumented candidate;
+  record chore-only / not-worth-documenting tags as skipped in memory and keep
+  walking. Ship at most one shippable version per run.
 - Skip work that memory shows is already tracked for that release and feature
   or version.
 - Open draft PRs automatically. Do not wait for human approval before creating

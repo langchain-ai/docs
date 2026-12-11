@@ -62,7 +62,9 @@ Before calling any write tool:
    - Pass the same `evidence_json`
    - Pass `changed_paths_json` with the single `changelog_docs_path` (and the
      wrapper page only if you truly edited it)
-7. Record the tag, Linear URL, and PR URL in the product `memory_file`.
+7. Record the shipped tag, Linear URL, and PR URL in the product `memory_file`.
+   Also append every `skipped_versions` entry from the research report as
+   `status: skipped` with the reason, so the next run does not re-triage them.
    Only treat the ship as successful when both tools returned a `url`.
 
 ## If evidence verification fails
