@@ -177,19 +177,18 @@ if __name__ == "__main__":
     )
     assert _assistant_text(basic_result).strip()
 
-    interrupt_stream = _interrupt_supervisor.stream_events(
+    paused = _interrupt_supervisor.invoke(
         {"messages": [{"role": "user", "content": "Preview enrichment for doc-123"}]},
         config=_interrupt_config,
-        version="v3",
+        version="v2",
     )
-    _ = interrupt_stream.output
-    assert interrupt_stream.interrupted, "Expected interrupt from preview_tool"
-    resumed = _interrupt_supervisor.stream_events(
+    assert paused.interrupts, "Expected interrupt from preview_tool"
+    resumed = _interrupt_supervisor.invoke(
         Command(resume=external_result),
         config=_interrupt_config,
-        version="v3",
+        version="v2",
     )
-    assert _assistant_text(resumed.output).strip()
+    assert _assistant_text(resumed.value).strip()
 
     nested_result = top_supervisor.invoke(
         {"messages": [{"role": "user", "content": "I need help with a refund."}]},
