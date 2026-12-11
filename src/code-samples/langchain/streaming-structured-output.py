@@ -1,8 +1,8 @@
-# :snippet-start: event-streaming-structured-output-py
-from pydantic import BaseModel, Field
-
+# :snippet-start: streaming-structured-output-py
 from langchain.agents import create_agent
 from langchain.agents.structured_output import ToolStrategy
+from langchain.messages import AIMessageChunk
+from pydantic import BaseModel, Field
 
 
 class ContactInfo(BaseModel):
@@ -18,7 +18,8 @@ agent = create_agent(
     response_format=ToolStrategy(ContactInfo),
 )
 
-stream = agent.stream_events(
+structured_response = None
+for chunk in agent.stream(
     {
         "messages": [
             {
@@ -27,21 +28,24 @@ stream = agent.stream_events(
             }
         ]
     },
-    version="v3",
-)
+    stream_mode=["messages", "values"],
+    version="v2",
+):
+    if chunk["type"] == "messages":
+        token, _metadata = chunk["data"]
+        if isinstance(token, AIMessageChunk):
+            for tool_chunk in token.tool_call_chunks or []:
+                print(tool_chunk.get("args") or "")
+    elif chunk["type"] == "values":
+        structured_response = chunk["data"].get("structured_response")
 
-for message in stream.messages:
-    for chunk in message.tool_calls:
-        print(chunk)
-
-print(stream.output["structured_response"])
+print(structured_response)
 # :snippet-end:
 
 # :remove-start:
 if __name__ == "__main__":
-    structured_response = stream.output["structured_response"]
     assert isinstance(structured_response, ContactInfo), structured_response
     assert structured_response.name.strip(), structured_response
     assert "@" in structured_response.email, structured_response
-    print("✓ event streaming structured output reads validated response")
+    print("✓ streaming structured output reads validated response")
 # :remove-end:

@@ -1,4 +1,4 @@
-// :snippet-start: event-streaming-structured-output-js
+// :snippet-start: streaming-structured-output-js
 import { createAgent, toolStrategy } from "langchain";
 import * as z from "zod";
 
@@ -13,7 +13,12 @@ const agent = createAgent({
   responseFormat: toolStrategy(ContactInfo),
 });
 
-const stream = await agent.streamEvents(
+let structuredResponse:
+  | z.infer<typeof ContactInfo>
+  | null
+  | undefined = null;
+
+for await (const [streamMode, chunk] of await agent.stream(
   {
     messages: [
       {
@@ -22,31 +27,22 @@ const stream = await agent.streamEvents(
       },
     ],
   },
-  { version: "v3" },
-);
-
-for await (const message of stream.messages) {
-  for await (const event of message) {
-    if (event.event !== "content-block-delta") {
-      continue;
+  { streamMode: ["messages", "values"] },
+)) {
+  if (streamMode === "messages") {
+    const [token] = chunk;
+    for (const toolChunk of token.tool_call_chunks ?? []) {
+      console.log(toolChunk.args ?? "");
     }
-    if (event.delta.type === "tool-call-delta") {
-      console.log(event.delta.args);
-    } else if (
-      event.delta.type === "block-delta" &&
-      event.delta.fields.type === "tool_call_chunk"
-    ) {
-      console.log(event.delta.fields.args);
-    }
+  } else if (streamMode === "values") {
+    structuredResponse = chunk.structuredResponse;
   }
 }
 
-const finalState = await stream.output;
-console.log(finalState.structuredResponse);
+console.log(structuredResponse);
 // :snippet-end:
 
 // :remove-start:
-const structuredResponse = finalState.structuredResponse;
 if (!structuredResponse?.name?.trim()) {
   throw new Error(
     `expected structured name, got ${JSON.stringify(structuredResponse)}`,
@@ -57,5 +53,5 @@ if (!structuredResponse.email?.includes("@")) {
     `expected structured email, got ${JSON.stringify(structuredResponse)}`,
   );
 }
-console.log("✓ event streaming structured output reads validated response");
+console.log("✓ streaming structured output reads validated response");
 // :remove-end:
