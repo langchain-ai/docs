@@ -356,15 +356,12 @@ if __name__ == "__main__":
         # :snippet-start: langgraph-sql-agent-stream-agent-py
         question = "Which genre on average has the longest tracks?"
 
-        stream = agent.stream_events(
+        for step in agent.stream(
             {"messages": [{"role": "user", "content": question}]},
-            version="v3",
-        )
-        for message in stream.messages:
-            for token in message.text:
-                print(token, end="", flush=True)
-
-        final_state = stream.output
+            stream_mode="values",
+            version="v2",
+        ):
+            step["data"]["messages"][-1].pretty_print()
         # :snippet-end:
 
         # :snippet-start: langgraph-sql-agent-hitl-assemble-py
@@ -404,38 +401,38 @@ if __name__ == "__main__":
         # :snippet-start: langgraph-sql-agent-hitl-stream-py
         question = "Which genre on average has the longest tracks?"
 
-        stream = agent.stream_events(
+        for step in agent.stream(
             {"messages": [{"role": "user", "content": question}]},
             config,
-            version="v3",
-        )
-        for message in stream.messages:
-            for token in message.text:
-                print(token, end="", flush=True)
-        if stream.interrupted:
-            action = stream.interrupts[0]
-            print("INTERRUPTED:")
-            for request in action.value:
-                print(json.dumps(request, indent=2))
+            stream_mode="values",
+            version="v2",
+        ):
+            if step["interrupts"]:
+                action = step["interrupts"][0]
+                print("INTERRUPTED:")
+                for request in action.value:
+                    print(json.dumps(request, indent=2))
+            else:
+                step["data"]["messages"][-1].pretty_print()
         # :snippet-end:
 
         # :snippet-start: langgraph-sql-agent-hitl-resume-py
         from langgraph.types import Command
 
-        stream = agent.stream_events(
+        for step in agent.stream(
             Command(resume={"type": "accept"}),
             # Command(resume={"type": "edit", "args": {"query": "..."}}),
             config,
-            version="v3",
-        )
-        for message in stream.messages:
-            for token in message.text:
-                print(token, end="", flush=True)
-        if stream.interrupted:
-            action = stream.interrupts[0]
-            print("INTERRUPTED:")
-            for request in action.value:
-                print(json.dumps(request, indent=2))
+            stream_mode="values",
+            version="v2",
+        ):
+            if step["interrupts"]:
+                action = step["interrupts"][0]
+                print("INTERRUPTED:")
+                for request in action.value:
+                    print(json.dumps(request, indent=2))
+            else:
+                step["data"]["messages"][-1].pretty_print()
         # :snippet-end:
 
     print("✓ langgraph-sql-agent")

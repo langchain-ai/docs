@@ -337,7 +337,7 @@ The agent stage processes text transcripts through a LangChain [agent](/oss/lang
 
 ### Key concepts
 
-**Streaming Responses**: The agent uses [`stream_events(version="v3")`](/oss/langchain/streaming) with `stream.messages` to emit response tokens as they are generated, rather than waiting for the complete response. This enables the TTS stage to begin synthesis immediately.
+**Streaming Responses**: The agent streams in [`messages` mode](/oss/langchain/streaming#llm-tokens) to emit response tokens as they are generated, rather than waiting for the complete response. This enables the TTS stage to begin synthesis immediately.
 
 **Conversation Memory**: A [checkpointer](/oss/langchain/short-term-memory) maintains conversation state across turns using a unique thread ID. This allows the agent to reference previous exchanges in the conversation.
 
@@ -347,7 +347,7 @@ The agent stage processes text transcripts through a LangChain [agent](/oss/lang
 ```python
 from langchain_core.utils.uuid import uuid7
 from langchain.agents import create_agent
-from langchain.messages import HumanMessage
+from langchain.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 # Define agent tools
@@ -389,23 +389,25 @@ async def agent_stream(
         # Process final transcripts through the agent
         if event.type == "stt_output":
             # Stream agent response with conversation context
-            stream = await agent.astream_events(
+            stream = agent.astream(
                 {"messages": [HumanMessage(content=event.transcript)]},
                 {"configurable": {"thread_id": thread_id}},
-                version="v3",
+                stream_mode="messages",
+                version="v2",
             )
 
             # Yield agent response chunks as they arrive
-            async for message in stream.messages:
-                async for token in message.text:
-                    yield AgentChunkEvent.create(token)
+            async for chunk in stream:
+                message, _ = chunk["data"]
+                if isinstance(message, AIMessage) and message.text:
+                    yield AgentChunkEvent.create(message.text)
 ```
 :::
 
 :::js
 ```typescript
 import { createAgent } from "langchain";
-import { HumanMessage } from "@langchain/core/messages";
+import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import { MemorySaver } from "@langchain/langgraph";
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
@@ -462,18 +464,18 @@ async function* agentStream(
 
     // Process final transcripts through the agent
     if (event.type === "stt_output") {
-      const stream = await agent.streamEvents(
+      const stream = await agent.stream(
         { messages: [new HumanMessage(event.transcript)] },
         {
           configurable: { thread_id: threadId },
-          version: "v3",
+          streamMode: "messages",
         }
       );
 
       // Yield agent response chunks as they arrive
-      for await (const message of stream.messages) {
-        for await (const token of message.text) {
-          yield { type: "agent_chunk", text: token, ts: Date.now() };
+      for await (const [message] of stream) {
+        if (AIMessage.isInstance(message) && message.text) {
+          yield { type: "agent_chunk", text: message.text, ts: Date.now() };
         }
       }
     }

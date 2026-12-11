@@ -234,27 +234,36 @@ result = agent.invoke(
 assert _tool_results(result.value)["execute_sql"] == ("success", "Deleted 42 rows")
 
 config = {"configurable": {"thread_id": "3"}}
-stream = agent.stream_events(
-    {"messages": [{"role": "user", "content": "Archive old orders, then delete them."}]},
-    config=config,
-    version="v3",
-)
-for message in stream.messages:
-    for token in message.text:
-        pass
-assert stream.interrupted
 # :remove-end:
 
 # :snippet-start: hitl-per-call-stream-py
-decisions = {interrupt.id: {"type": "approve"} for interrupt in stream.interrupts}
-stream = agent.stream_events(Command(resume=decisions), config=config, version="v3")
-for message in stream.messages:
-    for token in message.text:
-        print(token, end="", flush=True)
+interrupts = []
+for chunk in agent.stream(
+    {"messages": [{"role": "user", "content": "Archive old orders, then delete them."}]},
+    config=config,
+    stream_mode=["updates", "messages"],
+    version="v2",
+):
+    if chunk["type"] == "updates" and "__interrupt__" in chunk["data"]:
+        interrupts.extend(chunk["data"]["__interrupt__"])
+
+decisions = {interrupt.id: {"type": "approve"} for interrupt in interrupts}
+for chunk in agent.stream(
+    Command(resume=decisions),
+    config=config,
+    stream_mode=["updates", "messages"],
+    version="v2",
+):
+    if chunk["type"] == "messages":
+        token, metadata = chunk["data"]
+        if token.text:
+            print(token.text, end="", flush=True)
 # :snippet-end:
 
 # :remove-start:
-assert not stream.interrupted
-assert _tool_results(stream.output)["execute_sql"] == ("success", "Deleted 42 rows")
+assert sorted(i.value["name"] for i in interrupts) == ["execute_sql", "write_file"]
+final_state = agent.get_state(config)
+assert not final_state.interrupts
+assert _tool_results(final_state.values)["execute_sql"] == ("success", "Deleted 42 rows")
 print("✓ per-call interrupts: invoke, resume by ID, invalid answer, streaming")
 # :remove-end:

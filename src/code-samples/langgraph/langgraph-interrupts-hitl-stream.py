@@ -39,47 +39,46 @@ def display_streaming_content(content: str) -> None:
     pass
 
 
+questions: list[object] = []
+
+
 def get_user_input(interrupt_info: object) -> str:
+    questions.append(interrupt_info)
     return "ok"
 # :remove-end:
 
 # :snippet-start: langgraph-interrupts-hitl-stream-py
+from langchain.messages import AIMessage
 from langgraph.types import Command
 
 stream_input: dict | Command = initial_input
 
 while True:
-    stream = graph.stream_events(stream_input, config=config, version="v3")
+    interrupts = ()
+    for chunk in graph.stream(
+        stream_input,
+        config=config,
+        stream_mode=["messages", "values"],
+        subgraphs=True,
+        version="v2",
+    ):
+        if chunk["type"] == "messages":
+            message, _ = chunk["data"]
+            if isinstance(message, AIMessage) and message.text:
+                display_streaming_content(message.text)
+        elif chunk["type"] == "values" and chunk["interrupts"]:
+            interrupts = chunk["interrupts"]
 
-    # Stream LLM message chunks (including any in subgraphs) as they arrive.
-    for message in stream.messages:
-        for token in message.text:
-            display_streaming_content(token)
-
-    # After the run finishes (or pauses), check for interrupts and resume.
-    if not stream.interrupted:
-        final_state = stream.output
+    if not interrupts:
         break
 
-    interrupt_info = stream.interrupts[0].value
-    user_response = get_user_input(interrupt_info)
+    user_response = get_user_input(interrupts[0].value)
     stream_input = Command(resume=user_response)
 # :snippet-end:
 
 # :remove-start:
 if __name__ == "__main__":
-    test_config = {"configurable": {"thread_id": "stream-test"}}
-    stream_input: dict | Command = {}
-    resume_rounds = 0
-    while True:
-        test_stream = graph.stream_events(stream_input, config=test_config, version="v3")
-        _ = list(test_stream.messages)
-        if not test_stream.interrupted:
-            final = test_stream.output
-            break
-        stream_input = Command(resume="ok")
-        resume_rounds += 1
-    assert resume_rounds == 2
-    assert final["done"]
+    assert questions == ["first question", "second question"], questions
+    assert graph.get_state(config).values["done"]
     print("✓ langgraph-interrupts-hitl-stream")
 # :remove-end:

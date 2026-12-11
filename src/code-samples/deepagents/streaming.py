@@ -4,7 +4,7 @@
 from deepagents import create_deep_agent
 
 agent = create_deep_agent(
-    model="google_genai:gemini-4-hydrogen",
+    model="openai:gpt-6.1-sol",
     system_prompt="You are a helpful research assistant",
     subagents=[
         {
@@ -50,11 +50,11 @@ for chunk in agent.stream(
         )
 
         if is_subagent:
-            # Extract the tool call ID from the namespace
-            tool_call_id = next(
+            # The ID of the tools node task, not the task tool call ID
+            task_id = next(
                 s.split(":")[1] for s in chunk["ns"] if s.startswith("tools:")
             )
-            print(f"Subagent {tool_call_id}: {chunk['data']}")
+            print(f"Subagent {task_id}: {chunk['data']}")
         else:
             print(f"Main agent: {chunk['data']}")
 # :snippet-end:
@@ -67,7 +67,7 @@ print("✓ streaming-namespaces validated")
 from deepagents import create_deep_agent
 
 agent = create_deep_agent(
-    model="google_genai:gemini-4-hydrogen",
+    model="openai:gpt-6.1-sol",
     system_prompt=(
         "You are a project coordinator with no research knowledge. "
         "For every user request, you must call the task() tool with "
@@ -116,6 +116,8 @@ print("✓ streaming-subagent-progress validated")
 # :remove-end:
 
 # :snippet-start: streaming-llm-tokens-py
+from langchain.messages import AIMessage
+
 current_source = ""
 
 for chunk in agent.stream(
@@ -136,15 +138,15 @@ for chunk in agent.stream(
             if subagent_ns != current_source:
                 print(f"\n\n--- [subagent: {subagent_ns}] ---")
                 current_source = subagent_ns
-            if token.content:
-                print(token.content, end="", flush=True)
+            if isinstance(token, AIMessage) and token.text:
+                print(token.text, end="", flush=True)
         else:
             # Token from the main agent
             if "main" != current_source:
                 print("\n\n--- [main agent] ---")
                 current_source = "main"
-            if token.content:
-                print(token.content, end="", flush=True)
+            if isinstance(token, AIMessage) and token.text:
+                print(token.text, end="", flush=True)
 
 print()
 # :snippet-end:
@@ -299,7 +301,7 @@ def analyze_data(topic: str) -> str:
 
 
 agent = create_deep_agent(
-    model="google_genai:gemini-4-hydrogen",
+    model="openai:gpt-6.1-sol",
     system_prompt=(
         "You are a coordinator. For any analysis request, you MUST delegate "
         "to the analyst subagent using the task tool. Never try to answer directly. "

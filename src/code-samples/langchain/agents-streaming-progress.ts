@@ -14,7 +14,7 @@ const agent = createAgent({
 });
 // :remove-end:
 // :snippet-start: agents-streaming-progress-js
-const stream = await agent.streamEvents(
+for await (const chunk of await agent.stream(
   {
     messages: [
       {
@@ -23,12 +23,10 @@ const stream = await agent.streamEvents(
       },
     ],
   },
-  { version: "v3" },
-);
-
-for await (const snapshot of stream.values) {
-  // Each snapshot contains the full state at that point
-  const latestMessage = snapshot.messages.at(-1);
+  { streamMode: "values" },
+)) {
+  // Each chunk contains the full state at that point
+  const latestMessage = chunk.messages.at(-1);
   if (latestMessage?.content) {
     if (latestMessage.type === "human") {
       console.log(`User: ${latestMessage.content}`);
@@ -44,8 +42,8 @@ for await (const snapshot of stream.values) {
 
 // :remove-start:
 async function main() {
-  const collected: unknown[] = [];
-  const testStream = await agent.streamEvents(
+  const snapshots: Array<{ messages: Array<{ type: string }> }> = [];
+  for await (const chunk of await agent.stream(
     {
       messages: [
         {
@@ -54,22 +52,14 @@ async function main() {
         },
       ],
     },
-    { version: "v3" },
-  );
-  await Promise.all([
-    (async () => {
-      for await (const snapshot of testStream.values) {
-        collected.push(snapshot);
-      }
-    })(),
-    testStream.output,
-  ]);
-  if (collected.length === 0) {
-    throw new Error("expected at least one stream values snapshot");
+    { streamMode: "values" },
+  )) {
+    snapshots.push(chunk);
   }
-  console.log(
-    "✓ agents streaming progress (streamEvents v3) emits value snapshots",
-  );
+  if (snapshots.at(-1)?.messages.at(-1)?.type !== "ai") {
+    throw new Error("expected the last state snapshot to end with an AI message");
+  }
+  console.log("✓ agents streaming progress emits a state snapshot per step");
 }
 
 main();

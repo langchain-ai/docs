@@ -45,18 +45,18 @@ graph = (
 )
 
 initial_state: State = {"topic": "AI", "answer": "", "notes": ""}
-stream = graph.stream_events(initial_state, version="v3")
+stream = graph.stream(initial_state, stream_mode="messages", version="v2")
 
 # :remove-start:
-# Drain the stream; v3 stream.messages yields only tokens from un-tagged models,
-# so the internal_notes node (tagged nostream) should not appear.
-message_count = 0
-for message in stream.messages:
-    message_count += 1
-# At least one message (from stream_model) should be present
-assert message_count >= 1, "Expected at least one streamed message from stream_model"
-final_state = stream.output
-assert final_state["answer"], "Expected a non-empty answer in the final state"
+streamed_nodes: list[str] = []
+for chunk in stream:
+    msg, metadata = chunk["data"]
+    if msg.content:
+        streamed_nodes.append(metadata["langgraph_node"])
+assert "write_answer" in streamed_nodes, streamed_nodes
+assert "internal_notes" not in streamed_nodes, (
+    "No tokens from the nostream model should appear in the stream"
+)
 
 if __name__ == "__main__":
     print("\n✓ nostream tag example works as expected")

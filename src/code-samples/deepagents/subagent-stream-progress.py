@@ -4,6 +4,7 @@
 from deepagents import (
     create_deep_agent
 )
+from langchain.messages import AIMessage
 
 agent = create_deep_agent(
     model="openai:gpt-6.1-sol",
@@ -28,7 +29,11 @@ agent = create_deep_agent(
 )
 
 if __name__ == "__main__":
-    stream = agent.stream_events(
+    # :remove-start:
+    agent_names = set()
+    # :remove-end:
+    current_agent = None
+    for chunk in agent.stream(
         {
             "messages": [
                 {
@@ -37,30 +42,27 @@ if __name__ == "__main__":
                 }
             ]
         },
-        version="v3",
-    )
-
-    coordinator_messages: list[str] = []
-    subagent_handles = []
-
-    for name, item in stream.interleave("messages", "subagents"):
-        if name == "messages":
-            print("[coordinator]", item.text)
-            coordinator_messages.append(item.text)
-        else:
-            print(f"[{item.name}] started")
-            subagent_handles.append(item)
-            for message in item.messages:
-                print(f"[{item.name}]", message.text)
-            print(f"[{item.name}] status: {item.status}")
+        stream_mode="messages",
+        subgraphs=True,
+        version="v2",
+    ):
+        token, metadata = chunk["data"]
+        if not isinstance(token, AIMessage) or not token.text:
+            continue
+        agent_name = metadata.get("lc_agent_name")
+        if agent_name != current_agent:
+            current_agent = agent_name
+            print(f"\n[{agent_name}] ", end="")
+        print(token.text, end="", flush=True)
+        # :remove-start:
+        agent_names.add(agent_name)
+        # :remove-end:
 # :snippet-end:
 
 # :remove-start:
-    assert len(coordinator_messages) > 0, "expected coordinator messages"
-    assert len(subagent_handles) > 0, (
-        "expected at least one subagent handle; "
-        "ensure the coordinator delegates via task()"
+    assert {"main-agent", "research-agent"} <= agent_names, (
+        "expected tokens from the coordinator and the research-agent subagent, "
+        f"got {agent_names}"
     )
-    assert subagent_handles[0].name == "research-agent"
-    print("✓ subagent stream progress sample completed")
+    print("\n✓ subagent stream progress sample completed")
 # :remove-end:

@@ -50,7 +50,15 @@ When `subgraphs` is enabled, each streaming event includes a **namespace** that 
 | Namespace | Source |
 | --------- | ------ |
 | `()` (empty) | Main agent |
-| `("tools:abc123",)` | A subagent spawned by the main agent's `task` tool call `abc123` |
+| `("tools:<task_id>",)` | A subagent started by the main agent's `task` tool. `<task_id>` is the ID of the `tools` node task that ran the tool, not the tool call ID. |
+
+:::python
+To find the `task` tool call that started a subagent, read `lc_subagent_tool_call_id` from the metadata of the subagent's `messages` chunks. Requires `deepagents>=0.7.33`.
+:::
+
+:::js
+To find the `task` tool call that started a subagent, read `lc_subagent_tool_call_id` from the metadata of the subagent's `messages` chunks. Requires `deepagents>=1.16.4`.
+:::
 
 :::python
 Within each update chunk, the dict keys are [graph node names](#inspect-graph-nodes) such as `tools` and the model node (`model`).
@@ -85,8 +93,6 @@ With `stream_mode="updates"`, each chunk is keyed by node name, so you need thos
 :::js
 With `streamMode: "updates"`, each chunk is keyed by node name, so you need those names to filter or render progress.
 :::
-
-Prefer [event streaming](/oss/deepagents/event-streaming) when you do not need the raw update keys.
 
 To list the nodes for your agent configuration:
 
@@ -132,14 +138,17 @@ Use `stream_mode="updates"` to track subagent progress as each step completes. T
 <StreamingSubagentProgressPy />
 
 ```shell title="Output"
+[main agent] step: PatchToolCallsMiddleware.before_agent
 [main agent] step: model
-  [tools:call_abc123] step: model
-  [tools:call_abc123] step: tools
-  [tools:call_abc123] step: model
+  [tools:<task_id>] step: PatchToolCallsMiddleware.before_agent
+  [tools:<task_id>] step: model
+  [tools:<task_id>] step: tools
+  [tools:<task_id>] step: model
 
 Subagent complete: task
   Result: ## AI Safety Report...
 [main agent] step: model
+[main agent] step: _ParentNotifierMiddleware.after_agent
 ```
 :::
 
@@ -147,14 +156,19 @@ Subagent complete: task
 <StreamingSubagentProgressJs />
 
 ```shell title="Output"
+[main agent] step: FilesystemMiddleware.before_agent
+[main agent] step: patchToolCallsMiddleware.before_agent
 [main agent] step: model_request
-  [tools:call_abc123] step: model_request
-  [tools:call_abc123] step: tools
-  [tools:call_abc123] step: model_request
+  [tools:<task_id>] step: FilesystemMiddleware.before_agent
+  [tools:<task_id>] step: patchToolCallsMiddleware.before_agent
+  [tools:<task_id>] step: model_request
+  [tools:<task_id>] step: tools
+  [tools:<task_id>] step: model_request
 
 Subagent complete: task
   Result: ## AI Safety Report...
 [main agent] step: model_request
+[main agent] step: parentNotifierMiddleware.after_agent
 ```
 :::
 
@@ -196,9 +210,9 @@ Use `config.writer` inside your subagent tools to emit custom progress events:
 <StreamingCustomUpdatesPy />
 
 ```shell title="Output"
-[tools:call_abc123] {'status': 'starting', 'topic': 'customer satisfaction trends', 'progress': 0}
-[tools:call_abc123] {'status': 'analyzing', 'progress': 50}
-[tools:call_abc123] {'status': 'complete', 'progress': 100}
+[tools:<task_id>] {'status': 'starting', 'topic': 'customer satisfaction trends', 'progress': 0}
+[tools:<task_id>] {'status': 'analyzing', 'progress': 50}
+[tools:<task_id>] {'status': 'complete', 'progress': 100}
 ```
 :::
 
@@ -206,9 +220,13 @@ Use `config.writer` inside your subagent tools to emit custom progress events:
 <StreamingCustomUpdatesJs />
 
 ```shell title="Output"
-[tools:call_abc123] { status: 'fetching', progress: 0 }
-[tools:call_abc123] { status: 'analyzing', progress: 50 }
-[tools:call_abc123] { status: 'complete', progress: 100 }
+[tools:<task_id>] {
+  status: 'starting',
+  topic: 'customer satisfaction trends',
+  progress: 0
+}
+[tools:<task_id>] { status: 'analyzing', progress: 50 }
+[tools:<task_id>] { status: 'complete', progress: 100 }
 ```
 :::
 
@@ -248,14 +266,15 @@ from langchain_core.utils.uuid import uuid7
 
 config = {"configurable": {"thread_id": str(uuid7())}}
 
-for mode, data in agent.stream(
+for chunk in agent.stream(
     {"messages": [{"role": "user", "content": "Delete temp.txt"}]},
     stream_mode=["messages", "updates"],
+    version="v2",
     config=config,
 ):
-    if mode == "updates" and isinstance(data, dict):
-        if "__interrupt__" in data:  # [!code highlight]
-            for interrupt_obj in data["__interrupt__"]:
+    if chunk["type"] == "updates" and isinstance(chunk["data"], dict):
+        if "__interrupt__" in chunk["data"]:  # [!code highlight]
+            for interrupt_obj in chunk["data"]["__interrupt__"]:
                 print(f"Approval needed: {interrupt_obj.value}")
 ```
 :::
@@ -295,7 +314,7 @@ Without `subgraphs`, a single mode yields `data` directly, and multiple modes yi
 
 <StreamingChunkShapesPy />
 
-LangGraph 1.1 and later also support a unified `version="v2"` `StreamPart` dict format. See [Stream output format (v2)](/oss/langgraph/streaming#stream-output-format-v2). Deep Agents examples on this page use the tuple format, which matches the LangGraph version Deep Agents currently depends on.
+LangGraph 1.1 and later also support a unified `StreamPart` dict format: pass `version="v2"`, as the examples on this page do. See [Stream output format (v2)](/oss/langgraph/streaming#stream-output-format-v2).
 :::
 
 :::js
@@ -313,7 +332,7 @@ Without `subgraphs`, a single mode yields `data` directly, and multiple modes yi
 
 ## Related
 
-- [Human-in-the-loop](/oss/deepagents/human-in-the-loop)—Configure approval workflows for sensitive tool operations
-- [Subagents](/oss/deepagents/subagents)—Configure and use subagents with Deep Agents
-- [Frontend streaming](/oss/deepagents/frontend/overview)—Build React UIs with @[`useStream`] for Deep Agents
-- [LangChain Event Streaming](/oss/langchain/event-streaming)—General streaming concepts with LangChain agents
+- [Human-in-the-loop](/oss/deepagents/human-in-the-loop): Configure approval workflows for sensitive tool operations
+- [Subagents](/oss/deepagents/subagents): Configure and use subagents with Deep Agents
+- [Frontend streaming](/oss/deepagents/frontend/overview): Build React UIs with @[`useStream`] for Deep Agents
+- [LangChain streaming](/oss/langchain/streaming): General streaming concepts with LangChain agents
