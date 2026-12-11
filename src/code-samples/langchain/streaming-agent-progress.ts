@@ -25,62 +25,77 @@ const agent = createAgent({
 
 const config = { configurable: { thread_id: uuid7() } };
 
-const stream = await agent.streamEvents(
+for await (const chunk of await agent.stream(
   { messages: [{ role: "user", content: "what is the weather in sf" }] },
-  { ...config, version: "v3" },
-);
-await Promise.all([
-  (async () => {
-    for await (const message of stream.messages) {
-      for await (const token of message.text) {
-        process.stdout.write(token);
-      }
-    }
-  })(),
-  (async () => {
-    for await (const call of stream.toolCalls) {
-      console.log(`\nTool call: ${call.name}(${JSON.stringify(call.input)})`);
-      console.log(`Tool result: ${await call.output}`);
-    }
-  })(),
-]);
-
-const finalState = await stream.output;
-// Tool call: get_weather({"city":"San Francisco"})
-// Tool result: [object ToolMessage]
-// According to the data I have, the weather in San Francisco is always sunny! Would you like current conditions or a short forecast for today or the next few days?
+  { ...config, streamMode: "updates" },
+)) {
+  const [step, content] = Object.entries(chunk)[0];
+  console.log(`step: ${step}`);
+  console.log(`content: ${JSON.stringify(content, null, 2)}`);
+}
+/**
+ * step: model_request
+ * content: {
+ *   "messages": [
+ *     {
+ *       "kwargs": {
+ *         // ...
+ *         "tool_calls": [
+ *           {
+ *             "name": "get_weather",
+ *             "args": {
+ *               "city": "San Francisco"
+ *             },
+ *             "type": "tool_call",
+ *             "id": "call_0qLS2Jp3MCmaKJ5MAYtr4jJd"
+ *           }
+ *         ],
+ *         // ...
+ *       }
+ *     }
+ *   ]
+ * }
+ * step: tools
+ * content: {
+ *   "messages": [
+ *     {
+ *       "kwargs": {
+ *         "content": "The weather in San Francisco is always sunny!",
+ *         "name": "get_weather",
+ *         // ...
+ *       }
+ *     }
+ *   ]
+ * }
+ * step: model_request
+ * content: {
+ *   "messages": [
+ *     {
+ *       "kwargs": {
+ *         "content": "The latest update says: The weather in San Francisco is always sunny!\n\nIf you'd like real-time details (current temperature, humidity, wind, and today's forecast), I can pull the latest data for you. Want me to fetch that?",
+ *         // ...
+ *       }
+ *     }
+ *   ]
+ * }
+ */
 // :snippet-end:
 
 // :remove-start:
 async function main() {
-  let messagesSeen = 0;
-  const stream = await agent.streamEvents(
+  const steps: string[] = [];
+  for await (const chunk of await agent.stream(
     { messages: [{ role: "user", content: "what is the weather in sf" }] },
-    {
-      configurable: { thread_id: uuid7() },
-      version: "v3",
-    },
-  );
-  await Promise.all([
-    (async () => {
-      for await (const message of stream.messages) {
-        messagesSeen += 1;
-        for await (const _ of message.text) {
-          // Drain text deltas.
-        }
-      }
-    })(),
-    (async () => {
-      for await (const call of stream.toolCalls) {
-        await call.output;
-      }
-    })(),
-    stream.output,
-  ]);
-  if (messagesSeen === 0) {
-    throw new Error("expected at least one streamed message");
+    { configurable: { thread_id: uuid7() }, streamMode: "updates" },
+  )) {
+    steps.push(...Object.keys(chunk));
   }
-  console.log("✓ streaming agent progress (streamEvents v3) uses typed projections");
+  if (!steps.includes("model_request") || !steps.includes("tools")) {
+    throw new Error(
+      `expected model_request and tools steps, got ${steps.join(", ")}`,
+    );
+  }
+  console.log("✓ streaming agent progress emits one update per agent step");
 }
 
 main();

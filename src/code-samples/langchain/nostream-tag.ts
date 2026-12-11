@@ -67,20 +67,23 @@ const graph = new StateGraph(State)
   .addEdge("writeAnswer", "internal_notes")
   .compile();
 
-const stream = await graph.streamEvents(
+const stream = await graph.stream(
   { topic: "AI", answer: "", notes: "" },
-  { version: "v3" },
+  { streamMode: "messages" },
 );
 // :snippet-end:
 
 // :remove-start:
 const streamedNodes: string[] = [];
-for await (const message of stream.messages) {
-  if (message.node) {
-    streamedNodes.push(message.node);
+for await (const [msg, metadata] of stream) {
+  if (msg.content) {
+    streamedNodes.push(metadata.langgraph_node);
   }
 }
 
+if (!streamedNodes.includes("writeAnswer")) {
+  throw new Error(`Expected tokens from writeAnswer, got ${streamedNodes}`);
+}
 if (streamedNodes.includes("internal_notes")) {
   throw new Error(
     "No tokens from the nostream model should appear in the stream",
