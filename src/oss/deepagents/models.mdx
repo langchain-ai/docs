@@ -57,6 +57,8 @@ The [Deep Agents eval suite](https://github.com/langchain-ai/deepagents/tree/mai
 
 For more information, see the [Eval runs](https://github.com/langchain-ai/deepagents/actions/workflows/evals.yml).
 
+To see how Deep Agents compares with other harnesses on the same models, see [Benchmarks](/oss/deepagents/benchmarks).
+
 ## Configure model parameters
 
 :::python
@@ -108,13 +110,13 @@ See [Profiles](/oss/deepagents/profiles) for the full field list, merge semantic
 
 ### OpenAI and the Responses API
 
-When you pass an `openai:...` string as the model, Deep Agents uses the built-in OpenAI [provider profile](/oss/deepagents/profiles#provider-profiles) to enable the [Responses API](/oss/integrations/chat/openai#responses-api) by default. That path supports OpenAI conversation state and related features; see the [OpenAI provider](/oss/integrations/providers/openai) and [chat model](/oss/integrations/chat/openai) docs for current API options.
+:::python
+When you pass an `openai:...` string as the model, Deep Agents applies the built-in OpenAI [provider profile](/oss/deepagents/profiles#provider-profiles), which sets `use_responses_api=True`. The agent then calls the [Responses API](/oss/integrations/chat/openai#responses-api) instead of Chat Completions by default. That path supports OpenAI conversation state and related features; see the [OpenAI provider](/oss/integrations/providers/openai) and [chat model](/oss/integrations/chat/openai) docs for current API options.
 
 <Note>
-    The built-in OpenAI provider profile applies only to model strings. To set kwargs such as `use_responses_api`, `store`, or `include`, pass a configured model instance, or, in Python, layer them through a [provider profile](/oss/deepagents/profiles#provider-profiles) `init_kwargs`. Build the instance with @[`init_chat_model`] (Python) or `initChatModel` / `ChatOpenAI` (TypeScript).
+    The built-in OpenAI provider profile applies only to model strings. To set kwargs such as `use_responses_api`, `store`, or `include`, build a model instance with @[`init_chat_model`] and pass it to @[`create_deep_agent`], or layer them through a [provider profile](/oss/deepagents/profiles#provider-profiles) `init_kwargs`.
 </Note>
 
-:::python
 To use [Chat Completions](https://platform.openai.com/docs/guides/responses-vs-chat-completions) instead of the Responses API, pass a pre-initialized model with `use_responses_api=False`:
 
 ```python
@@ -142,7 +144,122 @@ agent = create_deep_agent(model=model)
 :::
 
 :::js
-Use the [OpenAI chat integration](/oss/integrations/chat/openai#responses-api) to choose the Responses API versus Chat Completions (`useResponsesApi`, model kwargs, and any storage or output options your version exposes). Pass the resulting model instance to `createDeepAgent({ model })` so those settings are preserved.
+`ChatOpenAI` uses the [Responses API](/oss/integrations/chat/openai#responses-api) when you set `useResponsesApi: true`, when a call uses Responses-only features such as built-in tools, or when the model requires it. Otherwise, it uses Chat Completions.
+
+To choose the API or set storage options, configure a `ChatOpenAI` instance or call `initChatModel`. Pass the resulting model instance to `createDeepAgent({ model })` so those settings are preserved.
+:::
+
+### OpenAI-compatible endpoints
+
+:::python
+Deep Agents middleware appends instructions to the system prompt as structured `content_blocks` (`[{"type": "text", "text": "..."}]`). OpenAI's [Chat Completions API](https://platform.openai.com/docs/api-reference/chat/create#chat_create-messages) accepts an array of text content parts for `system` messages, and @[`ChatOpenAI`] forwards them as-is.
+
+Some OpenAI-compatible proxies and inference servers only accept a plain string for `system` message `content`. Against those endpoints, array-formatted system messages fail validation or drop the system prompt silently.
+
+To flatten `system` and `developer` message content to a single string before each request, subclass `ChatOpenAI` and override `_get_request_payload` with `use_responses_api=False`:
+
+```python
+from typing import Any
+
+from deepagents import create_deep_agent
+from langchain_core.language_models import LanguageModelInput
+from langchain_openai import ChatOpenAI
+
+
+class FlatSystemChatOpenAI(ChatOpenAI):
+    def _get_request_payload(
+        self,
+        input_: LanguageModelInput,
+        *,
+        stop: list[str] | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        for message in payload.get("messages", []):
+            if message.get("role") in ("system", "developer") and isinstance(
+                message.get("content"), list
+            ):
+                message["content"] = "".join(
+                    block["text"]
+                    for block in message["content"]
+                    if isinstance(block, dict) and block.get("type") == "text"
+                )
+        return payload
+
+
+model = FlatSystemChatOpenAI(
+    base_url="https://your-proxy.example.com/v1",
+    api_key="your-api-key",
+    model="my-model",
+    use_responses_api=False,
+)
+agent = create_deep_agent(model=model)
+```
+
+Flattening in `_get_request_payload` covers sections appended by @[`SkillsMiddleware`] and @[`MemoryMiddleware`]. Those middleware layers run after user-supplied `middleware` in the [Deep Agents stack](/oss/deepagents/customization#deep-agents-stack). For general proxy setup, see [OpenAI-compatible endpoints](/oss/concepts/providers-and-models#openai-compatible-endpoints).
+:::
+
+:::js
+Deep Agents middleware appends instructions to the system prompt as structured `contentBlocks` (`[{ type: "text", text: "..." }]`). OpenAI's [Chat Completions API](https://platform.openai.com/docs/api-reference/chat/create#chat_create-messages) accepts an array of text content parts for `system` messages, and @[`ChatOpenAI`] forwards them as-is.
+
+Some OpenAI-compatible proxies and inference servers only accept a plain string for `system` message `content`. Against those endpoints, array-formatted system messages fail validation or drop the system prompt silently.
+
+To flatten system message content to a single string before each request, subclass `ChatOpenAI` and override `_generate`, `_streamResponseChunks`, and `_streamChatModelEvents` with `useResponsesApi: false`:
+
+```typescript
+import {
+  type BaseMessage,
+  SystemMessage,
+} from "@langchain/core/messages";
+import { ChatOpenAI } from "@langchain/openai";
+import { createDeepAgent } from "deepagents";
+
+function flattenSystemMessages(messages: BaseMessage[]): BaseMessage[] {
+  return messages.map((message) =>
+    SystemMessage.isInstance(message) && Array.isArray(message.content)
+      ? new SystemMessage(message.text)
+      : message
+  );
+}
+
+class FlatSystemChatOpenAI extends ChatOpenAI {
+  async _generate(messages, options, runManager) {
+    return super._generate(
+      flattenSystemMessages(messages),
+      options,
+      runManager
+    );
+  }
+
+  async *_streamResponseChunks(messages, options, runManager) {
+    yield* super._streamResponseChunks(
+      flattenSystemMessages(messages),
+      options,
+      runManager
+    );
+  }
+
+  async *_streamChatModelEvents(messages, options, runManager) {
+    yield* super._streamChatModelEvents(
+      flattenSystemMessages(messages),
+      options,
+      runManager
+    );
+  }
+}
+
+const model = new FlatSystemChatOpenAI({
+  model: "my-model",
+  apiKey: "your-api-key",
+  configuration: {
+    baseURL: "https://your-proxy.example.com/v1",
+  },
+  useResponsesApi: false,
+});
+const agent = createDeepAgent({ model });
+```
+
+Flattening in these model methods covers sections appended by @[`SkillsMiddleware`] and @[`MemoryMiddleware`]. Those middleware layers run after user-supplied `middleware` in the [Deep Agents stack](/oss/deepagents/customization#deep-agents-stack). A `wrapModelCall` [middleware](/oss/langchain/middleware/custom#wrap-style-hooks) hook that passes `new SystemMessage(request.systemMessage.text)` into `handler` therefore misses those sections. For general proxy setup, see [OpenAI-compatible endpoints](/oss/concepts/providers-and-models#openai-compatible-endpoints).
 :::
 
 ## Select a model at runtime

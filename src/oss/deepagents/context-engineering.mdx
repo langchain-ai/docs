@@ -218,11 +218,76 @@ Use a custom state schema when your agent or middleware needs to track data that
 
 Use `state_schema` when data must be part of the agent's mutable graph state, checkpointed with the thread, or available through `runtime.state`. For immutable per-run inputs such as user IDs, credentials, or feature flags, prefer [runtime context](#runtime-context).
 
-Custom state schemas must subclass @[DeepAgentState]. This preserves the built-in `DeltaChannel` reducer on `messages`, which keeps checkpoint growth linear as conversations get longer.
+Custom state schemas must subclass @[DeepAgentState]. This preserves the built-in `DeltaChannel` reducer on `messages`, which keeps checkpoints much smaller for long-running sessions.
 
 <ContextEngineeringStateSchemaPy />
 
 The schema is merged with state schemas contributed by middleware. Declarative @[SubAgent] specs passed to `subagents=` inherit the parent `state_schema` when Deep Agents compiles them for the `task` tool. @[CompiledSubAgent] runnables and remote @[AsyncSubAgent] specs do not inherit it because their graphs are already compiled or hosted separately. Compile those graphs with a compatible schema if they need the same state fields.
+:::
+
+:::js
+## Custom state schema
+
+<Note>
+    Custom state schemas require `deepagents>=1.10.4`.
+</Note>
+
+Use a custom state schema when your agent or middleware needs to track data that must persist across the full agent lifecycle and survive checkpointing. Custom state lets you:
+
+- **Track state across the full run**: Maintain counters, flags, or accumulated values that survive across model calls and tool calls
+- **Share data between tools and middleware**: A tool can write a value into state, and middleware hooks can read it, or vice versa
+- **Implement cross-cutting concerns**: Add functionality like rate limiting, usage tracking, or audit logging without modifying core agent logic
+- **Pass initial values at invoke time**: Seed state fields at the start of each run, then let the agent update them during execution
+
+Use `stateSchema` when data must be part of the agent's mutable graph state, checkpointed with the thread, or available through `runtime.state`. For immutable per-run inputs such as user IDs, credentials, or feature flags, prefer [runtime context](#runtime-context).
+
+Pass a Zod object schema or a `StateSchema` to `stateSchema`. `createDeepAgent` wraps it with `deepAgentStateSchema()`, which preserves the built-in `MessagesDeltaValue` reducer on `messages`. If your schema declares its own `messages` field, that field replaces the delta channel and messages are not stored as deltas. For how delta storage works, see [Delta message storage](#delta-message-storage).
+
+```typescript
+import { z } from "zod";
+import { createDeepAgent } from "deepagents";
+
+const agent = createDeepAgent({
+  model: "anthropic:claude-sonnet-4-6",
+  stateSchema: z.object({
+    requestCount: z.number().default(0),
+  }),
+});
+```
+
+The schema is merged with state schemas contributed by middleware. Declarative subagent specs passed to `subagents` do not inherit the parent `stateSchema`. To give a subagent the same fields, add them through middleware with a `stateSchema` on that subagent's `middleware`. `CompiledSubAgent` runnables and remote async subagent specs also do not inherit it because their graphs are already compiled or hosted separately. Compile those graphs with a compatible schema if they need the same state fields.
+:::
+
+## Delta message storage
+
+Deep Agents stores the `messages` channel as per-step deltas with a full copy every 50 updates, instead of copying the whole value into every checkpoint. This keeps checkpoints much smaller for long-running sessions. Reading the thread state returns the same complete values.
+
+:::python
+Python stores both `messages` (on `DeepAgentState`) and `files` (on the filesystem middleware state) with `DeltaChannel`. See the [custom state schema](#custom-state-schema) section above.
+:::
+
+:::js
+<Note>
+    Delta message storage requires `deepagents>=1.17.0`.
+</Note>
+
+`createDeepAgent` wraps your `stateSchema` (or the default) with `deepAgentStateSchema()`, which applies a `MessagesDeltaValue` with `snapshotFrequency: 50`. A custom `stateSchema` keeps this delta channel unless it declares `messages` itself.
+
+Existing threads continue in place. Removing a message whose ID is not in the state is ignored instead of throwing.
+
+**Checkpoint package requirements:**
+
+- `@langchain/langgraph-checkpoint` `1.2.0` or later
+- Postgres: upgrade `@langchain/langgraph-checkpoint-postgres` to 1.1.3 or later, which reads deltas in a few paged queries
+- SQLite: use `@langchain/langgraph-checkpoint-sqlite` 1.1.0 or later so parallel tool results reload in call order
+
+After upgrading the Postgres saver, call `setup()` once from a single process before serving traffic so the checkpoint migrations run.
+
+<Warning>
+Downgrading `deepagents` after it has saved delta-encoded threads is safe only while `@langchain/langgraph` stays at 1.5.1 or later. Earlier versions read those threads as having no messages.
+</Warning>
+
+Subagents defined by a spec still store full copies, while a deep agent passed as a subagent's `runnable` stores deltas.
 :::
 
 ## Context compression
