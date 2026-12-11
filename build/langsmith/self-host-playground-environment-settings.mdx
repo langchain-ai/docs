@@ -65,11 +65,11 @@ playground:
         value: "your-gcp-project-id"
       - name: VERTEXAI_LOCATION
         value: "us-central1"
-    extraVolumeMounts:
+    volumeMounts:
       - name: gcp-secret-volume
         mountPath: /secrets
         readOnly: true
-    extraVolumes:
+    volumes:
       - name: gcp-secret-volume
         secret:
           secretName: gcp-key-json  # JSON file secret
