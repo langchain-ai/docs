@@ -2,18 +2,22 @@
 title: Event streaming API
 sidebarTitle: Event streaming API
 description: Stream LangSmith deployments with typed projections for messages, state, tool calls, subgraphs, and custom transformers.
-tag: "Beta"
+tag: "Deprecated"
 ---
 
-Event streaming is the typed-projection streaming model for LangSmith deployments. The LangGraph SDK ([Python](/langsmith/langgraph-python-sdk), [JavaScript](/langsmith/langgraph-js-ts-sdk)) opens a single subscription against the [LangSmith Agent Server API](/langsmith/server-api-ref) and exposes typed projections—messages, state, tool calls, subgraphs, output, and custom transformer extensions—that can be consumed concurrently from one run.
+<Warning>
+The event streaming API (`client.threads.stream` in the LangGraph SDK) is deprecated, and a future release will remove it. Use `client.runs.stream` and the [streaming API](/langsmith/streaming) instead. Apps on `@langchain/react` 1.x (`useStream`) move to `@langchain/react` 2.0: see the [React 2.0 migration guide](/oss/javascript/migrate/react-v2). Apps on the Vue, Svelte, or Angular 1.x packages move to their 0.4.x line (npm tag `lts`), which uses the streaming API.
+</Warning>
 
-Event streaming sits one level above the [streaming API](/langsmith/streaming), which exposes raw stream modes.
+This page documents the deprecated event streaming API for LangSmith deployments for reference while you migrate. For new work, use `client.runs.stream` and the [streaming API](/langsmith/streaming). For in-process graphs and agents, see [Move from event streaming to stream()](/oss/migrate/event-streaming).
+
+Event streaming was the typed-projection streaming model for LangSmith deployments. The LangGraph SDK ([Python](/langsmith/langgraph-python-sdk), [JavaScript](/langsmith/langgraph-js-ts-sdk)) opens a single subscription against the [LangSmith Agent Server API](/langsmith/server-api-ref) and exposes typed projections (messages, state, tool calls, subgraphs, output, and custom transformer extensions) that can be consumed concurrently from one run. It sits one level above the [streaming API](/langsmith/streaming), which exposes raw stream modes.
 
 <Note>
 Event streaming requires `langgraph-api>=0.10.0` on the [Agent Server](/langsmith/agent-server). Managed LangSmith deployments are updated automatically; self-hosted servers must be on a compatible version. The client SDK must be `langgraph-sdk>=0.4.0` with `langchain-core>=1.4.0` (Python) or `@langchain/langgraph-sdk>=1.9.15` (JavaScript). Servers on earlier versions continue to serve the [streaming API](/langsmith/streaming).
 </Note>
 
-## Quickstart
+## Basic usage
 
 <Tabs>
     <Tab title="Python">
@@ -172,7 +176,7 @@ Use `thread.messages` for chat model output:
       --data '{"channels": ["messages"]}'
     ```
 
-    Send `run.start` on `/commands` as shown in the [Quickstart](#quickstart). Dispatch each event on `params.data.event` (`message-start`, `content-block-start`, `content-block-delta`, `content-block-finish`, `message-finish`) to reassemble each message and its content blocks.
+    Send `run.start` on `/commands` as shown in the [Basic usage](#basic-usage). Dispatch each event on `params.data.event` (`message-start`, `content-block-start`, `content-block-delta`, `content-block-finish`, `message-finish`) to reassemble each message and its content blocks.
     </Tab>
 </Tabs>
 
@@ -218,7 +222,7 @@ Use `thread.values` to stream full state snapshots after each step:
       --data '{"channels": ["values"]}'
     ```
 
-    Send `run.start` on `/commands` as shown in the [Quickstart](#quickstart). Each event's `params.data` is a full state snapshot.
+    Send `run.start` on `/commands` as shown in the [Basic usage](#basic-usage). Each event's `params.data` is a full state snapshot.
     </Tab>
 </Tabs>
 
@@ -258,7 +262,7 @@ Use `thread.values` to stream full state snapshots after each step:
       --data '{"channels": ["tools"]}'
     ```
 
-    Send `run.start` on `/commands` as shown in the [Quickstart](#quickstart). Dispatch on `params.data.event` (`tool-started`, `tool-output-delta`, `tool-finished`, `tool-error`); correlate by tool call ID with the corresponding tool-call content blocks on the `messages` channel.
+    Send `run.start` on `/commands` as shown in the [Basic usage](#basic-usage). Dispatch on `params.data.event` (`tool-started`, `tool-output-delta`, `tool-finished`, `tool-error`); correlate by tool call ID with the corresponding tool-call content blocks on the `messages` channel.
     </Tab>
 </Tabs>
 
@@ -300,7 +304,7 @@ Use `thread.subgraphs` to observe nested graph work without parsing namespace st
       --data '{"channels": ["lifecycle", "messages", "tools"]}'
     ```
 
-    Send `run.start` on `/commands` as shown in the [Quickstart](#quickstart). Watch the `lifecycle` channel for `started` events with `graph_name` to discover new subgraphs, then filter subsequent events to that namespace prefix to observe per-subgraph work.
+    Send `run.start` on `/commands` as shown in the [Basic usage](#basic-usage). Watch the `lifecycle` channel for `started` events with `graph_name` to discover new subgraphs, then filter subsequent events to that namespace prefix to observe per-subgraph work.
     </Tab>
 </Tabs>
 
@@ -338,7 +342,7 @@ Await `thread.output` for the final state once the run completes:
       --data '{"channels": ["values", "lifecycle"]}'
     ```
 
-    Send `run.start` on `/commands` as shown in the [Quickstart](#quickstart). Read until you observe a root-namespace `lifecycle` event with `params.data.event == "completed"`; the last preceding `values` event carries the final state.
+    Send `run.start` on `/commands` as shown in the [Basic usage](#basic-usage). Read until you observe a root-namespace `lifecycle` event with `params.data.event == "completed"`; the last preceding `values` event carries the final state.
     </Tab>
 </Tabs>
 
@@ -404,7 +408,7 @@ Run concurrent consumers when application code needs more than one projection at
       --data '{"channels": ["messages", "tools", "lifecycle"]}'
     ```
 
-    Send `run.start` on `/commands` as shown in the [Quickstart](#quickstart). A single SSE subscription delivers every channel listed in the body. Dispatch on `method` to feed independent consumers; the SDK's concurrent projections do the same demultiplexing client-side.
+    Send `run.start` on `/commands` as shown in the [Basic usage](#basic-usage). A single SSE subscription delivers every channel listed in the body. Dispatch on `method` to feed independent consumers; the SDK's concurrent projections do the same demultiplexing client-side.
     </Tab>
 </Tabs>
 
@@ -576,7 +580,7 @@ Read the raw protocol event flow when application code needs every event. In Pyt
     ```
     </Tab>
     <Tab title="cURL">
-    Open a subscription that covers every channel, then send `run.start` on `/commands` as shown in the [Quickstart](#quickstart):
+    Open a subscription that covers every channel, then send `run.start` on `/commands` as shown in the [Basic usage](#basic-usage):
 
     ```bash
     curl --request POST \
