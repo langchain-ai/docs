@@ -3,6 +3,9 @@ title: Event streaming
 description: Stream real-time updates from LangChain agent runs
 ---
 
+import EventStreamingStructuredOutputPy from '/snippets/code-samples/event-streaming-structured-output-py.mdx';
+import EventStreamingStructuredOutputJs from '/snippets/code-samples/event-streaming-structured-output-js.mdx';
+
 LangChain agents are built on LangGraph, so they support the same streaming stack with agent-focused projections for messages, tool calls, state, and custom updates.
 
 For most application and frontend use cases, use **Event Streaming** through `stream_events(..., version="v3")`. Event Streaming returns a run object with typed projections, so each projection can be consumed independently instead of parsing stream-mode tuples.
@@ -191,12 +194,12 @@ See the [reasoning guide](/oss/langchain/models#reasoning) and your provider's i
 
 ## Tool calls
 
+:::python
 There are two useful tool-call projections:
 
 - `message.tool_calls` streams tool-call argument chunks while the model is producing the tool call.
 - `stream.tool_calls` streams the lifecycle of tool execution after the tool call starts.
 
-:::python
 ```py
 stream = agent.stream_events(input, version="v3")
 
@@ -223,6 +226,11 @@ Chunks that hold only the new part of the arguments require `langchain-core>=1.6
 :::
 
 :::js
+There are two useful tool-call projections:
+
+- `message.toolCalls` yields each completed tool call from a model message. To stream argument deltas while the model is generating them, iterate the message's events. See [Stream structured output](#stream-structured-output).
+- `stream.toolCalls` streams the lifecycle of tool execution after the tool call starts.
+
 ```ts
 const stream = await agent.streamEvents(input, { version: "v3" });
 
@@ -392,35 +400,13 @@ Use the final agent state to read the validated [structured output](/oss/langcha
 The following examples use an agent configured with the tool calling strategy. They log argument chunks as they arrive, then read the structured response after the run completes.
 
 :::python
-```python
-stream = agent.stream_events(input, version="v3")
-
-for message in stream.messages:
-    for chunk in message.tool_calls:
-        print(chunk)
-
-print(stream.output["structured_response"])
-```
+<EventStreamingStructuredOutputPy />
 :::
 
 :::js
-```ts
-const stream = await agent.streamEvents(input, { version: "v3" });
+<EventStreamingStructuredOutputJs />
 
-for await (const message of stream.messages) {
-  for await (const event of message) {
-    if (
-      event.event === "content-block-delta" &&
-      event.delta.type === "tool-call-delta"
-    ) {
-      console.log(event.delta.args);
-    }
-  }
-}
-
-const finalState = await stream.output;
-console.log(finalState.structuredResponse);
-```
+Providers emit tool-call arguments as either `tool-call-delta` slices (append) or `block-delta` snapshots of the args so far (`delta.fields.type === "tool_call_chunk"`). The example handles both. `tool-call-delta` requires `@langchain/core` v1.2.19 or later.
 :::
 
 With the [provider strategy](/oss/langchain/structured-output#provider-strategy), read the same field from the final state. This strategy does not use a tool call to return the structured response.
