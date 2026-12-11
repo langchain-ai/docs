@@ -1,0 +1,152 @@
+---
+title: Decommission ClickHouse
+sidebarTitle: Decommission ClickHouse
+description: Remove ClickHouse from a self-hosted LangSmith installation after SmithDB handles all trace ingestion and queries.
+---
+
+Follow this guide after you complete [Step 6 of Install LangSmith with SmithDB](/langsmith/self-host-smithdb-install#step-6-switch-queries-to-smithdb). At that point, LangSmith uses SmithDB for trace queries and still writes new traces to both SmithDB and ClickHouse. This page covers the [preparation](#prepare-every-deployment) that every installation needs. The backup, removal, and rollback steps depend on where ClickHouse runs, so [each deployment has its own page](#identify-your-clickhouse-deployment).
+
+<Note>
+If anything on this page is unclear, or you are unsure whether your installation is ready, contact LangChain through the [Support Portal](https://support.langchain.com/) before you continue.
+</Note>
+
+On [BYOC](/langsmith/byoc), LangChain runs the data plane and retires ClickHouse for you. Complete the [SDK and API migration](/langsmith/smithdb-sdk-migration), then contact LangChain through the [Support Portal](https://support.langchain.com/) to plan the move.
+
+## How decommissioning works
+
+Decommissioning moves through four stages. Each stage is harder to undo than the one before. [Steps 1 to 3](#step-1-confirm-the-run-start-time-backfill) on this page cover the first two stages. Starting at Step 4, the guide for your [ClickHouse deployment](#identify-your-clickhouse-deployment) covers the final two stages:
+
+1. **Stop ClickHouse reads**: LangSmith stops querying ClickHouse, but ClickHouse keeps running and receiving writes. To undo this stage, remove one environment variable.
+1. **Wait for 7 days with no reads**: Confirm that nothing reads ClickHouse anymore.
+1. **Back up and disable ClickHouse**: LangSmith stops writing to ClickHouse, so new traces exist only in SmithDB. You can roll back while the ClickHouse data and backups exist, but a rollback does not copy those traces into ClickHouse.
+1. **Delete the ClickHouse data**: After the rollback window ends and you have confirmed that LangSmith works without ClickHouse, delete the ClickHouse data and backups. This permanently deletes the data. Once the backups are deleted as well, you cannot roll back.
+
+## Before you begin
+
+Confirm each of the following before you change any ClickHouse settings:
+
+- **SDK and API migration**: All clients, including SDKs, scripts, and direct API calls, are [migrated](/langsmith/smithdb-sdk-migration) to the v2 endpoints. As an organization admin, open the organization settings, go to **Settings** > **Deprecated API Usage**, and confirm it shows no callers. This report covers every workspace in the organization. If your installation has more than one organization, check each one. The report lists callers seen in the last 7 days, so a job that runs less often, such as a monthly report, appears only after its next run.
+- **LangSmith version**: The installation runs LangSmith 0.18, deployed with the latest 0.18 Helm chart. To upgrade, see [Upgrade an installation](/langsmith/self-host-upgrades). LangSmith 0.19 does not support ClickHouse, so complete the removal on 0.18 before you upgrade to 0.19.
+- **SmithDB cutover**: You completed [Install LangSmith with SmithDB](/langsmith/self-host-smithdb-install) through [Switch queries to SmithDB](/langsmith/self-host-smithdb-install#step-6-switch-queries-to-smithdb). Your Helm values set `smithdb.langsmith.ingestion.enabled` and `smithdb.langsmith.query.enabled` to `true`, and `smithdb.langsmith.migration.enabled` to `false`.
+- **Historical migration**: If you migrated ClickHouse history, the migration Job reports the Kubernetes condition `Complete`. See [Wait for completion](/langsmith/self-host-smithdb-migrate#wait-for-completion). History that is not in SmithDB, because you did not [migrate it](/langsmith/self-host-smithdb-migrate) or the migration did not finish, is lost when you delete the ClickHouse data.
+- **SmithDB monitoring and health**: The [SmithDB dashboards](/langsmith/self-host-observability-dashboards) and the [recommended alerts](/langsmith/self-host-smithdb-alerts) are set up. SmithDB has been healthy for at least one full peak cycle, and no less than 24 hours: no firing alerts, pod restarts, or `OOMKilled` events.
+- **Rollback window**: Decide how long to keep ClickHouse data and backups after you disable ClickHouse. Keep them for at least 7 days.
+
+## Prepare every deployment
+
+Complete Steps 1 to 3 on every installation, whichever ClickHouse deployment you use. ClickHouse keeps running and receiving writes throughout.
+
+<Note>
+If you use [LangSmith-managed ClickHouse](/langsmith/langsmith-managed-clickhouse), contact LangChain through the [Support Portal](https://support.langchain.com/) before you disable ClickHouse. You can do this during the 7-day wait in [Step 3](#step-3-wait-for-7-days-with-no-reads). LangChain runs the ClickHouse service and its backups, so you decommission it together with LangChain.
+</Note>
+
+### Step 1. Confirm the run start-time backfill
+
+Before you stop ClickHouse reads, confirm that SmithDB has finished building its run start-time index. LangSmith uses this index to look up runs when a request does not include the run's start time. Until the index is complete, those lookups fall back to ClickHouse and fail once ClickHouse reads stop. Run the following query against the SmithDB metastore PostgreSQL database, using the credentials from the [metastore Secret](/langsmith/self-host-smithdb-infrastructure#metastore-secret):
+
+```sql
+SELECT completed_at FROM public.lsm_backfill_progress WHERE kind = 'run_start_time';
+```
+
+If the query returns no row or `NULL`, the backfill has not finished. Wait and run the query again. Do not continue until `completed_at` returns a timestamp.
+
+### Step 2. Stop ClickHouse reads
+
+Add the following entry to the top-level `commonEnv` list in your Helm values. Do not use `smithdb.commonEnv`, which applies only to SmithDB workloads. Keep the existing entries, because Helm replaces a list rather than merging it. Then, apply the release:
+
+```yaml
+commonEnv:
+  - name: CLICKHOUSE_QUERY_ENABLED
+    value: "false"
+```
+
+From this point, LangSmith no longer queries ClickHouse, and deprecated endpoints return HTTP `501`. ClickHouse keeps receiving writes. To undo this step, remove the entry and apply the release again.
+
+To confirm that ClickHouse reads are off, run the following command. Replace `LANGSMITH_HOST` with the hostname of your LangSmith installation:
+
+```bash
+curl -s https://LANGSMITH_HOST/api/v1/info | jq '.instance_flags | {ch_query_enabled, ch_ingestion_enabled, sdb_query_enabled, sdb_ingestion_enabled}'
+```
+
+The output must match the following:
+
+```json
+{
+  "ch_query_enabled": false,
+  "ch_ingestion_enabled": true,
+  "sdb_query_enabled": true,
+  "sdb_ingestion_enabled": true
+}
+```
+
+If `ch_query_enabled` is still `true`, check that the entry is in the top-level `commonEnv` list and that you applied the release. Do not continue until the output matches.
+
+### Step 3. Wait for 7 days with no reads
+
+Go to **Settings** > **Infrastructure** > **Instance** and wait until the **ClickHouse** section shows **Safe to turn off**, which means 7 days with no ClickHouse reads. The page tracks reads every minute and lists any remaining callers. If callers appear, ask their owners to migrate. The 7-day count starts again after the last read.
+
+The 7-day wait does not cover jobs that run less often than weekly, such as monthly reports. Before you continue, make sure each of them has run at least once since [Step 2](#step-2-stop-clickhouse-reads) without HTTP `501` errors.
+
+The **Instance** page is available only to instance admins: your email must be listed in `config.superAdmins`, and you need the `organization:installation-operations:manage` permission. See [Access the page](/langsmith/self-host-instance-health#access-the-page).
+
+If you cannot use the **Instance** page, or to see the queries behind a count, run the [`get_clickhouse_reads.sh`](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/scripts/get_clickhouse_reads.sh) script from the LangSmith Helm chart instead. Run it from a host that can reach ClickHouse, with a user that can read the system tables listed in the [script guide](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/docs/GET-CLICKHOUSE-READS.md). For in-cluster ClickHouse, forward its port first. The Service name ends in `-clickhouse`:
+
+```bash
+kubectl get service -n NAMESPACE | grep clickhouse
+kubectl port-forward -n NAMESPACE svc/CLICKHOUSE_SERVICE_NAME 8123:8123
+bash get_clickhouse_reads.sh "clickhouse://USER:PASSWORD@localhost:8123/default" --days 2
+```
+
+The script exits with one of the following codes:
+
+- **`0`**: No LangSmith reads over the window, on every replica.
+- **`3`**: LangSmith still reads ClickHouse. Keep ClickHouse on and use the output table to find the queries.
+- **`4`**: The result cannot be trusted, for example because a replica did not answer. Keep ClickHouse on.
+
+In-cluster ClickHouse keeps only the last 2 full days of query log. Run the script with `--days 2` every 2 days during the week, and once more on the seventh day. For external ClickHouse, the connection string, the remaining exit codes, and the required permissions, see the [script guide](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/docs/GET-CLICKHOUSE-READS.md).
+
+## Identify your ClickHouse deployment
+
+After 7 days with no reads, back up and remove ClickHouse with the guide for your deployment:
+
+| Deployment | How to recognize it | Guide |
+|---|---|---|
+| In-cluster | `clickhouse.external.enabled` is `false`, and the LangSmith Helm release runs a ClickHouse StatefulSet in the release namespace. | [Decommission in-cluster ClickHouse](/langsmith/self-host-smithdb-decommission-clickhouse-in-cluster) |
+| LangSmith-managed | `clickhouse.external.enabled` is `true`, and `clickhouse.external.host` points to a [LangSmith-managed ClickHouse](/langsmith/langsmith-managed-clickhouse) service that LangChain runs for you. You must coordinate the removal with LangChain. | [Decommission LangSmith-managed ClickHouse](/langsmith/self-host-smithdb-decommission-clickhouse-langsmith-managed) |
+| Self-managed external | `clickhouse.external.enabled` is `true`, and `clickhouse.external.host` points to a ClickHouse deployment that you run, such as one managed by a Kubernetes operator or your own ClickHouse Cloud service. | [Decommission self-managed external ClickHouse](/langsmith/self-host-smithdb-decommission-clickhouse-external) |
+
+To confirm whether ClickHouse runs in-cluster, list the StatefulSets in the release namespace:
+
+```bash
+kubectl get statefulset -n NAMESPACE | grep clickhouse
+```
+
+If the command lists a ClickHouse StatefulSet, follow the in-cluster guide, even if you think of your ClickHouse as managed. The LangSmith-managed guide applies only to a ClickHouse service that LangChain runs for you.
+
+## Troubleshooting
+
+| Symptom | Cause | Action |
+|---|---|---|
+| API calls return HTTP `501` | An API key still calls a deprecated endpoint. Deprecated endpoints return `501` once ClickHouse queries are off. | Check **Settings** > **Deprecated API Usage** and ask the key owner to [migrate](/langsmith/smithdb-sdk-migration). To restore the endpoints while callers migrate, undo [Step 2](#step-2-stop-clickhouse-reads), as long as ClickHouse is still enabled. |
+| Run lookups fail or feedback returns HTTP `500` after Step 2 | The run start-time backfill had not finished, so lookups without a start time still need ClickHouse. | Undo [Step 2](#step-2-stop-clickhouse-reads), wait until the query in [Step 1](#step-1-confirm-the-run-start-time-backfill) returns a timestamp, then stop ClickHouse reads again. |
+| LangSmith cannot connect to a restored ClickHouse service | The restore created a service with a new host, password, or network access. | Update the ClickHouse credentials Secret and make sure the LangSmith cluster can reach the service, through its IP access list or private endpoint. |
+
+For SmithDB issues, see [Troubleshoot SmithDB](/langsmith/self-host-smithdb-troubleshooting) or contact LangChain through the [Support Portal](https://support.langchain.com/).
+
+## See also
+
+- [Install LangSmith with SmithDB](/langsmith/self-host-smithdb-install)
+- [Migrate historical data](/langsmith/self-host-smithdb-migrate)
+- [SDK and API migration](/langsmith/smithdb-sdk-migration)
+- [Connect to an external ClickHouse database](/langsmith/self-host-external-clickhouse)
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/self-host-smithdb-decommission-clickhouse.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
