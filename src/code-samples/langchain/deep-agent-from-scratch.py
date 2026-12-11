@@ -3,7 +3,7 @@
 # :snippet-start: deep-agent-from-scratch-minimal-py
 from langchain.agents import create_agent
 
-agent = create_agent(model="google_genai:gemini-4-hydrogen", tools=[])
+agent = create_agent(model="openai:gpt-6.1-sol", tools=[])
 # :snippet-end:
 
 # :snippet-start: deep-agent-from-scratch-sandbox-py
@@ -113,7 +113,7 @@ sandbox = client.create_sandbox(name="langchain-docs", snapshot_name="docs-test-
 backend = LangSmithSandbox(sandbox=sandbox)
 
 agent = create_agent(
-    model="google_genai:gemini-4-hydrogen",
+    model="openai:gpt-6.1-sol",
     tools=[],
     middleware=[FilesystemMiddleware(backend=backend)],
 )
@@ -161,7 +161,7 @@ for chunk in agent.stream(
 # :snippet-start: deep-agent-from-scratch-summarization-py
 from deepagents.middleware import FilesystemMiddleware, SummarizationMiddleware
 
-model = "google_genai:gemini-4-hydrogen"
+model = "openai:gpt-6.1-sol"
 
 agent = create_agent(
     model=model,
@@ -192,7 +192,7 @@ backend.upload_files(skill_files)
 # :snippet-start: deep-agent-from-scratch-skills-py
 from deepagents.middleware import FilesystemMiddleware, SkillsMiddleware, SummarizationMiddleware
 
-model = "google_genai:gemini-4-hydrogen"
+model = "openai:gpt-6.1-sol"
 
 agent = create_agent(
     model=model,
@@ -215,7 +215,7 @@ from deepagents.middleware import (
 )
 from langchain.agents.middleware import TodoListMiddleware
 
-model = "google_genai:gemini-4-hydrogen"
+model = "openai:gpt-6.1-sol"
 
 visualizer: SubAgent = {
     "name": "visualizer",
