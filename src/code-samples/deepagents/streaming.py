@@ -50,11 +50,11 @@ for chunk in agent.stream(
         )
 
         if is_subagent:
-            # Extract the tool call ID from the namespace
-            tool_call_id = next(
+            # The ID of the tools node task, not the task tool call ID
+            task_id = next(
                 s.split(":")[1] for s in chunk["ns"] if s.startswith("tools:")
             )
-            print(f"Subagent {tool_call_id}: {chunk['data']}")
+            print(f"Subagent {task_id}: {chunk['data']}")
         else:
             print(f"Main agent: {chunk['data']}")
 # :snippet-end:

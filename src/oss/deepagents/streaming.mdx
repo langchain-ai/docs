@@ -50,7 +50,15 @@ When `subgraphs` is enabled, each streaming event includes a **namespace** that 
 | Namespace | Source |
 | --------- | ------ |
 | `()` (empty) | Main agent |
-| `("tools:abc123",)` | A subagent spawned by the main agent's `task` tool call `abc123` |
+| `("tools:<task_id>",)` | A subagent started by the main agent's `task` tool. `<task_id>` is the ID of the `tools` node task that ran the tool, not the tool call ID. |
+
+:::python
+To find the `task` tool call that started a subagent, read `lc_subagent_tool_call_id` from the metadata of the subagent's `messages` chunks. Requires `deepagents>=0.7.33`.
+:::
+
+:::js
+To find the `task` tool call that started a subagent, read `lc_subagent_tool_call_id` from the metadata of the subagent's `messages` chunks. Requires `deepagents>=1.16.4`.
+:::
 
 :::python
 Within each update chunk, the dict keys are [graph node names](#inspect-graph-nodes) such as `tools` and the model node (`model`).
@@ -132,14 +140,17 @@ Use `stream_mode="updates"` to track subagent progress as each step completes. T
 <StreamingSubagentProgressPy />
 
 ```shell title="Output"
+[main agent] step: PatchToolCallsMiddleware.before_agent
 [main agent] step: model
-  [tools:call_abc123] step: model
-  [tools:call_abc123] step: tools
-  [tools:call_abc123] step: model
+  [tools:7538e8da-a8cd-5bc3-880a-d85b1b8508e4] step: PatchToolCallsMiddleware.before_agent
+  [tools:7538e8da-a8cd-5bc3-880a-d85b1b8508e4] step: model
+  [tools:7538e8da-a8cd-5bc3-880a-d85b1b8508e4] step: tools
+  [tools:7538e8da-a8cd-5bc3-880a-d85b1b8508e4] step: model
 
 Subagent complete: task
   Result: ## AI Safety Report...
 [main agent] step: model
+[main agent] step: _ParentNotifierMiddleware.after_agent
 ```
 :::
 
@@ -147,14 +158,19 @@ Subagent complete: task
 <StreamingSubagentProgressJs />
 
 ```shell title="Output"
+[main agent] step: FilesystemMiddleware.before_agent
+[main agent] step: patchToolCallsMiddleware.before_agent
 [main agent] step: model_request
-  [tools:call_abc123] step: model_request
-  [tools:call_abc123] step: tools
-  [tools:call_abc123] step: model_request
+  [tools:aa00b1de-1929-54d2-b5e4-818f029b3ab2] step: FilesystemMiddleware.before_agent
+  [tools:aa00b1de-1929-54d2-b5e4-818f029b3ab2] step: patchToolCallsMiddleware.before_agent
+  [tools:aa00b1de-1929-54d2-b5e4-818f029b3ab2] step: model_request
+  [tools:aa00b1de-1929-54d2-b5e4-818f029b3ab2] step: tools
+  [tools:aa00b1de-1929-54d2-b5e4-818f029b3ab2] step: model_request
 
 Subagent complete: task
   Result: ## AI Safety Report...
 [main agent] step: model_request
+[main agent] step: parentNotifierMiddleware.after_agent
 ```
 :::
 
@@ -196,9 +212,9 @@ Use `config.writer` inside your subagent tools to emit custom progress events:
 <StreamingCustomUpdatesPy />
 
 ```shell title="Output"
-[tools:call_abc123] {'status': 'starting', 'topic': 'customer satisfaction trends', 'progress': 0}
-[tools:call_abc123] {'status': 'analyzing', 'progress': 50}
-[tools:call_abc123] {'status': 'complete', 'progress': 100}
+[tools:eb751483-29e2-df93-c014-f4095b256d6b] {'status': 'starting', 'topic': 'customer satisfaction trends', 'progress': 0}
+[tools:eb751483-29e2-df93-c014-f4095b256d6b] {'status': 'analyzing', 'progress': 50}
+[tools:eb751483-29e2-df93-c014-f4095b256d6b] {'status': 'complete', 'progress': 100}
 ```
 :::
 
@@ -206,9 +222,13 @@ Use `config.writer` inside your subagent tools to emit custom progress events:
 <StreamingCustomUpdatesJs />
 
 ```shell title="Output"
-[tools:call_abc123] { status: 'fetching', progress: 0 }
-[tools:call_abc123] { status: 'analyzing', progress: 50 }
-[tools:call_abc123] { status: 'complete', progress: 100 }
+[tools:0bbdeb54-f6ab-557a-b1ab-22577140f0bd] {
+  status: 'starting',
+  topic: 'customer satisfaction trends',
+  progress: 0
+}
+[tools:0bbdeb54-f6ab-557a-b1ab-22577140f0bd] { status: 'analyzing', progress: 50 }
+[tools:0bbdeb54-f6ab-557a-b1ab-22577140f0bd] { status: 'complete', progress: 100 }
 ```
 :::
 
