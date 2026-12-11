@@ -1,19 +1,177 @@
 ---
 title: Install Mission Control
 sidebarTitle: Mission Control
-description: Install Mission Control, an in-cluster console for monitoring, configuring, and operating self-hosted LangSmith on Kubernetes.
+description: Install Mission Control with the kubectl langsmith plugin or Helm. Mission Control is an in-cluster console for installing, monitoring, configuring, and operating self-hosted LangSmith on Kubernetes.
 ---
 
-Mission Control is an in-cluster console for monitoring, configuring, and operating LangSmith on Kubernetes. It runs inside your cluster and is accessed with `kubectl port-forward` by default, so no ingress is required.
+Mission Control is an in-cluster console for installing, monitoring, configuring, and operating LangSmith on Kubernetes. It runs inside your cluster and is accessed with `kubectl port-forward` by default, so no ingress is required.
 
-There are two install paths:
+Mission Control runs in one of three modes:
+
+| Mode | What it does |
+|------|--------------|
+| Install (default for the plugin) | Walks you through installing LangSmith: a license key, cluster checks, a short set of questions, then a deploy that it watches until LangSmith is healthy. After the install it also handles license changes, upgrades, and rollbacks. |
+| [Manage existing LangSmith](#manage-existing-langsmith) | For a LangSmith that is already installed, with Helm or any other way. Upgrade it, change its license key, deploy configuration changes, and read its health, diagnostics, and deploy history. |
+| [Observability](#observability-mode) | A read-only console for an existing Helm install of LangSmith: health, diagnostics, preflight checks, alerts, and insights, with no write access to your cluster. |
+
+You choose the mode when you install Mission Control: `--mode install`, `--mode manage`, or `--mode observability` with the plugin, or `config.mode` with Helm. The Helm paths below leave `config.mode` empty, which behaves like Manage existing LangSmith.
+
+There are three install paths:
 
 | Path | Best for |
 |------|----------|
-| [Quick install](#quick-install) | Customers who can run a reviewed shell installer and want the shortest setup. |
+| [kubectl plugin](#install-with-the-kubectl-plugin) | Most customers. One command installs Mission Control and opens it in your browser. |
+| [Quick install](#quick-install) | Customers who can run a reviewed shell installer and prefer Helm. |
 | [Manual install](#manual-install) | Organizations that do not allow installer scripts or need each Kubernetes command reviewed. |
 
-The public install assets are:
+## Install with the kubectl plugin
+
+The `kubectl langsmith` plugin installs Mission Control into your cluster and opens it in your browser. In install mode, Mission Control then walks you through installing LangSmith, so you don't write a `values.yaml` or run `helm` yourself. Helm still does the work underneath, and you can hand the release over to Helm at any time.
+
+### Requirements
+
+- A Kubernetes cluster and a kubeconfig that can reach it. Kubernetes 1.24 or later.
+- Permission to create what the install needs. The plugin checks first and tells you exactly what is missing. If something is missing, it changes nothing.
+- A LangSmith license key, for install mode.
+- macOS or Linux. On Windows, use WSL2 or a Linux jump box.
+- Outbound HTTPS from the cluster to the Helm repository, Docker Hub (or your own registry), and `beacon.langchain.com`.
+
+### Install the plugin
+
+Install the plugin with Homebrew (macOS and Linux):
+
+```bash
+brew tap langchain-ai/tap
+brew trust langchain-ai/tap
+brew install --cask langchain-ai/tap/langsmith-mission-control
+```
+
+Recent versions of Homebrew refuse casks from a tap you haven't trusted. Older versions don't have the `brew trust` command, so skip that line there. The cask links `kubectl-langsmith` into Homebrew's `bin` directory, where `kubectl` finds it. Upgrade with `brew upgrade --cask langsmith-mission-control` and remove it with `brew uninstall --cask langsmith-mission-control`.
+
+Or download the archive for your system from the [releases page](https://github.com/langchain-ai/homebrew-tap/releases) and unpack it onto your `PATH`. `kubectl` finds any program named `kubectl-langsmith`. For example, on an Apple Silicon Mac (use `darwin_amd64`, `linux_amd64`, or `linux_arm64` for the others):
+
+```bash
+curl -fsSL -O https://github.com/langchain-ai/homebrew-tap/releases/download/v2.0.0/kubectl-langsmith_darwin_arm64.tar.gz
+tar xzf kubectl-langsmith_darwin_arm64.tar.gz
+sudo mv kubectl-langsmith /usr/local/bin/
+```
+
+Each release includes a checksums file, `kubectl-langsmith_<version>_checksums.txt`. Check a download with `sha256sum --check --ignore-missing`, then check that the plugin works:
+
+```bash
+kubectl langsmith version
+```
+
+### Install Mission Control
+
+```bash
+kubectl langsmith install --namespace langsmith
+```
+
+The command shows which cluster and namespace it will use, checks permissions, and asks you to confirm. It then creates the namespace, asks you to choose a console password, installs Mission Control, waits for it to be ready, and opens it in your browser once the console answers. Sign in as `admin` with the password you chose. If you answer no at the confirmation, it asks which namespace to use instead, checks the name, and starts again for that namespace. Press Enter without a name to cancel.
+
+Leave the command running while you use the console, because it is the connection to your cluster. Press `Ctrl-C` to stop it, and reopen the console later with `kubectl langsmith console`.
+
+Running `install` again on an existing install changes nothing. It offers to open the console or points you at `kubectl langsmith upgrade`.
+
+### The guided install
+
+The console opens on **Install**. Your progress is saved in the cluster, so a reload, a closed browser, or a restart picks up where you left off.
+
+1. **Choose a mode.** Select **Install LangSmith** to continue. Choosing observability here doesn't switch the console: the mode is set when Mission Control is installed, so the page only shows how to reinstall it read-only (see [Observability mode](#observability-mode)) and changes nothing.
+2. **License key.** The key is stored in a Kubernetes Secret and shown only as its last four characters. The console checks that `beacon.langchain.com` is reachable. That doesn't prove the key is valid.
+3. **Cluster checks.** These check the Kubernetes API and version, a default StorageClass, enough capacity (16 vCPU and 64 GB), permission to create LangSmith's resources, a usable LangSmith namespace, and your registry if you chose one. They never stop you from continuing, and the hard requirements are checked again on the last step. If you know better, such as a test cluster that is smaller than recommended, select **Ignore these warnings and deploy anyway**. LangSmith may then fail to install or run. If your nodes autoscale, the capacity check can count that: enter the most the cluster can grow to (total vCPU and memory) in the sizing calculator, and Mission Control also reads Karpenter NodePool limits when every pool sets them. The check then passes and says it relies on the cluster adding nodes, so pods wait as `Pending` while a node starts.
+4. **Configuration.** A short set of questions. Only the admin email and password are required. Optional features, external databases, blob storage, single sign-on, and your image registry are switches. Everything else uses defaults, and the secrets LangSmith needs are generated for you.
+5. **Review and deploy.** A summary, the generated `values.yaml` (read-only, with secrets hidden), and checks that the services you named can be reached. Then deploy. The log streams live, and the console waits until every part of LangSmith is ready.
+
+If something goes wrong, the console explains it in plain words and offers what fits: try again, clean up the unfinished install and start over, or open diagnostics.
+
+<Note>
+The guided install supports LangSmith 0.18 and later, which store traces in SmithDB only. SmithDB needs a dedicated Postgres metastore (version 18 or later) and a bucket that you provide before you start. Blob storage is also required for every new install. To manage or watch an existing 0.16 or 0.17 install, use [Manage existing LangSmith](#manage-existing-langsmith) or [observability mode](#observability-mode) instead.
+</Note>
+
+No secret goes into the Helm values. Mission Control writes credentials to Kubernetes Secrets in the LangSmith namespace, and the LangSmith chart reads them from there. If you change a credential or replace the license key later, Mission Control rewrites the Secret and restarts LangSmith's workloads on the next deploy or upgrade.
+
+### Manage existing LangSmith
+
+If LangSmith is already installed, install Mission Control in manage mode:
+
+```bash
+kubectl langsmith install --mode manage --namespace langsmith
+```
+
+Run it in the namespace that LangSmith is in. Mission Control manages the LangSmith it finds there, and it deploys into its own namespace. Sign-in is required, because the console can upgrade LangSmith and change its license key. There is no guided install: you keep the configuration and values you already have.
+
+The **License & upgrades** page has the same layout as in install mode, with two tabs:
+
+- **License** shows where the license key is kept and who manages it, and only the last four characters of the key. It changes the key only where nothing else manages it. If the key is in a plain Kubernetes Secret, Mission Control updates the Secret and restarts the LangSmith workloads that read it. If the Helm release creates the Secret from its values, Mission Control redeploys LangSmith at the version it is on, with only the key changed. If Argo CD, Flux, External Secrets, Sealed Secrets, Vault, or another Helm release manages the Secret, the key is shown read-only with how to change it where it is managed, because a change made here would be put back.
+- **Upgrade** is the version list, the release notes, the deploy history, and the upgrade itself, described in [Upgrade, license, and rollback](#upgrade-license-and-rollback). It works for an existing install of any age, for example one on 0.16.
+
+With Helm, `config.mode: manage` does the same. Manage mode needs `config.auth.enabled: true`.
+
+### Observability mode
+
+To watch an existing Helm install of LangSmith without changing it, install Mission Control in observability mode. If you also want to upgrade LangSmith or change its license key, use [Manage existing LangSmith](#manage-existing-langsmith) instead.
+
+```bash
+kubectl langsmith install --mode observability --namespace langsmith
+```
+
+Observability mode supports LangSmith 0.13 and later. The mode is set when Mission Control is installed, not by a button. An install-mode console that is asked for observability explains how to reinstall it read-only and changes nothing.
+
+### Upgrade, license, and rollback
+
+Upgrade the Mission Control console with:
+
+```bash
+kubectl langsmith upgrade
+```
+
+The command keeps the console's mode, namespace, registry, login, and every other value on the release. It never installs a new console, and it doesn't touch LangSmith. The console also shows a notice when a newer Mission Control is published, but it never upgrades itself.
+
+After LangSmith is installed, the **License & upgrades** page in the sidebar lets you replace the license key, upgrade LangSmith, and roll back to the previous working revision after a failed upgrade. The page is there in install mode and in manage mode. Observability mode is read-only, so it cannot change either.
+
+When the version you pick is more than one release line ahead of the one installed, Mission Control upgrades one line at a time. For example, from 0.18 to 0.20 it goes through the latest 0.19 release first. Before anything changes, it runs a dry run of the first step against your cluster and shows what would be applied and what would be refused, and you confirm only after the dry run has passed. It shows every step before you confirm, waits for LangSmith to be healthy after each step before starting the next, and stops at the first problem, leaving LangSmith on the last version that worked. You can stop after the current step. If Mission Control restarts partway, ask for the target version again and it continues from where LangSmith is now. If LangSmith itself refuses a step, for example with a pre-upgrade check, the step's log shows the message, and LangSmith stays on the last version that worked.
+
+### Move to Helm
+
+When LangSmith is healthy, use the **Helm** tab to hand the release to Helm. Mission Control then only watches: its deploy, adopt, fix, and save controls switch off. You get a values file with no secrets in it and the `helm upgrade` command to run. The release keeps reading the Secrets that Mission Control wrote, so a plain `helm upgrade` keeps working.
+
+### Install flags
+
+| Flag | Meaning |
+|------|---------|
+| `-n`, `--namespace` | Namespace for Mission Control (default `langsmith`). |
+| `--langsmith-namespace` | Namespace for LangSmith (default: the same as `--namespace`). |
+| `--mode` | `install` (default), `manage` (Manage existing LangSmith), or `observability`. |
+| `--release` | Helm release name for Mission Control (default `mission-control`). |
+| `--registry` | Your image registry, for Mission Control's images and pre-filled in the install. |
+| `--registry-username`, `--registry-password-stdin` | Login for that registry, with the password read from standard input. |
+| `--username`, `--password-stdin` | Console username (default `admin`), and read the console password from standard input instead of asking. |
+| `--chart-version` | Mission Control chart version (default: the one this plugin was released with). |
+| `--chart-path` | Install from a local chart directory instead of the published chart. |
+| `--helm-repo` | Helm repository URL (default: the LangChain one). |
+| `--allow-rbac-escalation` | Let Mission Control create ClusterRoles that grant permissions it doesn't hold, which LangSmith Deployments need. See [Permissions reference](#permissions-reference). |
+| `--port` | Local port for the console (default `3000`; `0` picks a free one). |
+| `--no-open` | Print the address instead of opening a browser. |
+| `--timeout` | How long to wait for Mission Control to be ready (default 5 minutes). |
+| `--dry-run` | Show what would happen and change nothing. |
+| `-y`, `--yes` | Don't ask for confirmation. |
+| `--kubeconfig`, `--context` | Which cluster to use. |
+
+### Remove Mission Control
+
+```bash
+kubectl langsmith uninstall --namespace langsmith
+```
+
+This removes the Mission Control release and the Secrets it created for itself. It keeps LangSmith, all of its data and volumes, and the namespace. It shows the list and asks first. Add `--keep-secrets` to leave Mission Control's Secrets so a reinstall resumes where this one left off. To remove LangSmith too, run `helm uninstall langsmith -n <namespace>`.
+
+<Note>
+A cluster runs one Mission Control, because it creates a cluster-wide ClusterRole and ClusterRoleBinding. If you run `install` again with a different `--namespace`, the plugin tells you where it is installed and changes nothing. The namespace dropdown in the console shows LangSmith in any namespace.
+</Note>
+
+The public install assets for the Helm paths are:
 
 - `install-script.sh`: one installer with separate `prereqs`, `namespace`, `secret`, `values`, `install`, and `forward` steps.
 - `values.yaml`: default Helm values for a port-forward-only install.
@@ -27,8 +185,8 @@ docker pull langchain/mission-control-frontend:latest
 
 Browser review links:
 
-- `https://github.com/langchain-ai/helm/tree/main/charts/mission-control/install-script.sh`
-- `https://github.com/langchain-ai/helm/tree/main/charts/mission-control/values.yaml`
+- `https://github.com/langchain-ai/helm/blob/main/charts/mission-control/install-script.sh`
+- `https://github.com/langchain-ai/helm/blob/main/charts/mission-control/values.yaml`
 
 The commands below use raw GitHub URLs so `curl` can download the files directly. If you publish these files from a different repo or branch, replace the raw base URL below.
 
@@ -37,6 +195,8 @@ MC_RAW_BASE=https://raw.githubusercontent.com/langchain-ai/helm/main/charts/miss
 ```
 
 ## Prerequisites
+
+These prerequisites are for the [Quick install](#quick-install) and [Manual install](#manual-install) paths. The kubectl plugin has [its own requirements](#requirements).
 
 | Tool | Minimum version | Install example |
 |------|-----------------|-----------------|
@@ -63,6 +223,8 @@ kubectl auth can-i create secret -n langsmith
 All five commands should return `yes`. See [Permissions reference](#permissions-reference) for the runtime permissions granted to Mission Control.
 
 ## Quick install
+
+The published `values.yaml` starts Mission Control in its default mode, which is the same console as [Manage existing LangSmith](#manage-existing-langsmith). To get the guided install instead, set `config.mode: install` in `values.yaml`, or use the [kubectl plugin](#install-with-the-kubectl-plugin).
 
 Run these three commands:
 
@@ -123,6 +285,7 @@ Common edits:
 | `namespace` | Install Mission Control somewhere other than `langsmith`. Also pass `-n <namespace>` to the script. |
 | `resources` | Your namespace has a `ResourceQuota` or your platform requires specific requests/limits. |
 | `ingress.enabled` and `ingress.host` | You want to expose Mission Control through your ingress controller instead of port-forwarding. |
+| `config.mode` | Which console you get. Leave it empty or set `manage` to manage an existing LangSmith, `install` for the guided install, or `observability` for a read-only console. `install` and `manage` need `config.auth.enabled: true`. |
 | `config.features.*` | You need to remove specific write permissions or external egress features. |
 | `diagnostics.persistence.enabled` | You want diagnostic bundles to survive pod restarts and Helm upgrades. |
 | `backend.podSecurityContext` and `frontend.podSecurityContext` | Your platform requires containers to run as a specific non-root UID, such as `1001`. |
@@ -235,6 +398,8 @@ Use this path when installer scripts are not allowed. These steps use normal `ku
       --dry-run=client -o yaml | kubectl apply -f -
     ```
 
+    If you skip this step, Mission Control shows a first-run setup form instead. Helm prints the command that reads the one-time setup token: `kubectl get secret mission-control-setup-token -n langsmith -o jsonpath='{.data.token}' | base64 -d && echo`.
+
     For multi-replica backend deployments, include a shared JWT signing key in the same Secret and set `config.auth.jwtSecretKey: jwtSecret` in `values.yaml`:
 
     ```bash
@@ -281,6 +446,10 @@ Use this path when installer scripts are not allowed. These steps use normal `ku
 
 ## Upgrade
 
+These steps are for a Mission Control installed with Helm. With the kubectl plugin, run `kubectl langsmith upgrade`.
+
+Upgrading from a version before 2.0.0 signs everyone out once, because the session signing key is now a random one that the chart generates. If you deploy with a tool that doesn't read the cluster when it renders, such as Argo CD, set your own `config.auth.jwtSecretKey`. A switch written as a quoted string, for example `"false"`, is now refused with a clear message instead of being read as true.
+
 Download the latest public values file, merge in any local changes you need, then run:
 
 ```bash
@@ -308,6 +477,8 @@ If you installed with the quick script and kept it locally:
 ```
 
 ## Uninstall
+
+These steps are for a Mission Control installed with Helm. With the kubectl plugin, run `kubectl langsmith uninstall`.
 
 ```bash
 helm uninstall mission-control -n langsmith
@@ -339,7 +510,10 @@ kubectl delete secret -n langsmith \
 |---------|---------------|
 | `kubectl auth can-i ...` returns `no` | Ask a cluster admin to grant install-time RBAC or run the install for you. |
 | Pods stay `Pending` | Check namespace `ResourceQuota`, node capacity, and PVC/storage class events with `kubectl describe pod -n langsmith <pod>`. |
-| Image pull errors | Confirm the cluster can pull `langchain/mission-control-backend:latest` and `langchain/mission-control-frontend:latest`. |
+| Image pull errors | Confirm the cluster can pull `langchain/mission-control-backend` and `langchain/mission-control-frontend` at the tag for your chart version (the images follow the chart's `appVersion`), or from your own registry if you set one. |
+| A 0.18 upgrade stops because a pre-upgrade pod cannot start, with `secret "langsmith-rustfs" not found` | LangSmith 0.18 keeps blobs in a bundled RustFS unless you configure blob storage, and a check that runs before the upgrade reads that storage's credentials Secret. The chart creates the Secret only after the check, so on an upgrade from 0.17 it does not exist yet. LangSmith stays on the last version that worked. Either configure blob storage in your values (`config.blobStorage`; 0.18 requires it), or create the Secret first, `kubectl create secret generic langsmith-rustfs -n <namespace> --from-literal=access_key=langsmith --from-literal=secret_key="$(openssl rand -hex 20)"`, set `rustfs.existingSecretName: langsmith-rustfs` in your values, and try again. |
+| "Cannot reach Mission Control backend" | The backend can take a minute to start. The page retries for about 90 seconds and then offers **Retry**. If it persists, check `kubectl get pods -n langsmith` and the backend pod's logs. |
+| A LangSmith upgrade stops on a step | Open that step's log. LangSmith's own pre-upgrade checks print why they refused. LangSmith stays on the last version that worked, and nothing after the failed step was started. If the log says the `last_successful_app_version` stamp is missing, LangSmith has not recorded that the version it runs booted successfully, which its upgrade check needs before it allows the next release line. This can happen on a fresh install. Restart the platform-backend pods (`kubectl rollout restart deploy/<release>-platform-backend -n <namespace>`), wait for the rollout, and try again. |
 | Login fails | Confirm `mission-control-auth` exists in the same namespace and has `username` and `password` keys. |
 | Browser cannot connect | Confirm the port-forward command is still running and no other local process is using port `3000`. |
 
@@ -348,6 +522,23 @@ kubectl delete secret -n langsmith \
 The Helm chart creates a `ServiceAccount`, `ClusterRole`, and `ClusterRoleBinding` named `mission-control`. Most permissions are read-only. Write verbs are narrow and controlled by feature flags.
 
 Install or upgrade requires the ability to create cluster-scoped RBAC (`ClusterRole` and `ClusterRoleBinding`), usually `cluster-admin` or a custom equivalent. The broadest runtime permission set is only used when `config.features.deploy: true`; that flag is enabled by default, set it to `false` for read-only installs.
+
+#### Permissions by mode
+
+`config.mode` picks how Mission Control runs. Leave it empty (the default for Helm) and `config.features.*` and `config.strictReadOnly` decide everything. The mode is a chart setting, not a button: Mission Control cannot widen or narrow its own permissions.
+
+| `config.mode` | What the console can do | Permissions |
+|---------------|-------------------------|-------------|
+| `""` (default) | Whatever `config.features.*` enables | As described below |
+| `manage` | Manage existing LangSmith: upgrade it, change its license key, and deploy. Sign-in is required | The same as `""` |
+| `observability` | Read only, the same as `config.strictReadOnly: true` | The read-only base only: no create, update, patch, or delete verbs anywhere |
+| `install` | Run the guided install and manage the release. Sign-in is required | `features.deploy`, `features.deployClusterScopedResources`, and `features.configSave` are forced on. The namespace Role also lets it update and delete its own Secrets by name (`mission-control-install-state`, `-license`, `-install-config`) and the image pull Secret `langsmith-registry-pull` |
+
+`install` cannot be combined with `strictReadOnly: true`, and `install` and `manage` need `config.auth.enabled: true`. The chart refuses to render otherwise. If LangSmith is in a different namespace from Mission Control, install mode also creates the same namespace-scoped Role and RoleBinding there, bound to the Mission Control ServiceAccount. That namespace must already exist.
+
+Changing a license key in manage mode uses permissions the default `config.features.deploy` already grants: updating a Secret and patching Deployments and StatefulSets so they restart. A Secret that another tool manages is never written, whatever the permissions allow.
+
+After you hand a release to Helm, the deploy, adopt, fix, and save features switch off in the console and the routes that change things return 403, whatever the RBAC allows. Reading still works.
 
 #### Always-present read-only permissions
 
@@ -360,7 +551,7 @@ Install or upgrade requires the ability to create cluster-scoped RBAC (`ClusterR
 | Config | configmaps, secrets | get, list |
 | Metrics | metrics.k8s.io pods/nodes | get, list, watch |
 | RBAC | roles, rolebindings, clusterroles, clusterrolebindings | get, list, watch |
-| CRDs and extensions | customresourcedefinitions, leases, scaledobjects, httproutes, virtualservices, lgps | get, list, watch |
+| CRDs and extensions | customresourcedefinitions, leases, scaledobjects, nodepools (Karpenter), httproutes, virtualservices, lgps | get, list, watch |
 
 #### Feature-gated permissions
 
@@ -369,9 +560,12 @@ Install or upgrade requires the ability to create cluster-scoped RBAC (`ClusterR
 | `config.features.configSave` | secrets (`mission-control-draft`) | create, update, delete |
 | `config.features.alerts` | secrets (`mission-control-alerts-*`) | create, update, delete |
 | `config.features.fixIssue` | pods | delete |
+| `config.features.allowRbacEscalation` (off by default) | clusterroles | escalate, bind (only with `deploy` and `deployClusterScopedResources`) |
 | `config.features.adopt` | secrets, configmaps, serviceaccounts, deployments, statefulsets | patch |
 | `config.auth.enabled` | secrets (`mission-control-auth`, setup-token), backend statefulset | create, update, delete, patch |
 | `config.features.valuesOverride` | secrets (`mission-control-values-overrides`) | create, update, delete |
 | `config.features.deploy` | workloads, networking, RBAC, CRDs, Helm release secrets | create, update, patch, delete |
+
+LangSmith Deployments install an operator whose ClusterRole grants write access to pods, services, deployments, and more. Kubernetes only lets a role be created by someone who already holds those permissions or has the `escalate` and `bind` verbs, so by default a deploy that includes it is refused with "attempting to grant RBAC permissions not currently held". `kubectl langsmith install --allow-rbac-escalation` (or `config.features.allowRbacEscalation: true`) gives Mission Control those two verbs. That lets it create any ClusterRole, which is the same as being able to give itself any permission, so use it only where that is acceptable. The alternative needs no widening: a cluster admin installs the operator's RBAC once, and you set `operator.rbac.create: false` in the LangSmith values.
 
 Set feature flags to `false` in `values.yaml` to remove the corresponding write verbs. With all feature flags disabled, Mission Control is effectively read-only except for authentication setup permissions when `config.auth.enabled: true`.
