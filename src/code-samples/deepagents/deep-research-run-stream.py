@@ -7,7 +7,6 @@ raise SystemExit(0)
 
 # :snippet-start: deep-research-run-stream-py
 from langchain.messages import HumanMessage
-from langgraph.types import Overwrite
 
 if __name__ == "__main__":
     for chunk in agent.stream(
@@ -22,8 +21,7 @@ if __name__ == "__main__":
         for node, update in chunk["data"].items():
             if not update or not (messages := update.get("messages")):
                 continue
-            msg_list = messages.value if isinstance(messages, Overwrite) else messages
-            for msg in msg_list:
+            for msg in messages:
                 if hasattr(msg, "content") and msg.content:
                     print(msg.content)
 # :snippet-end:

@@ -328,8 +328,7 @@ async function _runExamples() {
         for (const [, update] of Object.entries(chunk)) {
           const messages = (update as any)?.messages;
           if (!messages) continue;
-          const msgList = Array.isArray(messages) ? messages : [messages];
-          for (const msg of msgList) {
+          for (const msg of messages) {
             if (msg.content) {
               console.log(msg.content);
             }
