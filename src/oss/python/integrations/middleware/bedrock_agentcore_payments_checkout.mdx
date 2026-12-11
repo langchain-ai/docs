@@ -4,7 +4,7 @@ description: Integrate with the Amazon Bedrock AgentCore Payments checkout middl
 ---
 
 <Note>
-`AgentCorePaymentsCheckoutMiddleware` and `AgentCorePaymentsCheckoutBackend` are in beta and require `langchain-aws[payments]>=1.10.2`. Their API may change without notice.
+`AgentCorePaymentsCheckoutMiddleware` and `AgentCorePaymentsCheckoutBackend` are in beta and require `langchain-aws[payments]>=1.10.3`. Their API may change without notice.
 </Note>
 
 `AgentCorePaymentsCheckoutMiddleware` lets a LangChain agent take card payments. [`AgentCorePaymentsMiddleware`](/oss/integrations/middleware/bedrock_agentcore_payments) lets an agent pay for paid APIs; this middleware lets it sell. It turns a cart into an AgentCore Payments payment intent and pauses the agent while the buyer approves and pays in their browser. Your backend then authorizes the payment through a Stripe payment connector with `AgentCorePaymentsCheckoutBackend`, and the agent reports the result.
@@ -13,20 +13,20 @@ AgentCore Payments checkout middleware is useful for the following:
 - Shopping, ordering, and booking agents that complete the purchase inside the conversation
 - Keeping prices out of the model's hands: the model sends SKUs and quantities, and your code sets every amount
 - Keeping card data and payment credentials away from the agent: the buyer pays in Stripe's own payment form
-- Keeping payment authority out of the agent: its tools can only create, read, and cancel payments
+- Keeping payment authority out of the agent's tools: they can only create, read, and cancel payments
 - Authorizing a payment now and capturing it later, for example when an order ships
 
 **Prerequisites:**
 - An AWS account with Amazon Bedrock AgentCore access
 - A configured **PaymentManager** with a **PaymentConnector** of type `Stripe`. Checkout supports only Stripe payment connectors. The connector's credential provider needs your Stripe publishable key, which the checkout page uses to initialize Stripe.js
 - A checkout page that shows the AgentCore buyer approval widget and the Stripe Payment Element
-- A [checkpointer](/oss/langgraph/checkpointers#checkpointer-libraries), because the checkout tool pauses the agent with an [interrupt](/oss/langgraph/interrupts)
+- A [checkpointer](/oss/langgraph/checkpointers#checkpointer-libraries), because checkout pauses the agent with an [interrupt](/oss/langgraph/interrupts)
 - Python 3.11 or later
 
 **Installation:**
 
 ```bash
-pip install -U "langchain-aws[payments]>=1.10.2"
+pip install -U "langchain-aws[payments]>=1.10.3"
 ```
 
 **API reference:** @[`AgentCorePaymentsCheckoutMiddleware`]
@@ -99,7 +99,22 @@ if interrupts and interrupts[0].value.get("type") == CHECKOUT_INTERRUPT_TYPE:
     print(checkout_request["payment_intent_id"], checkout_request["total_amount"])
 ```
 
-The config identifies one buyer: `user_id` with IAM authentication, or the token with bearer token authentication. To serve several buyers, create the config, middleware, backend, and agent for each buyer.
+The config identifies the buyer: `user_id` with IAM authentication, or the token with bearer token authentication. With IAM authentication, one agent can serve many buyers: set `user_id_resolver` instead of `user_id`. It receives the `context` you pass to `agent.invoke` and returns that run's `user_id`:
+
+```python
+config = AgentCorePaymentsCheckoutConfig(
+    ...,
+    user_id_resolver=lambda context: context["user_id"],  # instead of user_id
+)
+
+result = agent.invoke(
+    {"messages": [{"role": "user", "content": "I would like one T-shirt, please."}]},
+    thread,
+    context={"user_id": "buyer-123"},
+)
+```
+
+Return the same `user_id` for every run of a thread: only that `user_id` can read the thread's payment intents. Pass it to each `AgentCorePaymentsCheckoutBackend` method as `user_id`, and pass the same `context` when you resume the agent: tools that run after the resume call `user_id_resolver` again. With bearer token authentication, the token identifies the buyer, so create the config, middleware, backend, and agent for each buyer.
 
 To resume the agent, see [Complete the checkout from your backend](#complete-the-checkout-from-your-backend).
 
@@ -127,7 +142,7 @@ sequenceDiagram
     Backend->>Browser: Stripe payment data
     Note over Browser: 7. Buyer pays with Stripe
     Backend->>AgentCore: 8. authorize_payment_intent()
-    Backend->>Agent: 9. Resume ("completed")
+    Backend->>Agent: 9. Resume ("completed", payment intent ID)
     Middleware->>AgentCore: 10. Read payment intent
     Middleware-->>Agent: outcome, status, amounts
 ```
@@ -135,18 +150,18 @@ sequenceDiagram
 When the model calls `create_checkout` with SKUs and quantities:
 1. The middleware prices the cart with your `price_resolver`
 2. The middleware creates a payment intent for the total
-3. The tool pauses the agent with an interrupt that carries the payment intent ID and a cart summary
-4. Your backend gets the buyer approval URL from AgentCore, with the middleware's `create_buyer_approval_url`
+3. The middleware records the checkout in the agent's state, then pauses the agent with an interrupt that carries the payment intent ID and a cart summary
+4. Your backend creates the buyer approval URL with `AgentCorePaymentsCheckoutBackend`
 5. The buyer approves the order in the AgentCore widget on your checkout page
 6. Your backend starts the payment with `AgentCorePaymentsCheckoutBackend`
 7. The buyer pays in the Stripe Payment Element
 8. Your backend authorizes the payment, which AgentCore verifies with Stripe
 9. Your backend resumes the agent
-10. The tool reads the payment intent and returns the result to the model
+10. The middleware reads the payment intent and returns the result to the model as the `create_checkout` result
 
 ## Complete the checkout from your backend
 
-The buyer approval URL and Stripe's payment data are credentials, so your backend gets them from methods the agent cannot call. Starting, authorizing, and capturing a payment are on `AgentCorePaymentsCheckoutBackend`:
+The buyer approval URL and Stripe's payment data are credentials, so your backend gets them from methods the agent cannot call. Creating the approval URL, and starting, authorizing, and capturing a payment, are on `AgentCorePaymentsCheckoutBackend`:
 
 ```python
 import logging
@@ -156,7 +171,7 @@ from langgraph.types import Command
 
 def get_approval_url(payment_intent_id: str) -> str:
     """Step 4: the checkout page mounts this URL with the buyer approval SDK."""
-    approval = checkout.create_buyer_approval_url(
+    approval = backend.create_buyer_approval_url(
         payment_intent_id,
         parent_origin="https://shop.example.com",  # must match the checkout page's origin exactly
     )
@@ -183,9 +198,17 @@ def finish_checkout(thread_id: str, payment_intent_id: str, status: str) -> dict
     )
 ```
 
+With `user_id_resolver`, pass the buyer's `user_id` to each of these backend calls and the same `context` to `agent.invoke`. The interrupt does not include the `user_id`, so store it with the thread ID when the agent pauses.
+
+The middleware's own `create_buyer_approval_url`, used in `langchain-aws` 1.10.2, still works but is deprecated: create the approval URL with the backend instead, so the agent's role does not need that permission.
+
 Unless the buyer approved the payment intent, `initiate_payment_intent` raises `BuyerApprovalNotConfirmedError` from `langchain_aws.middleware`, a subclass of `PaymentError` from `bedrock_agentcore.payments`, and does not start the payment. Approval is valid for 15 minutes: call `initiate_payment_intent` within it, and authorize as soon as the buyer pays. After it lapses, `initiate_payment_intent` raises `BuyerApprovalNotConfirmedError` or a `PaymentError` whose `code` is `ConflictException`. Resume with `"expired"` and start a new checkout.
 
-Give the agent an IAM role that can only create, read, and cancel payment intents and create buyer approval URLs. Give `AgentCorePaymentsCheckoutBackend` a separate role that can read, initiate, authorize, and capture payment intents: it reads a payment intent before it starts or captures the payment. Both classes accept a `boto3_session` for this. With bearer token authentication, pass `AgentCorePaymentsCheckoutBackend` its own `bearer_token` or `token_provider`: a `boto3_session` alone does not replace the config's token. AgentCore reads the buyer from the token, so the backend's token must identify the same buyer. Without credentials of its own, the backend logs a warning.
+Give the agent an IAM role that can only create, read, and cancel payment intents. Give `AgentCorePaymentsCheckoutBackend` a separate role that can create buyer approval URLs and read, initiate, authorize, and capture payment intents: it reads a payment intent before it starts or captures the payment. Do not let the agent's role create buyer approval URLs: whoever can create one can approve the payment intent without the buyer. Both classes accept a `boto3_session` for this. For the roles, see [IAM roles for AgentCore payments](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/payments-iam-roles.html). Without credentials of its own, the backend logs a warning.
+
+<Warning>
+The separate roles keep payment authority from the agent only when the payment manager uses the `AWS_IAM` authorizer. With `CUSTOM_JWT`, AgentCore authorizes each call with the bearer token, not with IAM policies, so any valid token for the payment manager, including the agent's, can call every operation. With bearer token authentication, pass `AgentCorePaymentsCheckoutBackend` its own `bearer_token` or `token_provider`, because a `boto3_session` alone does not replace the config's token. A separate token does not give the backend separate permissions: AgentCore reads the buyer from the token, so the backend's token must identify the same buyer.
+</Warning>
 
 <Warning>
 Do not log or store the buyer approval URL or Stripe's payment data, and do not add them to agent state or messages.
@@ -225,7 +248,7 @@ if (approval.status !== "CONFIRMED") {
 Serve the page over HTTPS; `http://localhost` works for local development. Its Content-Security-Policy must allow `frame-src https://bedrock-agentcore.<region>.amazonaws.com`, plus the origins Stripe.js needs. If `captureBuyerApproval` throws, resume with `"failed"`.
 
 Authorize and resume with `"completed"` only after `stripe.confirmPayment` succeeds. Otherwise resume with `"cancelled"`, `"rejected"`, `"expired"`, or `"failed"`. Any other value is treated as `not_completed`. The tool treats the status as a hint and reads the payment intent:
-- **`"completed"`**: The tool reports the payment as AgentCore recorded it. If AgentCore has not recorded it yet (for example, authorization failed, or the browser closed after the buyer paid), the payment intent still reads `INITIATED`, and the outcome is `unknown`. If it shows that the buyer did not pay, the outcome is `failed`, and the tool cancels the payment intent if it is still open.
+- **`"completed"`**: The tool reports the payment as AgentCore recorded it. If AgentCore has not recorded it yet (for example, authorization failed), the payment intent still reads `INITIATED`, and the outcome is `unknown`. If it shows that the buyer did not pay, the outcome is `failed`, and the tool cancels the payment intent if it is still open.
 - **Any other status**: The tool cancels the payment intent if it is still open, so the buyer cannot pay it later. If the payment is already recorded, the outcome is `completed`. If AgentCore refuses the cancellation, the buyer has paid or is paying: the outcome is `unknown`.
 
 `create_checkout` returns one of these outcomes to the model:
@@ -237,13 +260,23 @@ Authorize and resume with `"completed"` only after `stripe.confirmPayment` succe
 | `failed` | The payment failed, or AgentCore refused to create the payment intent (the error is in your logs) |
 | `unknown` | AgentCore has not recorded the payment, the payment intent could not be read or cancelled, or it is in an unexpected status, so the buyer may have been charged. See [Reconcile unfinished checkouts](#reconcile-unfinished-checkouts) |
 
-An empty cart, a pricing error, or more than one `create_checkout` call in one message returns only an `error`. So does another `create_checkout` call after a checkout is paid, until you invoke the agent with new input, such as the buyer's next message. Resuming the agent does not count. No payment intent is created.
+An empty cart, a pricing error, a failed `user_id_resolver`, or a `create_checkout` call that is not the only tool call in its message returns only an `error`. So does another `create_checkout` call after a checkout is paid, until you invoke the agent with new input, such as the buyer's next message. Resuming the agent does not count. No payment intent is created.
 
-LangGraph [runs a tool again from the start](/oss/langgraph/interrupts#side-effects-called-before-interrupt-must-be-idempotent) on resume, but checkout does not reprice the cart or create a second payment intent. While a checkout is paused, send the thread only `Command(resume=...)`: a new message leaves the payment intent open and payable. Include the `payment_intent_id` that the checkout page was opened for in the resume value, as `finish_checkout` does: send it from the page rather than looking up which checkout is paused. If it names a different payment intent than the paused one, the tool applies no status: the outcome is `unknown`, and `create_checkout` reads the paused payment intent again before it starts another checkout. If the status was `"completed"`, `create_checkout` also refuses another checkout until you invoke the agent with new input.
+Checkout prices the cart and creates the payment intent once, and records the checkout in the agent's state before the agent pauses. If you invoke the agent with a new message while a checkout is paused, the model does not run: the agent pauses again on the same checkout, with the same interrupt. Resume it with that checkout's result, and the agent then answers the new message. To drop the checkout instead, resume with `"cancelled"` and its `payment_intent_id`.
+
+List the checkout middleware before middleware that can end a run early or raise an error, such as `ModelCallLimitMiddleware`. If a run ends while a checkout is waiting, the agent pauses before the run ends, and the model sees the outcome in the next run.
+
+Checkouts are recorded in the thread's state. If the agent with this middleware runs as a subagent, for example called from another agent's tool, compile it with `checkpointer=True` so it keeps its checkouts between calls. For more information, see [Per-thread subgraph persistence](/oss/langgraph/use-subgraphs#per-thread). A fork of the thread from before a checkout, for example to edit an earlier message, has no record of that checkout, so the model can start another one, and the earlier payment intent is not cancelled.
+
+The resume value must include the `payment_intent_id` that the checkout page was opened for, as `finish_checkout` does: send it from the page rather than looking up which checkout is paused.
+- **A different `payment_intent_id`**: The tool ignores the result, logs a warning, and the agent pauses again on the paused checkout. That checkout's own result still applies when it arrives.
+- **No `payment_intent_id`**: The tool applies no status and logs a warning. The outcome is `unknown`, and `create_checkout` reads the paused payment intent again before it starts another checkout. If the status was `"completed"`, `create_checkout` also refuses another checkout until you invoke the agent with new input, and does not cancel the payment intent while it reads `INITIATED`, because the buyer may have paid it.
+
+If a checkout was paused when you upgraded from `langchain-aws` 1.10.2, resume it before the thread gets new input. The first resume pauses again on the same checkout: resume again with the same value.
 
 ## Reconcile unfinished checkouts
 
-A buyer can pay without the checkout finishing, for example when the browser closes before `finish_checkout` runs or authorization fails. The payment intent then still reads `INITIATED`, and the agent stays paused or `create_checkout` reports `unknown`. AgentCore Payments has no API that lists payment intents, so store each `payment_intent_id` and its thread ID when the agent pauses.
+A buyer can pay without the checkout finishing, for example when the browser closes before `finish_checkout` runs or authorization fails. The payment intent then still reads `INITIATED`, and the agent stays paused or `create_checkout` reports `unknown`. AgentCore Payments has no API that lists payment intents, so store each `payment_intent_id` and its thread ID when the agent pauses. With `user_id_resolver`, also store the buyer's `user_id` and pass it to the backend.
 
 For each stored checkout that has not finished, call `backend.authorize_payment_intent` within 15 minutes of the buyer's approval, for example from a periodic job. It does not charge the buyer again. If it succeeds and the agent is still paused on that payment intent (the interrupt's `payment_intent_id`), resume it with `"completed"` and the payment intent ID, as `finish_checkout` does. If it raises a `PaymentError` whose `code` is `ConflictException`, the buyer has not paid or the approval has lapsed: check the payment in Stripe. Retry other errors.
 
@@ -259,7 +292,7 @@ The middleware registers these tools (available to the agent):
 | Tool | Description |
 |------|-------------|
 | `create_checkout` | Takes SKUs and quantities, then runs the checkout described above |
-| `get_payment_intent` | Returns the status, amounts, and captures of a payment from a checkout that finished in the same thread |
+| `get_payment_intent` | Returns the status, amounts, and captures of a payment from a checkout started in the same thread |
 
 ## Capture later
 
@@ -291,7 +324,8 @@ if result["capture"]["status"] == "CAPTURED":
 | `price_resolver` | `Callable` | *required* | Takes the cart as `list[CheckoutItem]` and returns `totalAmount`, plus optional `lineItems`, `amountBreakdown`, and other checkout fields such as `referenceId`. Amount values are decimal strings, such as `"25.00"`. Raise `ValueError` to reject a cart, such as an unknown SKU or a quantity your store does not allow; the model sets quantities and sees the message. Must be synchronous |
 | `merchant_website` | `str \| None` | `None` | Merchant website shown to the buyer |
 | `capture_strategy` | `str \| CaptureStrategy` | `"INSTANT"` | `"INSTANT"` captures at authorization. `"FUTURE"` authorizes now; your backend captures later |
-| `user_id` | `str \| None` | `None` | Buyer ID. Required for SigV4 auth; not sent with bearer token, where the service reads the buyer from the JWT. Fixed per middleware and backend, so create one per buyer |
+| `user_id` | `str \| None` | `None` | Buyer ID for every run. Required for SigV4 auth unless you set `user_id_resolver`; not sent with bearer token, where the service reads the buyer from the JWT |
+| `user_id_resolver` | `Callable \| None` | `None` | Takes the `context` passed to `agent.invoke` and returns that run's buyer ID, so one agent can serve many buyers. Mutually exclusive with `user_id`. Must be synchronous and return the same non-empty ID for every run of a thread. Pass that ID to the backend's methods as `user_id`. Like `user_id`, not sent with bearer token |
 | `region` | `str \| None` | `None` | AWS region |
 | `agent_name` | `str \| None` | `None` | Agent name for data-plane headers |
 | `bearer_token` | `str \| None` | `None` | Static JWT. Mutually exclusive with `token_provider` |

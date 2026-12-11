@@ -179,13 +179,14 @@ Two Build tabs are not language-versioned in the usual way:
 
 #### Deploy
 
-Six tabs, all files flat in `src/langsmith/`:
+Seven tabs, all files flat in `src/langsmith/`:
 
 | Tab | Groups |
 |-----|--------|
 | Get started | Deployment components, Develop & test, Frameworks and platforms (Full-stack web apps), Reference (Agent Server API, Control Plane API, Related) |
 | Agent Server | Develop your application (Set up dependencies, Persistence), Capabilities (Assistants, Runs, Double-texting), How to build, Auth & access control (Custom auth tutorial), Server customization (Replace built-in backends, Extend the HTTP server, Headers and logging) |
 | Deploy to Cloud | Deployment guide, Reference |
+| Deploy to BYOC | Configure |
 | Deploy to Self-hosted | Configure, Reference |
 | Prompt & Context Hub | Prompts (Create and manage prompts, Connect to models), Context Hub, Tutorials |
 | Sandboxes | No groups |
@@ -249,7 +250,7 @@ Six tabs, all files flat in `src/langsmith/`:
 |-----|--------|
 | Overview | Hosting, Agent Registry |
 | Account | Billing & usage |
-| Cloud | Reference |
+| Cloud | Network, Reference |
 | BYOC | No groups |
 | Self-hosted | Get started by cloud provider, Deploy with Terraform (AWS, GCP, Azure), Install an instance (Additional features → Enable Sandboxes), Configure an instance, Connect external services, Platform auth & access control, SmithDB, Manage an instance, Self-hosted observability, Hybrid, Scripts, Reference |
 | Govern | Organization (Workspace setup), Users & access control, Tools, Auditing, Data & compliance, Additional resources (FAQ) |
@@ -654,7 +655,7 @@ Notes:
 
 ### Update the egress IP inventory
 
-The LangSmith and LangSmith Agent Server egress IP tables on `/langsmith/cloud` and
+The LangSmith and LangSmith Agent Server egress IP tables on `/langsmith/cloud-ip-allowlist` and
 `/langsmith/cloud-platform-features` are generated from
 `src/langsmith/egress-ip-addresses.json` by `scripts/generate_egress_ip_tables.py`. The JSON is
 also published as-is at `/langsmith/egress-ip-addresses.json` for customers to poll.
@@ -708,6 +709,48 @@ uv run python scripts/check_integration_repos.py --write --evidence /tmp/evidenc
 
 The weekly workflow `.github/workflows/check-integration-repos.yml` runs this with
 `--write` and opens or updates a standing **draft** PR on `chore/dead-integration-repos`.
+
+### Clean up orphaned files
+
+`scripts/check_orphaned_files.py` finds files under `src/` that nothing uses:
+images, videos, diagram sources, snippets, and code samples. Pages are out of
+scope, because removing a page needs a redirect and a judgment call. A file is
+deleted only when two independent checks agree that nothing uses it:
+
+- **Reference walk**: Starting from `src/docs.json` and the files Mintlify loads
+  by convention, the script follows page links, snippet imports, asset paths,
+  and code-sample snippet names. A `src/` path that a file outside `src/` names
+  also counts as used.
+- **Mention search**: The script searches every other file in the repository
+  for the candidate's repository path, site path, and published URL as plain
+  text. Any mention keeps the file and lists it under "Kept because another
+  file mentions it".
+
+```bash
+make check-orphans   # report only
+make clean-orphans   # delete what both checks agree on, then report what remains
+```
+
+Notes:
+
+- `make clean-orphans` never deletes a file with uncommitted changes, an
+  untracked file, or a file that either one uses. It also removes the
+  `src/code-samples/trace-links.json` entries for deleted code samples.
+- `make broken-links-with-anchors` does not catch every wrong deletion: it
+  misses video sources, snippet imports, and files that only a `.jsx` component
+  uses. The mention search covers those cases, so keep it.
+- To keep a file that nothing in the repository references, such as one an
+  outside site loads by URL, add a glob and a reason to
+  `scripts/data/orphan_exceptions.txt`.
+- "Unused code-sample snippets" lists snippet blocks no page imports in a
+  code sample that is otherwise in use. Remove the block's `:snippet-start:` and
+  `:snippet-end:` lines, run `make code-snippets`, then delete the stale MDX
+  file.
+
+The workflow `.github/workflows/check-orphaned-files.yml` runs `make clean-orphans`
+on manual dispatch and posts the report to the job summary. With `dry_run` off on
+`main`, it rebuilds `chore/orphaned-files-cleanup` from `main` and opens or
+updates a PR for review.
 
 ## Pre-commit linting
 
