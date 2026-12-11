@@ -6,7 +6,7 @@ description: Back up, disable, and remove the ClickHouse StatefulSet that the La
 
 This guide removes the ClickHouse StatefulSet that the LangSmith Helm chart runs in your cluster. For LangSmith-managed or self-managed external ClickHouse, see [Identify your ClickHouse deployment](/langsmith/self-host-smithdb-decommission-clickhouse#identify-your-clickhouse-deployment).
 
-Before you start Step 4, complete [Steps 1 to 3](/langsmith/self-host-smithdb-decommission-clickhouse#prepare-every-deployment) in Decommission ClickHouse.
+Before you start Step 4, complete [Steps 1 to 3](/langsmith/self-host-smithdb-decommission-clickhouse#prepare-every-deployment) in Decommission ClickHouse. The **ClickHouse** section of **Settings** > **Infrastructure** > **Instance** must show **Safe to turn off**. Apply each change to a staging installation before production.
 
 ## Step 4. Find the ClickHouse resources
 
@@ -158,9 +158,29 @@ Helm runs the chart's pre-upgrade Jobs before it creates the ClickHouse Secret a
 </Tab>
 </Tabs>
 
-Within 10 minutes of the last upgrade or sync, confirm that the `ch-migrations` Job completed. The chart deletes the Job 10 minutes after it finishes. Then confirm that `ch_ingestion_enabled` is `true` and `ch_query_enabled` is `false`:
+After the last upgrade or sync, verify the rollback:
 
-```bash
-kubectl get jobs -n NAMESPACE | grep ch-migrations
-curl -s https://LANGSMITH_HOST/api/v1/info | jq '.instance_flags | {ch_query_enabled, ch_ingestion_enabled}'
-```
+1. Within 10 minutes, confirm that the `ch-migrations` Job completed. The chart deletes the Job 10 minutes after it finishes. If you missed it, apply the release again.
+
+    ```bash
+    kubectl get jobs -n NAMESPACE | grep ch-migrations
+    ```
+
+1. Confirm that LangSmith writes to ClickHouse again and keeps queries on SmithDB:
+
+    ```bash
+    curl -s https://LANGSMITH_HOST/api/v1/info | jq '.instance_flags | {ch_query_enabled, ch_ingestion_enabled, sdb_query_enabled, sdb_ingestion_enabled}'
+    ```
+
+    The output must match the following:
+
+    ```json
+    {
+      "ch_query_enabled": false,
+      "ch_ingestion_enabled": true,
+      "sdb_query_enabled": true,
+      "sdb_ingestion_enabled": true
+    }
+    ```
+
+1. Confirm that new traces appear in the LangSmith UI.

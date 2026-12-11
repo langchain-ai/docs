@@ -17,7 +17,7 @@ Decommissioning moves through four stages. Each stage is harder to undo than the
 1. **Stop ClickHouse reads**: LangSmith stops querying ClickHouse, but ClickHouse keeps running and receiving writes. To undo this stage, remove one environment variable.
 1. **Wait for 7 days with no reads**: Confirm that nothing reads ClickHouse anymore.
 1. **Back up and disable ClickHouse**: LangSmith stops writing to ClickHouse, so new traces exist only in SmithDB. You can roll back while the ClickHouse data and backups exist, but a rollback does not copy those traces into ClickHouse.
-1. **Delete the ClickHouse data**: After the rollback window ends and you have confirmed that LangSmith works without ClickHouse, delete the ClickHouse data and backups. This permanently deletes the data, and you cannot roll back afterward.
+1. **Delete the ClickHouse data**: After the rollback window ends and you have confirmed that LangSmith works without ClickHouse, delete the ClickHouse data and backups. This permanently deletes the data. Once the backups are deleted as well, you cannot roll back.
 
 This page covers the first two stages, in Steps 1 to 3. The page for your [ClickHouse deployment](#identify-your-clickhouse-deployment) covers the last two, from Step 4 onward.
 
@@ -30,6 +30,7 @@ Confirm each of the following before you change any ClickHouse settings:
 - **SmithDB cutover**: You completed [Install LangSmith with SmithDB](/langsmith/self-host-smithdb-install) through [Switch queries to SmithDB](/langsmith/self-host-smithdb-install#step-6-switch-queries-to-smithdb). Your Helm values set `smithdb.langsmith.ingestion.enabled` and `smithdb.langsmith.query.enabled` to `true`, and `smithdb.langsmith.migration.enabled` to `false`.
 - **Historical migration**: If you migrated ClickHouse history, the migration Job reports the Kubernetes condition `Complete`. See [Wait for completion](/langsmith/self-host-smithdb-migrate#wait-for-completion). History that is not in SmithDB, because you did not [migrate it](/langsmith/self-host-smithdb-migrate) or the migration did not finish, is lost when you delete the ClickHouse data.
 - **SmithDB monitoring and health**: The [SmithDB dashboards](/langsmith/self-host-observability-dashboards) and the [recommended alerts](/langsmith/self-host-smithdb-alerts) are set up. SmithDB has been healthy for at least one full peak cycle, and no less than 24 hours: no firing alerts, pod restarts, or `OOMKilled` events. Hold the removal until SmithDB is stable.
+- **Rollback window**: Decide how long to keep ClickHouse data and backups after you disable ClickHouse. Keep them for at least 7 days.
 
 ## Prepare every deployment
 
@@ -51,7 +52,7 @@ If the query returns no row or `NULL`, the backfill has not finished. Wait and r
 
 ### Step 2. Stop ClickHouse reads
 
-Add the following entry to the top-level `commonEnv` list in your Helm values, at the root of the file. Do not use `smithdb.commonEnv`, which applies only to SmithDB workloads. Keep the existing entries, because Helm replaces a list rather than merging it. Then apply the release:
+Add the following entry to the top-level `commonEnv` list in your Helm values. Do not use `smithdb.commonEnv`, which applies only to SmithDB workloads. Keep the existing entries, because Helm replaces a list rather than merging it. Then apply the release:
 
 ```yaml
 commonEnv:
@@ -66,8 +67,6 @@ To confirm that ClickHouse reads are off, run the following command. Replace `LA
 ```bash
 curl -s https://LANGSMITH_HOST/api/v1/info | jq '.instance_flags | {ch_query_enabled, ch_ingestion_enabled, sdb_query_enabled, sdb_ingestion_enabled}'
 ```
-
-The endpoint needs no credentials by default. If your Helm values set `config.infoEndpointAuthRequired` to `true`, add `-H "X-API-Key: $LANGSMITH_API_KEY"` to the command, with a LangSmith API key for the installation.
 
 The output must match the following:
 
@@ -84,11 +83,11 @@ If `ch_query_enabled` is still `true`, check that the entry is in the top-level 
 
 ### Step 3. Wait for 7 days with no reads
 
-Go to **Settings** > **Infrastructure** > **Instance** and wait until the **ClickHouse** section shows **Safe to turn off**, which means 7 days with no ClickHouse reads. The page tracks reads every minute and lists any remaining callers. If callers appear, ask their owners to migrate, then restart the 7-day wait.
+Go to **Settings** > **Infrastructure** > **Instance** and wait until the **ClickHouse** section shows **Safe to turn off**, which means 7 days with no ClickHouse reads. The page tracks reads every minute and lists any remaining callers. If callers appear, ask their owners to migrate. The 7-day count starts again after the last read.
 
 The **Instance** page is available only to instance admins: your email must be listed in `config.superAdmins`, and you need the `organization:installation-operations:manage` permission. See [Access the page](/langsmith/self-host-instance-health#access-the-page).
 
-If you cannot use the **Instance** page, or to see the queries behind a count, run the [`get_clickhouse_reads.sh`](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/scripts/get_clickhouse_reads.sh) script from the LangSmith Helm chart instead. Run it from a host that can reach ClickHouse, with a user that can read the system tables listed in the script guide. For in-cluster ClickHouse, forward its port first. The Service name ends in `-clickhouse`:
+If you cannot use the **Instance** page, or to see the queries behind a count, run the [`get_clickhouse_reads.sh`](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/scripts/get_clickhouse_reads.sh) script from the LangSmith Helm chart instead. Run it from a host that can reach ClickHouse, with a user that can read the system tables listed in the [script guide](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/docs/GET-CLICKHOUSE-READS.md). For in-cluster ClickHouse, forward its port first. The Service name ends in `-clickhouse`:
 
 ```bash
 kubectl get service -n NAMESPACE | grep clickhouse
