@@ -583,44 +583,52 @@ When multiple actions are under review, provide a decision for each action in th
 
 ## Streaming with human-in-the-loop
 
-You can stream real-time updates while the agent runs and handles interrupts using `stream_events()`. Use `stream.messages` to stream LLM tokens and `stream.values` to check agent state snapshots for interrupts.
+You can use `stream()` instead of `invoke()` to get real-time updates while the agent runs and handles interrupts.
 
 
+
+Use `streamMode: ["updates", "messages"]` to stream both agent progress and LLM tokens. Each chunk arrives as a `[mode, chunk]` tuple.
 
 ```typescript
+import { AIMessage } from "langchain";
 import { Command } from "@langchain/langgraph";
 
 const config = { configurable: { thread_id: "some_id" } };
 
 // Stream agent progress and LLM tokens until interrupt
-const stream = await agent.streamEvents(
+for await (const [mode, chunk] of await agent.stream(
     { messages: [{ role: "user", content: "Delete old records from the database" }] },
-    { ...config, version: "v3" }  // [!code highlight]
-);
-for await (const message of stream.messages) {  // [!code highlight]
-    for await (const token of message.text) {  // [!code highlight]
-        process.stdout.write(token);
+    { ...config, streamMode: ["updates", "messages"] }  // [!code highlight]
+)) {
+    if (mode === "messages") {
+        // LLM token
+        const [token, metadata] = chunk;
+        if (AIMessage.isInstance(token) && token.text) {
+            process.stdout.write(token.text);
+        }
+    } else if (mode === "updates") {
+        // Check for interrupt
+        if ("__interrupt__" in chunk) {
+            console.log(`\n\nInterrupt: ${JSON.stringify(chunk.__interrupt__)}`);
+        }
     }
 }
 
-// Check whether the run paused for human input
-if (stream.interrupted) {  // [!code highlight]
-    console.log(`\n\nInterrupt: ${JSON.stringify(stream.interrupts)}`);  // [!code highlight]
-}
-
 // Resume with streaming after human decision
-const resumeStream = await agent.streamEvents(
+for await (const [mode, chunk] of await agent.stream(
     new Command({ resume: { decisions: [{ type: "approve" }] } }),
-    { ...config, version: "v3" }  // [!code highlight]
-);
-for await (const message of resumeStream.messages) {  // [!code highlight]
-    for await (const token of message.text) {
-        process.stdout.write(token);
+    { ...config, streamMode: ["updates", "messages"] }
+)) {
+    if (mode === "messages") {
+        const [token, metadata] = chunk;
+        if (AIMessage.isInstance(token) && token.text) {
+            process.stdout.write(token.text);
+        }
     }
 }
 ```
 
-In [per-call mode](#pause-once-per-tool-call), `stream.interrupts` holds one entry per gated tool call, with the interrupt value in `payload` and no `response_schema`. Resume with an object keyed by `interruptId`:
+In [per-call mode](#pause-once-per-tool-call), each gated tool call arrives in its own `__interrupt__` update. Collect them, then resume with an object keyed by interrupt ID:
 
 <HitlPerCallStreamJs />
 

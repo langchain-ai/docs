@@ -47,7 +47,12 @@ When `subgraphs` is enabled, each streaming event includes a **namespace** that 
 | Namespace | Source |
 | --------- | ------ |
 | `()` (empty) | Main agent |
-| `("tools:abc123",)` | A subagent spawned by the main agent's `task` tool call `abc123` |
+| `("tools:<task_id>",)` | A subagent started by the main agent's `task` tool. `<task_id>` is the ID of the `tools` node task that ran the tool, not the tool call ID. |
+
+
+
+To find the `task` tool call that started a subagent, read `lc_subagent_tool_call_id` from the metadata of the subagent's `messages` chunks. Requires `deepagents>=1.16.4`.
+
 
 
 Within each update chunk, the dict keys are [graph node names](#inspect-graph-nodes) such as `tools` and the model node (`model_request`).
@@ -70,8 +75,6 @@ Use namespaces to route events to the correct UI component:
 
 With `streamMode: "updates"`, each chunk is keyed by node name, so you need those names to filter or render progress.
 
-
-Prefer [event streaming](/oss/javascript/deepagents/event-streaming) when you do not need the raw update keys.
 
 To list the nodes for your agent configuration:
 
@@ -105,14 +108,19 @@ Use `stream_mode="updates"` to track subagent progress as each step completes. T
 <StreamingSubagentProgressJs />
 
 ```shell title="Output"
+[main agent] step: FilesystemMiddleware.before_agent
+[main agent] step: patchToolCallsMiddleware.before_agent
 [main agent] step: model_request
-  [tools:call_abc123] step: model_request
-  [tools:call_abc123] step: tools
-  [tools:call_abc123] step: model_request
+  [tools:<task_id>] step: FilesystemMiddleware.before_agent
+  [tools:<task_id>] step: patchToolCallsMiddleware.before_agent
+  [tools:<task_id>] step: model_request
+  [tools:<task_id>] step: tools
+  [tools:<task_id>] step: model_request
 
 Subagent complete: task
   Result: ## AI Safety Report...
 [main agent] step: model_request
+[main agent] step: parentNotifierMiddleware.after_agent
 ```
 
 
@@ -146,9 +154,13 @@ Use `config.writer` inside your subagent tools to emit custom progress events:
 <StreamingCustomUpdatesJs />
 
 ```shell title="Output"
-[tools:call_abc123] { status: 'fetching', progress: 0 }
-[tools:call_abc123] { status: 'analyzing', progress: 50 }
-[tools:call_abc123] { status: 'complete', progress: 100 }
+[tools:<task_id>] {
+  status: 'starting',
+  topic: 'customer satisfaction trends',
+  progress: 0
+}
+[tools:<task_id>] { status: 'analyzing', progress: 50 }
+[tools:<task_id>] { status: 'complete', progress: 100 }
 ```
 
 
@@ -216,10 +228,10 @@ Without `subgraphs`, a single mode yields `data` directly, and multiple modes yi
 
 ## Related
 
-- [Human-in-the-loop](/oss/javascript/deepagents/human-in-the-loop)—Configure approval workflows for sensitive tool operations
-- [Subagents](/oss/javascript/deepagents/subagents)—Configure and use subagents with Deep Agents
-- [Frontend streaming](/oss/javascript/deepagents/frontend/overview)—Build React UIs with [`useStream`](https://reference.langchain.com/javascript/langchain-react/index/useStream) for Deep Agents
-- [LangChain Event Streaming](/oss/javascript/langchain/event-streaming)—General streaming concepts with LangChain agents
+- [Human-in-the-loop](/oss/javascript/deepagents/human-in-the-loop): Configure approval workflows for sensitive tool operations
+- [Subagents](/oss/javascript/deepagents/subagents): Configure and use subagents with Deep Agents
+- [Frontend streaming](/oss/javascript/deepagents/frontend/overview): Build React UIs with [`useStream`](https://reference.langchain.com/javascript/langchain-react/index/useStream) for Deep Agents
+- [LangChain streaming](/oss/javascript/langchain/streaming): General streaming concepts with LangChain agents
 
 ---
 

@@ -1,23 +1,29 @@
 ```python
+from langchain.messages import AIMessage
 from langgraph.types import Command
 
 stream_input: dict | Command = initial_input
 
 while True:
-    stream = graph.stream_events(stream_input, config=config, version="v3")
+    interrupts = ()
+    for chunk in graph.stream(
+        stream_input,
+        config=config,
+        stream_mode=["messages", "values"],
+        subgraphs=True,
+        version="v2",
+    ):
+        if chunk["type"] == "messages":
+            message, _ = chunk["data"]
+            if isinstance(message, AIMessage) and message.text:
+                display_streaming_content(message.text)
+        elif chunk["type"] == "values" and chunk["interrupts"]:
+            interrupts = chunk["interrupts"]
 
-    # Stream LLM message chunks (including any in subgraphs) as they arrive.
-    for message in stream.messages:
-        for token in message.text:
-            display_streaming_content(token)
-
-    # After the run finishes (or pauses), check for interrupts and resume.
-    if not stream.interrupted:
-        final_state = stream.output
+    if not interrupts:
         break
 
-    interrupt_info = stream.interrupts[0].value
-    user_response = get_user_input(interrupt_info)
+    user_response = get_user_input(interrupts[0].value)
     stream_input = Command(resume=user_response)
 ```
 

@@ -168,7 +168,10 @@ For real-time UIs, use `.stream()` instead of `.invoke()` to display tokens and 
 For a typical `interrupt_on` HITL pause, resume with a flat `{"decisions": [...]}` payload, the same shape as with `.invoke()`. When multiple interrupts are pending at once (for example, parallel branches), map each interrupt ID to its resume value instead. See [Handling multiple interrupts](/oss/python/langgraph/interrupts#handling-multiple-interrupts).
 </Note>
 
+Use `stream_mode=["messages", "updates"]` with `version="v2"` to stream LLM tokens and catch HITL interrupts in the unified StreamPart format.
+
 ```python
+from langchain.messages import AIMessage
 from langchain_core.utils.uuid import uuid7
 from langgraph.types import Command
 
@@ -178,20 +181,21 @@ stream_input = {"messages": [{"role": "user", "content": "Delete the file temp.t
 while True:
     pending_interrupt = None
 
-    for mode, data in agent.stream(  # [!code highlight]
+    for chunk in agent.stream(  # [!code highlight]
         stream_input,
         stream_mode=["messages", "updates"],  # [!code highlight]
+        version="v2",  # [!code highlight]
         config=config,
     ):
-        if mode == "messages":
-            token, metadata = data
-            # Display tokens in real time
-            if token.content:
-                print(token.content, end="", flush=True)
+        if chunk["type"] == "messages":
+            token, metadata = chunk["data"]
+            # Display AI tokens in real time (`messages` also carries tool messages)
+            if isinstance(token, AIMessage) and token.text:
+                print(token.text, end="", flush=True)
 
-        elif mode == "updates" and isinstance(data, dict):
-            if "__interrupt__" in data:  # [!code highlight]
-                pending_interrupt = data["__interrupt__"][0]  # [!code highlight]
+        elif chunk["type"] == "updates" and isinstance(chunk["data"], dict):
+            if "__interrupt__" in chunk["data"]:  # [!code highlight]
+                pending_interrupt = chunk["data"]["__interrupt__"][0]  # [!code highlight]
 
     # If no interrupt occurred, the agent finished
     if pending_interrupt is None:
