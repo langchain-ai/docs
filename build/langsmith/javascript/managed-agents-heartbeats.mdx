@@ -1,0 +1,183 @@
+---
+title: Run a per-user heartbeat
+sidebarTitle: Heartbeats
+description: Wake up on a regular cadence for each person to check on pending work and stay silent unless action is needed.
+---
+
+import ManagedDeepAgentsPublicBetaNote from '/snippets/javascript/langsmith/managed-agents-public-beta-note.mdx';
+
+Always-on assistants often need to wake up on a regular cadence for each person to review open work, check connected tools, or surface blockers. Instead of creating a separate schedule for every task, give each person one shared recurring check-in.
+
+A heartbeat runs in the background on a fixed interval as that person (with their own memory and tool connections) and stays silent unless there is something worth messaging them about. Each person gets their own heartbeat automatically the first time they message the agent.
+
+<ManagedDeepAgentsPublicBetaNote />
+
+## How it works
+
+| Piece | Where it lives | Purpose |
+| --- | --- | --- |
+| **Heartbeat middleware** | `middleware/heartbeat.{py,ts}` | Automatically ensures each person has one recurring schedule on their first Slack DM. |
+| **DM-scoped factory** | `agent.{py,ts}` | Mounts [user memory](/langsmith/javascript/managed-agents-memory) on live Slack DMs and scheduled DM runs via `SlackChannelAddress`. |
+| **Quiet-by-default prompt** | `instructions.md` or a [skill](/langsmith/javascript/managed-agents-skills) | Defines what each tick inspects and keeps silent runs from posting to Slack. |
+
+## Provision one heartbeat per user
+
+Add [middleware](/langsmith/javascript/managed-agents-middleware) that ensures one hourly user-owned heartbeat on each person's Slack direct message. Passing `key` with `"do_nothing"` makes schedule creation idempotent:
+
+<Note>
+This example requires `managed-deepagents` version 0.11 or later and the matching `mda` CLI.
+</Note>
+
+
+
+Install the middleware and model packages:
+
+```bash
+npm install langchain @langchain/openai
+```
+
+```ts middleware/heartbeat.ts expandable
+import { createMiddleware } from "langchain";
+import type { ManagedRuntime } from "managed-deepagents";
+
+const DEFAULT_HEARTBEAT_PROMPT =
+  "Hourly heartbeat: inspect pending work in /memories/user/ and check connected tools for changes. Report meaningful progress, completion, or a blocker. Otherwise reply exactly [quiet].";
+
+export function createHeartbeatMiddleware(
+  prompt = DEFAULT_HEARTBEAT_PROMPT,
+  cron = "0 * * * *",
+) {
+  return createMiddleware({
+    name: "HeartbeatMiddleware",
+    beforeAgent: async (_state, runtime) => {
+      const managed = runtime as ManagedRuntime;
+      const principal = managed.serverInfo?.principal;
+      const channel = managed.thread?.origin?.channel;
+      const address = channel?.address;
+      if (
+        principal?.kind !== "person" ||
+        address?.provider !== "slack" ||
+        !address.conversationId.startsWith("D") ||
+        channel?.event?.type !== "message"
+      ) {
+        return;
+      }
+      await managed.schedules!.create({
+        owner: { type: "user" },
+        cron,
+        timezone: "UTC",
+        newThread: true,
+        prompt,
+        key: "heartbeat",
+        ifExists: "do_nothing",
+      });
+    },
+  });
+}
+```
+
+
+
+
+Checking `channel?.event?.type === "message"` skips scheduled runs and interrupt resumes. Checking that `conversationId` starts with `"D"` skips shared channels and group direct messages.
+
+
+Each tick is a model run, so an hourly heartbeat adds 24 runs a day per person who sends a direct message, even when quiet. Lower the cron frequency or defer creation until the person opts in to reduce usage.
+
+## Configure Slack, user memory, and the agent factory
+
+Enable a [Slack channel](/langsmith/javascript/managed-agents-channels-slack#add-a-slack-channel) with working status off (so `[quiet]` ticks stay invisible) and declare user memory at the project root:
+
+
+
+```ts channels/slack.ts
+import { channels } from "managed-deepagents";
+
+export const channel = channels.slack({
+  name: "Heartbeat Agent",
+  status: false,
+});
+```
+
+```ts memory.ts
+import { defineMemory, memoryLayer } from "managed-deepagents";
+
+export const memory = defineMemory({ user: memoryLayer() });
+```
+
+
+Scheduled runs do not carry a live Slack event, so default memory access denies user memory on them. Use an [agent factory](/langsmith/javascript/managed-agents-agent-definition#select-configuration-per-run) to mount user memory whenever the thread's [channel address](/langsmith/javascript/managed-agents-runtime#channel) is a Slack direct message, including scheduled runs:
+
+
+
+```ts agent.ts expandable
+import {
+  defineDeepAgent,
+  defineMemory,
+  memoryLayer,
+  type ManagedServerRuntime,
+} from "managed-deepagents";
+
+import { createHeartbeatMiddleware } from "./middleware/heartbeat";
+
+function isSlackDm(runtime: ManagedServerRuntime): boolean {
+  const address = runtime.thread?.origin?.channel.address;
+  return (
+    address?.provider === "slack" && address.conversationId.startsWith("D")
+  );
+}
+
+export function agent(runtime: ManagedServerRuntime) {
+  return defineDeepAgent({
+    name: "heartbeat-agent",
+    model: "openai:gpt-6.1-sol",
+    middleware: [createHeartbeatMiddleware()],
+    memory: isSlackDm(runtime)
+      ? defineMemory({ user: memoryLayer() })
+      : undefined,
+  });
+}
+```
+
+
+Omitting `memory` outside Slack direct messages preserves default access rules: shared channels stay denied and verified Studio sessions still mount user memory for local testing.
+
+Add quiet-by-default guidance in `instructions.md`:
+
+```markdown instructions.md
+# Heartbeat agent
+
+Middleware manages one recurring personal heartbeat. On each heartbeat tick,
+post a short DM only when there is meaningful progress, a completion, or a
+blocker needing the person. Otherwise reply exactly `[quiet]`.
+```
+
+An exact `[quiet]` reply posts nothing to Slack.
+
+## Try it
+
+[Deploy the agent](/langsmith/javascript/managed-agents-deploy) and send it a direct message in Slack. Confirm the middleware creates one `heartbeat` schedule owned by you, and verify quiet ticks post nothing to Slack.
+
+## Extend the pattern
+
+- Pair this heartbeat with [Goals](/langsmith/javascript/managed-agents-goal-oriented) so each tick inspects `/memories/user/goals/` and advances multi-turn work automatically.
+- Add a rate-limited proactivity file (`/memories/user/proactivity.md`) to let the heartbeat make rare unsolicited offers with a 24-hour ceiling and a 7-day backoff after silence.
+- Provision both `heartbeat` and [Dreaming](/langsmith/javascript/managed-agents-dreaming) from one shared per-user schedules middleware.
+
+## See also
+
+- [Goals](/langsmith/javascript/managed-agents-goal-oriented): enforce multi-turn goal files using a heartbeat.
+- [Dreaming](/langsmith/javascript/managed-agents-dreaming): pair per-user schedules with overnight memory consolidation.
+- [Schedules](/langsmith/javascript/managed-agents-schedules): configure keyed idempotent runtime schedules.
+- [Middleware](/langsmith/javascript/managed-agents-middleware): add custom lifecycle hooks to an agent.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/managed-agents-heartbeats.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
