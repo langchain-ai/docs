@@ -30,7 +30,7 @@ rss: true
 
 **LangSmith version:** `0.17.2026121000`
 
-- Set a per-mount refresh interval to see external bucket changes sooner. Bucket mounts still refresh every five minutes by default.
+- Set `refresh_interval_seconds` on a sandbox bucket mount to pick up external changes sooner. The minimum is 1 second, and the default is 5 minutes. Shorter intervals increase bucket `LIST` requests.
 
 **Download the Helm chart:** [`langsmith-0.17.77.tgz`](https://github.com/langchain-ai/helm/releases/download/langsmith-0.17.77/langsmith-0.17.77.tgz)
 {/* langsmith-release-image: 0.17.77 0.17.2026121000 */}
@@ -42,7 +42,7 @@ rss: true
 **LangSmith version:** `0.19.9rc1`
 
 - This release packages the same LangSmith application version as langsmith-0.19.0-rc.28. Refer to the [langsmith-0.19.0-rc.28](#langsmith-0-19-0-rc-28) release notes below for application changes.
-- `hostBackend.topology: unified` (the new default) serves the enabled host-backend API from backend pods without a separate host-backend pod, preserves the host-backend Service and public `/api-host` path, and binds host-backend RBAC to the backend ServiceAccount. Use a non-default backend ServiceAccount and backend image version `0.19.8` or later for `unified` (chart validation rejects incompatible configurations), or set `hostBackend.topology` to `cluster` to retain the separate pod.
+- `hostBackend.topology` now defaults to `unified`. When enabled, the host-backend API runs in backend pods and keeps its Service and public `/api-host` path. Before upgrading, move host-backend pod and ServiceAccount overrides to the matching `backend.deployment` and `backend.serviceAccount` settings. The chart grants host-backend permissions to the backend ServiceAccount. Remove any `hostBackend.rbac.create: false` override, and update custom RBAC bindings to use that ServiceAccount. Use a non-default backend ServiceAccount with `backend.serviceAccount.automountServiceAccountToken: true` and a backend image at version 0.19.8 or later. Remove any `backend.deployment.command` override that bypasses the standard `entrypoint.sh` startup script. To keep a separate host-backend pod and its settings, set `hostBackend.topology: cluster` before upgrading.
 
 **Download the Helm chart:** [`langsmith-0.19.0-rc.30.tgz`](https://github.com/langchain-ai/helm/releases/download/langsmith-0.19.0-rc.30/langsmith-0.19.0-rc.30.tgz)
 
@@ -57,8 +57,6 @@ rss: true
 
 - This release packages the same LangSmith application version as langsmith-0.19.0-rc.28. Refer to the [langsmith-0.19.0-rc.28](#langsmith-0-19-0-rc-28) release notes below for application changes.
 - With `agentGateway.topology` set to `unified` (the default), an enabled gateway runs in `platform-backend` at `/gateway`. Set `agentGateway.topology` to `cluster` to retain a separate `agent-gateway` pod with independent scaling.
-- The `langgraph-dataplane` operator uses `config.watchNamespaces`, falling back to `operator.watchNamespaces`, to determine its scope. When both are empty, it manages only the release namespace using namespace-scoped Roles instead of cluster-wide permissions.
-- The `langgraph-dataplane` operator no longer has Pod `create`, `update`, or `patch` permissions, pod-log access, or ServiceAccount write permissions. Account for these reduced permissions.
 
 **Download the Helm chart:** [`langsmith-0.19.0-rc.29.tgz`](https://github.com/langchain-ai/helm/releases/download/langsmith-0.19.0-rc.29/langsmith-0.19.0-rc.29.tgz)
 
@@ -89,7 +87,7 @@ rss: true
 - `keep_latest` thread pruning and thread TTL no longer leave unnecessary checkpoints on threads with DeltaChannels, such as deep agent threads. Pruning retains only the checkpoints needed to read the latest state.
 - Enabled coding agents are automatically rescanned daily, with scheduled scans backing off after repeated transient failures and pausing when credentials are rejected. Run a successful manual sync to resume a paused schedule.
 - The Coding Agent Overview shows discovered repository skills alongside observed usage, including unused skills and those outside the top 100, with links to their repository files. Users with the required permissions can enable or disable Skill sync and trigger a sync, with status messages for throttling, missing access, and sync failures.
-- Per-deployment service accounts and pod-token authentication use `config.deployment.podIdentityEnabled` (a boolean that defaults to `false`), and configurations using `config.deployment.namespaces` to place deployments outside the release namespace are rejected. To enable them, set `config.deployment.podIdentityEnabled` to `true`, enable `config.deployment.extraManifestsEnabled`, set `config.hostname`, add an RSA key after key 0 in `config.signingJwks`, and allow the chart to create platform-backend pod-token verification RBAC or grant that access yourself if `platformBackend.rbac.create` is `false`.
+- For deployments managed by the operator, enable per-deployment service accounts and pod-token authentication with `config.deployment.podIdentityEnabled: true`. This setting defaults to `false`. When pod identity is enabled, the chart rejects `config.deployment.namespaces` entries outside the release namespace. To enable pod identity, also enable `config.deployment.extraManifestsEnabled` and set `config.hostname`. Add an RSA key after key 0 in `config.signingJwks` or, if you manage your own Secret, in its signing key set. If `platformBackend.rbac.create` is `false`, grant pod-token verification access yourself.
 
 **Download the Helm chart:** [`langsmith-0.19.0-rc.28.tgz`](https://github.com/langchain-ai/helm/releases/download/langsmith-0.19.0-rc.28/langsmith-0.19.0-rc.28.tgz)
 
@@ -142,6 +140,7 @@ rss: true
 
 **LangSmith version:** `0.19.8rc1`
 
+- **Breaking change: OAuth with PKCE.** LangSmith fails startup validation when `AUTH_TYPE=oauth`. Before upgrading, [migrate to OAuth with a client secret](/langsmith/self-host-sso#migrate-from-pkce-to-client-secret) on your current chart version and confirm users can sign in. Then upgrade LangSmith separately.
 - Thread listings filtered by insertion time no longer skip threads during pagination when a trace arrives after the selected window.
 - Large projects experience shorter storage compaction delays and fewer resulting "Segment not found" failures.
 - Trace queries support flat, cursor-based pagination, returning runs in ascending run-ID order with a configurable page size. Callers can page through a trace's runs as a single list instead of navigating its tree structure.
@@ -158,8 +157,6 @@ rss: true
 - Self-hosted usage exports include hourly peak sandbox concurrency and per-minute peaks, excluding hours that ended less than three hours ago. The export manifest uses format version `2` and includes an installation ID to distinguish usage from multiple installations.
 - Run failures caused by server errors or dropped connections when calling built-in APIs are classified as internal errors rather than user-code errors. Multi-process execution uses the same failure classification as single-process execution.
 - Feedback details open directly beneath the clicked chip in wrapped feedback lists on runs and threads, rather than below the entire list.
-- AWS Karpenter `v1.14.4`, an LTS release supported through July 2027, includes capacity-handling fixes and ignores `EC2NodeClass` selector terms with empty `tags`, `name`, or `ssmParameter` values, potentially leaving classes `NotReady` or triggering drift replacements without requiring a CRD upgrade. Before upgrading, remove empty selector values, replace existing nodes from classes whose terms are all empty after correcting them, and use `name: "*"` with `owner` to select all of an owner's AMIs.
-- cert-manager `v1.21.3` removes trust in the compromised eMudhra CA, fixes ACME ARI renewal loops, protects private keys from unauthorized Secret copying, quotes Helm proxy values, and updates Go, dependencies, and base images to address security vulnerabilities. Upgrade all installations.
 - In the unified experience, deploying a template opens Studio chat, shows build and deployment progress, and waits for the agent to become available. Chat loads that take more than three seconds show a "Starting up" screen.
 - Saved model configurations use a single Azure provider for Azure OpenAI and Azure AI Foundry deployments. The new **Messages** option in the **Provider API** selector supports Foundry deployments requiring the Anthropic Messages API through the gateway, including unified and fallback requests, but is unavailable in Playground and evaluator editors.
 - Polly hides intermediate narration once a final answer is ready while keeping tool-call history expandable. Live thinking and tool activity remain visible while Polly works.
@@ -170,7 +167,6 @@ rss: true
 - Deleting an active run, its thread, or its assistant with thread deletion enabled stops the run and rolls back its saved state. Deleting an active run also releases the thread and starts its next queued run without waiting for periodic cleanup.
 - Editing a change alert's name, threshold, multiplier, operator, or actions, or shortening its shift, no longer restarts the history wait before it can fire. The wait restarts only when an edit changes the data being evaluated or lengthens the shift.
 - Per-user rate-limit overrides determine which model-provider calls count toward their limits instead of inheriting the default's scope. Calls outside an override's scope count toward the user's other applicable limit instead of bypassing both limits.
-- No changes.
 - Slack reconnections through managed apps no longer fail with "requested scopes must be unique members of allowed_scopes" when requesting permissions already granted by the connection's owner. Permissions granted only by other owners remain disallowed.
 - Agent deployments support sandboxes and browsers in another LangSmith installation, with optional `LANGSMITH_SANDBOX_API_KEY` and `LANGSMITH_SANDBOX_WORKSPACE_ID` overrides. Set `LANGSMITH_SANDBOX_ENDPOINT` to the other installation and, for sandboxes, provide an explicit `snapshot_id` from that installation.
 - Multi-process dispatch emits run start, outcome, timing, and failure logs, including error tracebacks. Log entries identify whether they come from the platform or application code.
@@ -206,7 +202,6 @@ rss: true
 - Python SDK imports, including wrapper imports, and asynchronous evaluation target checks no longer emit unintended deprecation warnings, including on Python 3.14. Applications that treat deprecation warnings as errors can import the SDK successfully.
 - Sandbox storage delays deletion of compacted objects by one hour by default, preventing missing-object and input/output errors when snapshots are cloned during compaction. Explicit `JFS_COMPACT_DELETE_DELAY` settings remain unchanged.
 - Sandbox restarts no longer fail with read-only filesystem errors caused by stale mounts after a shutdown timeout. Cleanup also protects sandbox and attached-volume data from deletion through leftover mounts.
-- PKCE OAuth authentication (`AUTH_TYPE=oauth`) is no longer supported, and installations using it fail startup validation with a migration message. Before upgrading, switch to `AUTH_TYPE=mixed` and configure an OAuth client secret.
 - Downloading completed annotation queue runs as CSV requires `annotation-queues:export` permission in addition to queue read access, and existing roles and access policies receive the new permission automatically to preserve access. If you manage roles or access policies through Terraform or the API, add this permission to those definitions to avoid removing CSV export access on subsequent updates.
 - Sandbox delegation key lookup works on self-hosted installations, allowing delegated requests to validate successfully even when LangSmith is served under a custom base path.
 - Invitation emails for SAML organizations that require SSO and have a configured login slug link directly to the organization's SSO login page. New invitees can sign in through SAML to accept their invitation instead of reaching a dead end on the standard invitation page.
@@ -216,7 +211,6 @@ rss: true
 - Non-admin callers with `deployments:create` can resolve only their own LangSmith identity through `POST /v1/agent-auth/principals`, and attempts to resolve other identities return `403 Forbidden`. Callers with integration-management permissions, verified OIDC resolution, and runtime keys bound to live deployments retain their existing access.
 - New or changed model configuration URLs require an explicit `http://` or `https://` scheme, while unchanged legacy URLs and host-style Vertex endpoints remain accepted and self-hosted installations allow both schemes by default. To require HTTPS, set `MODEL_CONFIG_ALLOW_HTTP=false` on the backend.
 - Deleting a newly created pending Slack app no longer removes another owner's connection with a matching webhook-secret name. Pending apps created before this update retain the previous behavior until completed or deleted.
-- Tracked by the weekly changelog.
 - Agent Auth rejects attempts by a deployment runtime key to modify another agent's credentials, app connections, or authorization sessions, preventing cross-deployment installation token replacement. Credential read access remains unchanged.
 - Per-workspace Agent Server usage reports show usage on self-hosted installations with an online license instead of appearing empty. Offline usage exports and invoices are unchanged.
 
