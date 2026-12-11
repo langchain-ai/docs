@@ -130,7 +130,6 @@ const graph = builder.compile();
   ```python
   from typing_extensions import TypedDict
   from langgraph.graph.state import StateGraph, START
-  from langgraph.stream import UpdatesTransformer
 
   # Define subgraph
   class SubgraphState(TypedDict):
@@ -172,17 +171,16 @@ const graph = builder.compile();
   builder.add_edge("node_1", "node_2")
   graph = builder.compile()
 
-  stream = graph.stream_events({"foo": "foo"}, version="v3", transformers=[UpdatesTransformer])
-  for event in stream:
-      if event["method"] == "updates":
-          print(event["params"]["namespace"], event["params"]["data"])
+  for chunk in graph.stream({"foo": "foo"}, subgraphs=True, version="v2"):
+      if chunk["type"] == "updates":
+          print(chunk["ns"], chunk["data"])
   ```
 
   ```
-  [] {'node_1': {'foo': 'hi! foo'}}
-  ['node_2:577b710b-64ae-31fb-9455-6a4d4cc2b0b9'] {'subgraph_node_1': {'baz': 'baz'}}
-  ['node_2:577b710b-64ae-31fb-9455-6a4d4cc2b0b9'] {'subgraph_node_2': {'bar': 'hi! foobaz'}}
-  [] {'node_2': {'foo': 'hi! foobaz'}}
+  () {'node_1': {'foo': 'hi! foo'}}
+  ('node_2:577b710b-64ae-31fb-9455-6a4d4cc2b0b9',) {'subgraph_node_1': {'baz': 'baz'}}
+  ('node_2:577b710b-64ae-31fb-9455-6a4d4cc2b0b9',) {'subgraph_node_2': {'bar': 'hi! foobaz'}}
+  () {'node_2': {'foo': 'hi! foobaz'}}
   ```
   :::
 
@@ -228,14 +226,11 @@ const graph = builder.compile();
 
   const graph = builder.compile();
 
-  const stream = await graph.streamEvents(
+  for await (const chunk of await graph.stream(
     { foo: "foo" },
-    { subgraphs: true, version: "v3" }
-  );
-  for await (const message of stream.messages) {
-    for await (const token of message.text) {
-      process.stdout.write(token);
-    }
+    { subgraphs: true }
+  )) {
+    console.log(chunk);
   }
   ```
 
@@ -259,7 +254,6 @@ const graph = builder.compile();
   # Grandchild graph
   from typing_extensions import TypedDict
   from langgraph.graph.state import StateGraph, START, END
-  from langgraph.stream import UpdatesTransformer
 
   class GrandChildState(TypedDict):
       my_grandchild_key: str
@@ -323,18 +317,17 @@ const graph = builder.compile();
 
   parent_graph = parent.compile()
 
-  stream = parent_graph.stream_events({"my_key": "Bob"}, version="v3", transformers=[UpdatesTransformer])
-  for event in stream:
-      if event["method"] == "updates":
-          print(event["params"]["namespace"], event["params"]["data"])
+  for chunk in parent_graph.stream({"my_key": "Bob"}, subgraphs=True, version="v2"):
+      if chunk["type"] == "updates":
+          print(chunk["ns"], chunk["data"])
   ```
 
   ```
-  [] {'parent_1': {'my_key': 'hi Bob'}}
-  ['child:2e26e9ce-602f-862c-aa66-1ea5a4655e3b', 'child_1:781bb3b1-3971-84ce-810b-acf819a03f9c'] {'grandchild_1': {'my_grandchild_key': 'hi Bob, how are you'}}
-  ['child:2e26e9ce-602f-862c-aa66-1ea5a4655e3b'] {'child_1': {'my_child_key': 'hi Bob, how are you today?'}}
-  [] {'child': {'my_key': 'hi Bob, how are you today?'}}
-  [] {'parent_2': {'my_key': 'hi Bob, how are you today? bye!'}}
+  () {'parent_1': {'my_key': 'hi Bob'}}
+  ('child:2e26e9ce-602f-862c-aa66-1ea5a4655e3b', 'child_1:781bb3b1-3971-84ce-810b-acf819a03f9c') {'grandchild_1': {'my_grandchild_key': 'hi Bob, how are you'}}
+  ('child:2e26e9ce-602f-862c-aa66-1ea5a4655e3b',) {'child_1': {'my_child_key': 'hi Bob, how are you today?'}}
+  () {'child': {'my_key': 'hi Bob, how are you today?'}}
+  () {'parent_2': {'my_key': 'hi Bob, how are you today? bye!'}}
   ```
   :::
 
@@ -400,14 +393,11 @@ const graph = builder.compile();
 
   const parentGraph = parent.compile();
 
-  const stream = await parentGraph.streamEvents(
+  for await (const chunk of await parentGraph.stream(
     { myKey: "Bob" },
-    { subgraphs: true, version: "v3" }
-  );
-  for await (const message of stream.messages) {
-    for await (const token of message.text) {
-      process.stdout.write(token);
-    }
+    { subgraphs: true }
+  )) {
+    console.log(chunk);
   }
   ```
 
@@ -506,7 +496,6 @@ const graph = builder.compile();
   ```python
   from typing_extensions import TypedDict
   from langgraph.graph.state import StateGraph, START
-  from langgraph.stream import UpdatesTransformer
 
   # Define subgraph
   class SubgraphState(TypedDict):
@@ -542,10 +531,9 @@ const graph = builder.compile();
   builder.add_edge("node_1", "node_2")
   graph = builder.compile()
 
-  stream = graph.stream_events({"foo": "foo"}, version="v3", transformers=[UpdatesTransformer])
-  for event in stream:
-      if event["method"] == "updates" and not event["params"]["namespace"]:
-          print(event["params"]["data"])
+  for chunk in graph.stream({"foo": "foo"}, version="v2"):
+      if chunk["type"] == "updates":
+          print(chunk["data"])
   ```
 
   ```
@@ -594,11 +582,8 @@ const graph = builder.compile();
 
   const graph = builder.compile();
 
-  const stream = await graph.streamEvents({ foo: "foo" }, { version: "v3" });
-  for await (const message of stream.messages) {
-    for await (const token of message.text) {
-      process.stdout.write(token);
-    }
+  for await (const chunk of await graph.stream({ foo: "foo" })) {
+    console.log(chunk);
   }
   ```
 
@@ -1481,7 +1466,6 @@ for await (const chunk of await graph.stream(
   ```python
   from typing_extensions import TypedDict
   from langgraph.graph.state import StateGraph, START
-  from langgraph.stream import UpdatesTransformer
 
   # Define subgraph
   class SubgraphState(TypedDict):
@@ -1517,17 +1501,21 @@ for await (const chunk of await graph.stream(
   builder.add_edge("node_1", "node_2")
   graph = builder.compile()
 
-  stream = graph.stream_events({"foo": "foo"}, version="v3", transformers=[UpdatesTransformer])  # [!code highlight]
-  for event in stream:
-      if event["method"] == "updates":
-          print(event["params"]["namespace"], event["params"]["data"])
+  for chunk in graph.stream(
+      {"foo": "foo"},
+      stream_mode="updates",
+      subgraphs=True, # [!code highlight]
+      version="v2", # [!code highlight]
+  ):
+      if chunk["type"] == "updates":
+          print(chunk["ns"], chunk["data"])
   ```
 
   ```
-  [] {'node_1': {'foo': 'hi! foo'}}
-  ['node_2:e58e5673-a661-ebb0-70d4-e298a7fc28b7'] {'subgraph_node_1': {'bar': 'bar'}}
-  ['node_2:e58e5673-a661-ebb0-70d4-e298a7fc28b7'] {'subgraph_node_2': {'foo': 'hi! foobar'}}
-  [] {'node_2': {'foo': 'hi! foobar'}}
+  () {'node_1': {'foo': 'hi! foo'}}
+  ('node_2:e58e5673-a661-ebb0-70d4-e298a7fc28b7',) {'subgraph_node_1': {'bar': 'bar'}}
+  ('node_2:e58e5673-a661-ebb0-70d4-e298a7fc28b7',) {'subgraph_node_2': {'foo': 'hi! foobar'}}
+  () {'node_2': {'foo': 'hi! foobar'}}
   ```
   :::
 
@@ -1571,15 +1559,14 @@ for await (const chunk of await graph.stream(
 
   const graph = builder.compile();
 
-  const stream = await graph.streamEvents(
+  for await (const chunk of await graph.stream(
     { foo: "foo" },
     {
+      streamMode: "updates",
       subgraphs: true,   // [!code highlight]
-      version: "v3",
     }
-  );
-  for await (const snapshot of stream.values) {
-    console.log(snapshot);
+  )) {
+    console.log(chunk);
   }
   ```
 
