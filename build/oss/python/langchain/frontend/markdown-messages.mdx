@@ -1,0 +1,160 @@
+---
+title: Markdown messages
+description: Render LLM responses as rich, formatted markdown with proper streaming support
+---
+
+LLMs naturally produce markdown-formatted text, including headings, lists, code blocks,
+tables, and inline formatting. Rendering this content as plain text wastes the
+structure the model is providing. This pattern shows you how to parse and render
+markdown in a React app in real time as it streams from the agent.
+
+import { PatternEmbed } from "/snippets/pattern-embed.jsx"
+import UseStreamTypeInference from '/snippets/python/oss/use-stream-type-inference.mdx';
+
+<PatternEmbed pattern="markdown-messages" />
+
+## How markdown rendering works
+
+The rendering pipeline has three steps:
+
+1. **Receive:** [`useStream`](https://reference.langchain.com/javascript/langchain-react/index/useStream) accumulates the streamed text into `msg.text` on
+   each AI message, updating reactively as new tokens arrive.
+2. **Parse:** A markdown parser converts the raw text to HTML (or a React
+   element tree). This runs on every update but is fast enough for chat-length
+   content (< 5ms for a 5 KB message).
+3. **Render:** React renders the parsed output into the DOM with virtual DOM
+   diffing.
+
+## Setting up `useStream`
+
+The markdown pattern uses a simple chat agent with no special configuration.
+Wire up [`useStream`](https://reference.langchain.com/javascript/langchain-react/index/useStream) with your agent URL and assistant ID.
+
+<UseStreamTypeInference />
+
+```tsx
+import { useStream } from "@langchain/react";
+import { AIMessage, HumanMessage } from "langchain";
+
+const AGENT_URL = "http://localhost:2024";
+
+export function Chat() {
+  const stream = useStream<typeof myAgent>({
+    apiUrl: AGENT_URL,
+    assistantId: "simple_agent",
+  });
+
+  return (
+    <div>
+      {stream.messages.map((msg) => {
+        if (AIMessage.isInstance(msg)) {
+          return <Markdown key={msg.id}>{msg.text}</Markdown>;
+        }
+        if (HumanMessage.isInstance(msg)) {
+          return <p key={msg.id}>{msg.text}</p>;
+        }
+      })}
+    </div>
+  );
+}
+```
+
+## Choosing a markdown library
+
+Use `react-markdown` with the `remark-gfm` plugin. `react-markdown` converts
+markdown directly to React elements, so the output goes through virtual DOM
+diffing with no `dangerouslySetInnerHTML` and needs no HTML sanitization.
+`remark-gfm` adds GitHub Flavored Markdown.
+
+## Building the Markdown component
+
+```tsx
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+export function Markdown({ children }: { children: string }) {
+  return (
+    <div className="markdown-content">
+      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+        {children}
+      </ReactMarkdown>
+    </div>
+  );
+}
+```
+
+## Sanitizing HTML output
+
+If you render parsed markdown as raw HTML instead, for example with `marked`
+and `dangerouslySetInnerHTML`, you must sanitize the output to prevent
+cross-site scripting (XSS). LLM responses may contain arbitrary text, including
+markup that a markdown parser could turn into executable HTML.
+
+Use `dompurify` to strip dangerous elements:
+
+```ts
+import DOMPurify from "dompurify";
+
+const safeHtml = DOMPurify.sanitize(rawHtml);
+```
+
+DOMPurify removes `<script>` tags, `onclick` attributes, `javascript:` URLs,
+and other XSS vectors while preserving safe markdown output like headings,
+lists, code blocks, tables, and links.
+
+<Note>
+React's `react-markdown` does not need `dompurify` because it produces React
+elements directly, no raw HTML injection is involved.
+</Note>
+
+## Streaming considerations
+
+`useStream` updates `msg.text` reactively as each token arrives. The markdown
+component re-parses on every update. For typical chat messages, this is
+performant:
+
+- `marked` parses at ~1 MB/s. A 5 KB message takes < 5ms
+- `react-markdown` + remark pipeline is similarly fast for chat-length content
+- The browser's layout engine handles the DOM update efficiently
+
+For very long responses (> 50 KB), consider these optimizations:
+
+- **Throttle renders:** use `requestAnimationFrame` to batch updates at 60fps
+  instead of re-rendering on every token
+- **Incremental parsing:** parse only new content and append to a rendered
+  buffer (advanced, typically not needed for chat UIs)
+
+<Info>
+For most chat applications, the simple approach of re-parsing the full message
+on each token is sufficient. Only optimize if you observe janky scrolling or
+dropped frames with very long messages.
+</Info>
+
+## Best practices
+
+- **Always sanitize raw HTML:** when you render parsed markdown with
+  `dangerouslySetInnerHTML`, always run the parsed output through `dompurify`.
+  Never trust raw HTML from a markdown parser fed with LLM output.
+- **Enable GFM:** GitHub Flavored Markdown adds tables, strikethrough, task
+  lists, and autolinks. These features are commonly used by LLMs.
+- **Handle empty content:** check for empty strings before parsing to avoid
+  rendering empty containers.
+- **Keep single line breaks:** LLMs often use single newlines for visual
+  separation. Add the `remark-breaks` plugin (or `breaks: true` in `marked`) so
+  they render as `<br>` rather than being ignored.
+- **Style for chat context:** use compact margins and sizes appropriate for
+  chat bubbles, not full-width article layouts.
+- **Test with rich content:** verify rendering with headings, nested lists,
+  code blocks with long lines, wide tables, and blockquotes to catch overflow
+  or layout issues.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/oss/langchain/frontend/markdown-messages.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
