@@ -27,22 +27,20 @@ graph = (
 config = {"configurable": {"thread_id": "graph-api-resume"}}
 
 # First run - hits the interrupt and pauses
-stream = graph.stream_events({"messages": []}, config, version="v3")
-_ = stream.output  # drive the stream to completion
-print(stream.interrupts)
+result = graph.invoke({"messages": []}, config, version="v2")
+print(result.interrupts)
 
 # Resume with a value - the interrupt() call returns "yes"
-resumed = graph.stream_events(Command(resume="yes"), config, version="v3")
-final = resumed.output
+resumed = graph.invoke(Command(resume="yes"), config, version="v2")
+final = resumed.value
 # :snippet-end:
 
 # :remove-start:
 if __name__ == "__main__":
     test_config = {"configurable": {"thread_id": "graph-api-resume-test"}}
-    paused = graph.stream_events({"messages": []}, test_config, version="v3")
-    _ = paused.output  # drive to completion
-    assert paused.interrupted
-    finished = graph.stream_events(Command(resume="yes"), test_config, version="v3")
-    assert finished.output["messages"][-1]["content"] == "yes"
+    paused = graph.invoke({"messages": []}, test_config, version="v2")
+    assert paused.interrupts
+    finished = graph.invoke(Command(resume="yes"), test_config, version="v2")
+    assert finished.value["messages"][-1]["content"] == "yes"
     print("✓ langgraph-graph-api-resume-v2")
 # :remove-end:

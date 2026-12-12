@@ -153,7 +153,7 @@ Product and menu names in `docs.json` do not match source directory names. Menu 
 
 Three menu items: No-code agents, Build, Deploy.
 
-The site home page (`src/index.mdx`) is not a menu item. The logo links to `/`. Deep Agents Code (`src/oss/deepagents/code/`) is also not a menu item; those pages remain at `/oss/deepagents/code/...`.
+The site home page (`src/index.mdx`) is not a menu item. The logo links to `/`. Deep Agents Code (`src/oss/deepagents/code/`) is also not a menu item; its pages stay at `/oss/deepagents/code/...` and are listed in a hidden Build tab (see below).
 
 #### Build
 
@@ -201,7 +201,7 @@ The Get started tab's Reference group holds two OpenAPI-generated sections. See 
 
 "No-code agents" holds Fleet only. Studio build docs live under Build → Managed Agents. The Fleet source directory and URLs still use `fleet`. The Studio build page also appears in the Agent Registry group through the `build-an-agent-link.mdx` stub, which points at `/langsmith/build-an-agent` with `url:` frontmatter.
 
-"Deep Agents Code" ships one set of pages at `/oss/deepagents/code/...` with no language split, even though it sits under `src/oss/deepagents/`. Conditional fences resolve against the Python branch. It is not listed in the product menus.
+"Deep Agents Code" ships one set of pages at `/oss/deepagents/code/...` with no language split, even though it sits under `src/oss/deepagents/`. Conditional fences resolve against the Python branch. It is not shown in the product menus: its pages are listed in a `"Deep Agents Code"` tab with `"hidden": true` and `"searchable": true` in both Build dropdowns, which keeps them out of the rendered navigation but in site search, the sitemap, and `llms.txt`. Add new Deep Agents Code pages to that tab in both dropdowns.
 
 ### AGENT IMPROVEMENT
 
@@ -271,7 +271,7 @@ Because nav names and directories diverge, use this to go from a file to its pla
 |--------|---------------|
 | `src/index.mdx` | Site home (`/`; not in product menus) |
 | `src/oss/deepagents/` (except `code/`) | Build → Deep Agents |
-| `src/oss/deepagents/code/` | Unlisted (`/oss/deepagents/code/...`; not in product menus) |
+| `src/oss/deepagents/code/` | Build → hidden Deep Agents Code tab (`/oss/deepagents/code/...`; not shown in product menus) |
 | `src/oss/langchain/` | Build → LangChain |
 | `src/oss/langgraph/` | Build → LangGraph |
 | `src/oss/openwiki/` | Build → OpenWiki |

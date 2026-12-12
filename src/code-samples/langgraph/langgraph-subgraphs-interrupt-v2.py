@@ -13,7 +13,7 @@ def fruit_info(fruit_name: str) -> str:
 
 
 agent = create_agent(
-    model="gpt-5-nano",
+    model="openai:gpt-6.1-sol",
     tools=[fruit_info],
     system_prompt="You are a fruit expert. Use the fruit_info tool for every fruit question.",
     checkpointer=MemorySaver(),
@@ -25,23 +25,28 @@ from langgraph.types import Command
 
 config = {"configurable": {"thread_id": "1"}}
 
-# Stream events - the subagent's tool calls interrupt()
-stream = agent.stream_events(
+# Invoke - the subagent's tool calls interrupt()
+response = agent.invoke(
     {"messages": [{"role": "user", "content": "Tell me about apples"}]},
     config=config,
-    version="v3",
+    version="v2",
 )
-output = stream.output  # drive the stream to completion
-# stream.interrupts contains pending interrupts (and stream.interrupted is True)
+# response.interrupts contains pending interrupts
 
 # Resume - approve the interrupt
-resumed = agent.stream_events(Command(resume=True), config=config, version="v3")
-final = resumed.output
+response = agent.invoke(Command(resume=True), config=config, version="v2")
 # :snippet-end:
 
 # :remove-start:
 if __name__ == "__main__":
-    assert stream.interrupted
-    assert resumed.output["messages"]
+    config = {"configurable": {"thread_id": "1"}}
+    response = agent.invoke(
+        {"messages": [{"role": "user", "content": "Tell me about apples"}]},
+        config=config,
+        version="v2",
+    )
+    assert response.interrupts
+    response = agent.invoke(Command(resume=True), config=config, version="v2")
+    assert response.value["messages"]
     print("✓ langgraph-subgraphs-interrupt-v2")
 # :remove-end:

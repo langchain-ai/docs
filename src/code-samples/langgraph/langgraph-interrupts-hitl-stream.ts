@@ -1,7 +1,6 @@
 // :remove-start:
 import {
   Annotation,
-  Command,
   END,
   MemorySaver,
   START,
@@ -39,72 +38,55 @@ function displayStreamingContent(_content: string): void {
   // Application-specific UI hook
 }
 
-async function getUserInput(_interruptInfo: unknown): Promise<string> {
+const questions: unknown[] = [];
+
+async function getUserInput(interruptInfo: unknown): Promise<string> {
+  questions.push(interruptInfo);
   return "ok";
 }
 // :remove-end:
 
 // :snippet-start: langgraph-interrupts-hitl-stream-js
-import { Command } from "@langchain/langgraph";
+import { AIMessage } from "@langchain/core/messages";
+import {
+  Command,
+  INTERRUPT,
+  isInterrupted,
+  type Interrupt,
+} from "@langchain/langgraph";
 
 let streamInput: Record<string, unknown> | Command = initialInput;
 
 while (true) {
-  const stream = await graph.streamEvents(streamInput, {
-    ...config,
-    version: "v3",
-  });
-
-  // Stream LLM message chunks (including any in subgraphs) as they arrive.
-  for await (const message of stream.messages) {
-    for await (const token of message.text) {
-      displayStreamingContent(token);
+  let interrupts: Interrupt[] = [];
+  for await (const [namespace, mode, chunk] of await graph.stream(
+    streamInput,
+    { ...config, streamMode: ["messages", "updates"], subgraphs: true },
+  )) {
+    if (mode === "messages") {
+      const [message] = chunk;
+      if (AIMessage.isInstance(message) && message.text) {
+        displayStreamingContent(message.text);
+      }
+    } else if (mode === "updates" && isInterrupted(chunk)) {
+      interrupts = chunk[INTERRUPT];
     }
   }
 
-  // After the run finishes (or pauses), check for interrupts and resume.
-  if (!stream.interrupted) {
-    const finalState = await stream.output;
-    break;
-  }
+  if (interrupts.length === 0) break;
 
-  const interruptInfo = stream.interrupts[0].payload;
-  const userResponse = await getUserInput(interruptInfo);
+  const userResponse = await getUserInput(interrupts[0].value);
   streamInput = new Command({ resume: userResponse });
 }
 // :snippet-end:
 
 // :remove-start:
-async function main() {
-  const testConfig = { configurable: { thread_id: "stream-test" } };
-  let streamInput: Record<string, unknown> | Command = {};
-  let resumeRounds = 0;
-  let final: typeof StreamState.State | undefined;
-
-  while (true) {
-    const testStream = await graph.streamEvents(streamInput, {
-      ...testConfig,
-      version: "v3",
-    });
-    for await (const _message of testStream.messages) {
-      // Drain message stream so the run completes.
-    }
-    if (!testStream.interrupted) {
-      final = await testStream.output;
-      break;
-    }
-    streamInput = new Command({ resume: "ok" });
-    resumeRounds += 1;
-  }
-
-  if (resumeRounds !== 2) {
-    throw new Error(`Expected 2 resume rounds, got ${resumeRounds}`);
-  }
-  if (!final?.done) {
-    throw new Error(`Expected done=true, got ${JSON.stringify(final)}`);
-  }
-  console.log("✓ langgraph-interrupts-hitl-stream");
+const finalState = await graph.getState(config);
+if (JSON.stringify(questions) !== JSON.stringify(["first question", "second question"])) {
+  throw new Error(`Expected two questions, got ${JSON.stringify(questions)}`);
 }
-
-main();
+if (!finalState.values.done) {
+  throw new Error(`Expected done=true, got ${JSON.stringify(finalState.values)}`);
+}
+console.log("✓ langgraph-interrupts-hitl-stream");
 // :remove-end:

@@ -1966,8 +1966,14 @@ response = llm.invoke(
     prompt_cache_key="translation-assistant-v1"
 )
 
-# Check cache usage
-cache_read_tokens = response.usage_metadata.input_token_details.cache_read
+# Check cache usage. On "priority" or "flex" tiers, read "priority_cache_read"
+# or "flex_cache_read" instead of "cache_read".
+details = response.usage_metadata["input_token_details"]
+cache_read_tokens = (
+    details.get("cache_read")
+    or details.get("priority_cache_read")
+    or details.get("flex_cache_read")
+)
 print(f"Cached tokens used: {cache_read_tokens}")
 ```
 
@@ -2058,7 +2064,15 @@ When OpenAI writes new content to the prompt cache, it reports `cache_write_toke
 
 <OpenaiPromptCacheWriteTokensPy />
 
-On the `"priority"` and `"flex"` service tiers, these keys are prefixed with the tier name — for example, `"priority_cache_read"` and `"priority_cache_creation"`.
+<Note>
+**Service tier changes cache field names in `usage_metadata`.** On the `"priority"` and `"flex"` service tiers, `ChatOpenAI` prefixes cache-related keys with the tier name. `"cache_read"` becomes `"priority_cache_read"` or `"flex_cache_read"`. `"cache_creation"` becomes `"priority_cache_creation"` or `"flex_cache_creation"`. Reasoning tokens use the same prefix (`"priority_reasoning"` or `"flex_reasoning"`). OpenAI's API keeps `cached_tokens` consistent across tiers and reports the tier separately. Any code that only reads the standard keys treats flex and priority tokens as uncached or unpriced. Use the field name that matches the tier, including when setting per-token prices in [LangSmith cost tracking](/langsmith/cost-tracking#llm-calls-automatically-track-costs-based-on-token-counts).
+
+| Service tier | Cache read field | Cache creation field |
+|---|---|---|
+| Standard (default) | `cache_read` | `cache_creation` |
+| Priority | `priority_cache_read` | `priority_cache_creation` |
+| Flex | `flex_cache_read` | `flex_cache_creation` |
+</Note>
 
 ---
 
