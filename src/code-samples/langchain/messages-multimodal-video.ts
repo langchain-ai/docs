@@ -46,6 +46,24 @@ const fileIdMessage = new HumanMessage({
 // :snippet-end:
 
 // :remove-start:
+import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
+
+function asText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object" && "text" in part) {
+          return String((part as { text: unknown }).text);
+        }
+        return "";
+      })
+      .join("");
+  }
+  return String(content ?? "");
+}
+
 const videoBlock = message.contentBlocks.find((b) => b.type === "video");
 if (!videoBlock || videoBlock.type !== "video") {
   throw new Error("expected a video content block");
@@ -65,8 +83,32 @@ if (fileIdBlock.fileId !== "file-abc123") {
   throw new Error(`expected fileId file-abc123, got ${fileIdBlock.fileId}`);
 }
 
+if (!process.env.GOOGLE_API_KEY && !process.env.GOOGLE_GENAI_API_KEY) {
+  throw new Error("GOOGLE_API_KEY is required");
+}
+
+// OpenAI chat models do not accept video inputs; Gemini does.
+const model = new ChatGoogleGenerativeAI({ model: "gemini-2.5-flash" });
+const response = await model.invoke([
+  new HumanMessage({
+    contentBlocks: [
+      {
+        type: "text",
+        text: "What is the dominant color in this video? Reply with one word.",
+      },
+      {
+        type: "video",
+        mimeType: "video/mp4",
+        data: readFileSync("./video.mp4").toString("base64"),
+      },
+    ],
+  }),
+]);
+const text = asText(response.content).toLowerCase();
+if (!text.includes("red")) {
+  throw new Error(`expected response to mention red, got: ${text}`);
+}
+
 unlinkSync(videoPath);
-console.log(
-  "✓ messages-multimodal-video constructed from fixtures/multimodal/video.mp4",
-);
+console.log("✓ messages-multimodal-video model saw red video:", text.trim());
 // :remove-end:

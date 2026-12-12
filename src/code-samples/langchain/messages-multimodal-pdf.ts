@@ -59,6 +59,8 @@ const fileIdMessage = new HumanMessage({
 // :snippet-end:
 
 // :remove-start:
+import { ChatOpenAI } from "@langchain/openai";
+
 function assertFileBlock(
   message: HumanMessage,
   expected: {
@@ -97,6 +99,22 @@ function assertFileBlock(
   }
 }
 
+function asText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object" && "text" in part) {
+          return String((part as { text: unknown }).text);
+        }
+        return "";
+      })
+      .join("");
+  }
+  return String(content ?? "");
+}
+
 assertFileBlock(urlMessage, {
   url: "https://example.com/path/to/document.pdf",
   mimeType: "application/pdf",
@@ -108,20 +126,32 @@ assertFileBlock(base64Message, {
 });
 assertFileBlock(fileIdMessage, { fileId: "file-abc123" });
 
-unlinkSync(pdfPath);
-
-const openaiKey = process.env.OPENAI_API_KEY ?? "";
-if (openaiKey.startsWith("sk-")) {
-  const { ChatOpenAI } = await import("@langchain/openai");
-  const model = new ChatOpenAI({ model: "gpt-6.1-sol" });
-  const response = await model.invoke([base64Message]);
-  if (!response.content) {
-    throw new Error("expected a model response for the PDF message");
-  }
-  console.log("✓ messages-multimodal-pdf invoked ChatOpenAI");
-} else {
-  console.log(
-    "✓ messages-multimodal-pdf constructed from fixtures/multimodal/document.pdf",
-  );
+if (!process.env.OPENAI_API_KEY) {
+  throw new Error("OPENAI_API_KEY is required");
 }
+
+const model = new ChatOpenAI({ model: "gpt-6.1-sol" });
+const response = await model.invoke([
+  new HumanMessage({
+    contentBlocks: [
+      {
+        type: "text",
+        text: "What secret code is written in this PDF? Reply with only the code word.",
+      },
+      {
+        type: "file",
+        data: readFileSync("./document.pdf").toString("base64"),
+        mimeType: "application/pdf",
+        metadata: { filename: "document.pdf" },
+      },
+    ],
+  }),
+]);
+const text = asText(response.content).toLowerCase();
+if (!text.includes("pineapple")) {
+  throw new Error(`expected response to mention pineapple, got: ${text}`);
+}
+
+unlinkSync(pdfPath);
+console.log("✓ messages-multimodal-pdf model read pineapple:", text.trim());
 // :remove-end:

@@ -57,6 +57,8 @@ const fileIdMessage = new HumanMessage({
 // :snippet-end:
 
 // :remove-start:
+import { ChatOpenAI } from "@langchain/openai";
+
 function assertImageBlock(
   message: HumanMessage,
   expected: {
@@ -86,6 +88,22 @@ function assertImageBlock(
   }
 }
 
+function asText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object" && "text" in part) {
+          return String((part as { text: unknown }).text);
+        }
+        return "";
+      })
+      .join("");
+  }
+  return String(content ?? "");
+}
+
 assertImageBlock(urlMessage, {
   url: "https://example.com/path/to/image.jpg",
 });
@@ -95,20 +113,31 @@ assertImageBlock(base64Message, {
 });
 assertImageBlock(fileIdMessage, { fileId: "file-abc123" });
 
-unlinkSync(imagePath);
-
-const openaiKey = process.env.OPENAI_API_KEY ?? "";
-if (openaiKey.startsWith("sk-")) {
-  const { ChatOpenAI } = await import("@langchain/openai");
-  const model = new ChatOpenAI({ model: "gpt-6.1-sol" });
-  const response = await model.invoke([base64Message]);
-  if (!response.content) {
-    throw new Error("expected a model response for the image message");
-  }
-  console.log("✓ messages-multimodal-image invoked ChatOpenAI");
-} else {
-  console.log(
-    "✓ messages-multimodal-image constructed from fixtures/multimodal/image.jpg",
-  );
+if (!process.env.OPENAI_API_KEY) {
+  throw new Error("OPENAI_API_KEY is required");
 }
+
+const model = new ChatOpenAI({ model: "gpt-6.1-sol" });
+const response = await model.invoke([
+  new HumanMessage({
+    contentBlocks: [
+      {
+        type: "text",
+        text: "What is the dominant color in this image? Reply with one word.",
+      },
+      {
+        type: "image",
+        mimeType: "image/jpeg",
+        data: readFileSync("./image.jpg").toString("base64"),
+      },
+    ],
+  }),
+]);
+const text = asText(response.content).toLowerCase();
+if (!text.includes("red")) {
+  throw new Error(`expected response to mention red, got: ${text}`);
+}
+
+unlinkSync(imagePath);
+console.log("✓ messages-multimodal-image model saw red image:", text.trim());
 // :remove-end:
