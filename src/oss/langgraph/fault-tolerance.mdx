@@ -1325,6 +1325,41 @@ Drain is cooperative and operates between supersteps, never preempting work that
 | Subgraph requests drain | `GraphDrained` bubbles up through the parent and stops it at its own next superstep boundary. |
 :::
 
+:::python
+A drain inside a subgraph raises `GraphDrained` from the subgraph call in the parent node. If the node catches that exception, the subgraph's remaining steps never run. Re-raise `GraphBubbleUp`, which covers both `GraphDrained` and the exception that [`interrupt` raises](/oss/langgraph/interrupts#rules-of-interrupts):
+
+```python
+from langgraph.errors import GraphBubbleUp
+
+def call_subagent(state: State):
+    try:
+        return subgraph.invoke(state)
+    except GraphBubbleUp:
+        raise
+    except Exception as e:
+        return {"error": str(e)}
+```
+:::
+
+:::js
+A drain inside a subgraph raises `GraphDrained` from the subgraph call in the parent node. If the node catches that exception, the subgraph's remaining steps never run. Re-throw when `isGraphBubbleUp` is true, which covers both `GraphDrained` and the exception that [`interrupt` raises](/oss/langgraph/interrupts#rules-of-interrupts):
+
+```typescript
+import { isGraphBubbleUp } from "@langchain/langgraph";
+
+const callSubagent = async (state: typeof State.State) => {
+  try {
+    return await subgraph.invoke(state);
+  } catch (e) {
+    if (isGraphBubbleUp(e)) {
+      throw e;
+    }
+    return { error: String(e) };
+  }
+};
+```
+:::
+
 ### Resume after drain
 
 :::python
