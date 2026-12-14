@@ -265,10 +265,10 @@ agent = create_deep_agent(
 
 PY_GATEWAY_TAB = """import os
 
-from langchain.chat_models import init_chat_model
+from langchain_openai import ChatOpenAI
 
-gateway_model = init_chat_model(
-    "openai:anthropic/claude-sonnet-5",
+gateway_model = ChatOpenAI(
+    model="anthropic/claude-sonnet-5",
     base_url="https://ai-gateway.vercel.sh/v1",
     api_key=os.environ["AI_GATEWAY_API_KEY"],
 )
@@ -356,7 +356,7 @@ def test_gateway_tab_shares_one_model_between_two_uses() -> None:
     )
     tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
     assert tab is not None
-    assert tab.count("init_chat_model(\n") == 1
+    assert tab.count("ChatOpenAI(\n") == 1
     assert tab.count("model=gateway_model") == 2
 
 
