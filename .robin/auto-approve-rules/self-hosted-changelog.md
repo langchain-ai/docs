@@ -7,6 +7,8 @@ Robin may approve a self-hosted LangSmith changelog update only when all of the 
 - GitHub reports the PR author as `langsmith-changelog-bot[bot]`.
   The head branch is in `langchain-ai/docs` and matches `^changelog-bot-update-[0-9a-f]{8}$`.
   The base branch is `main`.
+- Check every PR commit using the GitHub API. Each commit must have `author.login` set to `langsmith-changelog-bot[bot]`, `committer.login` set to `web-flow`, and `commit.verification.verified` set to `true`.
+  Require human review if any commit does not meet these conditions or if the complete commit list cannot be verified.
 - The only changed file is `src/langsmith/self-hosted-changelog.mdx`.
   The diff only inserts complete `<Update>` blocks. It does not edit, remove, or reorder existing content.
 - Each new block documents a distinct, published LangSmith Helm chart version not already listed.
