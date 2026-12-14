@@ -5,7 +5,7 @@ description: Weekly LangSmith Cloud and Fleet changelog proposal pipeline from m
 tags: [langsmith, changelog, publication, github-actions, release-management]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-5e9ca8e4c3cab7d91998bc9e
     resource: repo://.github/workflows/changelog-weekly.yml
@@ -15,7 +15,7 @@ sources:
     resource: repo://scripts/changelog_pipeline.py
   - id: openwiki-source-fa345f5b82e4b995e2e1280e
     resource: repo://tests/unit_tests/test_changelog_pipeline.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
 # Weekly Changelog Publication
@@ -128,4 +128,4 @@ Run the deterministic focused suite after changing the workflow or pipeline:
 make test TEST_FILE=tests/unit_tests/test_changelog_pipeline.py
 ```
 
-The tests cover week windows and labels, closed structured-output schemas, refusal and truncation handling, `Flag:` parsing, collection filtering and quota budgeting, partial-collection refusal, grouping and insertion order, MDX escaping, public-text rewrites, encrypted-state failure and migration, Datadog rollout semantics and pagination, bounded HTTP retries and endpoint allowlisting, model preflight, and no-network helpers and mocks. They do not validate live GitHub, Anthropic, Datadog, Actions credentials, branch/PR creation, Vale installation, Robin rules, auto-merge, or rendered-site publication. For adjacent practices, see [GitHub Actions and CI/CD](/openwiki/integrations/github-actions.md), [Versioned content](/openwiki/workflows/versioned-content.md), and [Version claims](/openwiki/operations/version-claims.md).
+The tests cover week windows and labels, closed structured-output schemas, refusal and truncation handling, `Flag:` parsing, collection filtering and quota budgeting, partial-collection refusal, grouping and insertion order, MDX escaping, public-text rewrites, encrypted-state failure and migration, Datadog rollout semantics and pagination, bounded HTTP retries and endpoint allowlisting, model preflight, and no-network helpers and mocks. They do not validate live GitHub, Anthropic, Datadog, Actions credentials, branch/PR creation, Vale installation, Robin rules, auto-merge, or rendered-site publication. For adjacent practices, see [GitHub Actions and CI/CD](/openwiki/integrations/github-actions.md), [Testing overview](/openwiki/testing/test-overview.md), and [LangSmith agent documentation](/openwiki/workflows/langsmith-agent-documentation.md).

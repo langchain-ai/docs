@@ -3,9 +3,6 @@ type: generated API publication workflow
 title: LangSmith OpenAPI Refresh
 description: Explains which LangSmith OpenAPI specifications are committed, externally synchronized, or fetched at deployment; how the platform specification is filtered and regenerated; and how refresh pull requests and validation protect generated endpoint documentation.
 tags: [langsmith, openapi, automation, github-actions, mintlify, security]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
@@ -29,7 +26,10 @@ sources:
     resource: repo://tests/unit_tests/test_filter_mint_broken_links.py
   - id: openwiki-source-a705099c7a4f6266d1ac4bb2
     resource: repo://tests/unit_tests/test_process_langsmith_openapi.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-14T08:08:11.236Z
 ---
 
 # LangSmith OpenAPI Refresh
@@ -43,7 +43,7 @@ LangSmith reference documentation has four OpenAPI sections, but they do not sha
 | Tool Gateway API | `src/langsmith/tool-gateway-openapi.json`, a separately committed specification | `/langsmith/tool-gateway-api/` |
 | Control Plane API | `https://api.host.langchain.com/openapi.json`, fetched by Mintlify at deployment; no local copy | `/api-reference/` |
 
-The LangSmith REST reference is not an authored MDX endpoint tree. `src/docs.json` gives Mintlify the committed platform specification and the `langsmith/smith-api` directory; Mintlify generates endpoint routes at deployment. Do not hand-edit the generated specification or deployment-generated endpoint pages. Change the upstream description or the processor policy, regenerate through the workflow, and review the resulting PR.
+The LangSmith REST reference is not an authored MDX endpoint tree. `src/docs.json` gives Mintlify the committed platform specification and the `langsmith/smith-api` directory; Mintlify generates endpoint routes at deployment from that OpenAPI input. Do not hand-edit the generated specification or deployment-generated endpoint pages. Change the upstream description or the processor policy, regenerate through the workflow, and review the resulting PR.
 
 ## End-to-end flow
 

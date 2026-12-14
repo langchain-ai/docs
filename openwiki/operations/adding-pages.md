@@ -1,11 +1,11 @@
 ---
 type: documentation operations
-title: Adding and Moving Documentation Pages
+title: Adding, Moving, and Retiring Documentation Pages
 description: Safely add, move, rename, or retire documentation pages by selecting the owning source family, declaring emitted routes in navigation, preserving old URLs, checking code ownership, and validating generated output.
 tags: [documentation, operations, navigation, redirects, build-system]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-18732c72f962c06354cb62db
     resource: repo://.agents/skills/add-docs-page/SKILL.md
@@ -47,7 +47,7 @@ sources:
     resource: repo://tests/unit_tests/test_conditional_fences.py
   - id: openwiki-source-eed181414ab9190a75c7447b
     resource: repo://tests/unit_tests/tools/test_move_files.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
 # Adding, Moving, and Retiring Documentation Pages
@@ -85,13 +85,13 @@ Do not invent examples, field names, product behavior, or policy details. Put a 
 | Language-owned OSS | `src/oss/python/` or `src/oss/javascript/` | One matching language route; put it in that language's navigation branch. |
 | OpenWiki and Deep Agents Code | `src/oss/openwiki/` or `src/oss/deepagents/code/` | One unversioned `/oss/openwiki/...` or `/oss/deepagents/code/...` route. These are not duplicated. |
 | Ordinary LangSmith | `src/langsmith/` | One unversioned `/langsmith/...` route. Place it in the lifecycle or product menu that owns the reader journey. |
-| Managed Deep Agents | Direct `src/langsmith/managed-deep-agents*.mdx` files | Python and JavaScript routes under `/langsmith/python/...` and `/langsmith/javascript/...`; expose the relevant route in both language tabs. |
+| Managed Agents | Direct `src/langsmith/managed-agents*.md` or `.mdx`, or `src/langsmith/managed-deep-agents*.md` or `.mdx` files | Python and JavaScript routes under `/langsmith/python/...` and `/langsmith/javascript/...`; expose the relevant route in both language tabs. |
 
-The builder clears `build/`, builds the shared OSS Python and JavaScript trees, builds OpenWiki and Deep Agents Code once, emits ordinary LangSmith content once, emits Managed Deep Agents in both language variants, and copies shared files. Shared OSS language selection comes from the routes found anywhere under the navigation object: exactly one language entry makes a page language-specific; both entries or neither entry makes it build for both. A directory landing page may be written as `group` rather than `group/index`, unless a language-specific source file owns that route.
+The builder clears `build/`, builds the shared OSS Python and JavaScript trees, builds OpenWiki and Deep Agents Code once, emits ordinary LangSmith content once, emits Managed Agents in both language variants, and copies shared files. Shared OSS language selection comes from the routes found anywhere under the navigation object: exactly one language entry makes a page language-specific; both entries or neither entry makes it build for both. A directory landing page may be written as `group` rather than `group/index`, unless a language-specific source file owns that route.
 
 Shared OSS pages use one source file rather than copied language pages. Preprocessing retains the active conditional block, and language builds rewrite ordinary root-relative `/oss/...` links to the active language route. A shared page intentionally listed only in one language must not be added to the other language navigation; add a redirect for the other URL if it was ever published. Conditional fences must be closed and must not nest: the preprocessor rejects stray, nested, and unclosed fences.
 
-OpenWiki and Deep Agents Code are deliberate exceptions. Their conditional blocks resolve using the Python target, and `/oss/openwiki/...` and `/oss/deepagents/code/...` links stay unprefixed even when the linking page is versioned. Managed Deep Agents sources are excluded from ordinary unversioned LangSmith output and emitted for both languages. Unversioned Managed Deep Agents aliases redirect to Python; do not add a duplicate unversioned page.
+OpenWiki and Deep Agents Code are deliberate exceptions. Their conditional blocks resolve using the Python target, and `/oss/openwiki/...` and `/oss/deepagents/code/...` links stay unprefixed even when the linking page is versioned. Managed Agents sources are excluded from ordinary unversioned LangSmith output and emitted for both languages. Unversioned Managed Agents aliases redirect to Python; do not add a duplicate unversioned page.
 
 When linking to an unversioned OpenWiki or Deep Agents Code page from versioned OSS content, use `/oss/openwiki/...` or `/oss/deepagents/code/...`, not a language-prefixed variant.
 
@@ -101,7 +101,7 @@ When linking to an unversioned OpenWiki or Deep Agents Code page from versioned 
 
 1. Create the `.md` or `.mdx` source in the selected owner directory. Give it frontmatter with a concise `title` and a plain-text `description`: no Markdown, links, or backticks.
 2. Add the extensionless path relative to `src` to the appropriate `pages` array. For example, `src/langsmith/sandboxes.mdx` becomes `langsmith/sandboxes`.
-3. Add every entry required by the output family: normally one for a language-owned or unversioned page, and the appropriate Python and JavaScript entries for a shared OSS or Managed Deep Agents page. A route may intentionally appear in more than one discovery location.
+3. Add every entry required by the output family: normally one for a language-owned or unversioned page, and the appropriate Python and JavaScript entries for a shared OSS or Managed Agents page. A route may intentionally appear in more than one discovery location.
 4. Put an index route first when creating a group. For an existing integration component, update its `index.mdx`; change `docs.json` only when creating the component group.
 5. Treat changed headings as public fragment changes. Search inbound `#anchor` links first. Capitalization-only changes retain the lowercased slug; otherwise update consumers or preserve a component landing point with an explicit `id`.
 
@@ -109,7 +109,7 @@ Before introducing unfamiliar JSX, verify it is a Mintlify built-in or import it
 
 ### Check code ownership
 
-`.github/CODEOWNERS` supplies required reviewers, and the last matching rule wins. The catch-all is `* @lnhsingh`; `/src/oss/` is owned by `@npentrel`, `/src/oss/deepagents/code/` adds `@mdrxy`, and ordinary `/src/langsmith/` files use the Obs/Evals owners unless a later filename or prefix rule overrides them. Check every new, moved, or renamed page and every new snippet against the final path. `docs mv` does not update CODEOWNERS, so a rule naming an old path may stop matching after a move; add a more specific rule in the relevant writer area when a catch-all is not appropriate.
+`.github/CODEOWNERS` supplies required reviewers, and the last matching rule wins. The catch-all is `* @lnhsingh`; `/src/oss/` is owned by `@npentrel`, and `/src/oss/deepagents/code/` adds `@mdrxy`. Ordinary `/src/langsmith/` files default to `@katmayb`, while later filename and prefix rules assign evaluation, runtime, governance, and other areas to their specific owners. Check every new, moved, or renamed page and every new snippet against the final path. `docs mv` does not update CODEOWNERS, so a rule naming an old path may stop matching after a move; add a more specific rule in the relevant writer area when a catch-all is not appropriate.
 
 ## Move or retire a public page
 
@@ -125,7 +125,7 @@ The mover does not decide discovery placement or create redirects. After a move,
 
 1. Inspect the actual `menu` branch and move or remove its route entry.
 2. Search for remaining old root-relative URLs and fragment links, including mover warnings.
-3. Add a top-level `redirects` entry for every old published URL. Add one per language-specific route when applicable, and preserve or replace Managed Deep Agents' unversioned alias to Python.
+3. Add a top-level `redirects` entry for every old published URL. Add one per language-specific route when applicable, and preserve or replace Managed Agents' unversioned alias to Python.
 
 ```json
 { "source": "/langsmith/evaluation", "destination": "/langsmith/deploy/evaluation" }
@@ -141,7 +141,7 @@ The checker verifies that paths it extracts resolve to source files and that rem
 
 ## Change inputs owned by generators
 
-Do not hand-edit generated surfaces. `build/` is validation output: the builder clears it and regenerates it from `src`, while development mode performs an initial build, watches `src`, and serves `build` through `mint dev`. The weekly workflows own the LangSmith and Fleet changelogs, the Helm changelog bot owns the self-hosted changelog, and workflows or upstream repositories own the LangSmith platform and Agent Server OpenAPI specifications. `src/snippets/deepagents-eval-category-matrix.mdx` and `src/snippets/langsmith/mda-oauth-catalog.mdx` are also workflow-generated. Change the upstream input or owner, then regenerate.
+Do not hand-edit generated surfaces. `build/` is validation output: the builder clears it and regenerates it from `src`, while development mode performs an initial build, watches `src`, and serves `build` through `mint dev`. The `changelog-weekly.yml` workflow owns `src/langsmith/changelog.mdx` and `src/snippets/langsmith/fleet-changelog.mdx`, the Helm changelog bot owns the self-hosted changelog, automated PRs own `src/langsmith/agent-server-changelog.mdx`, and workflows or upstream repositories own the LangSmith platform and Agent Server OpenAPI specifications. `src/snippets/deepagents-eval-category-matrix.mdx` and `src/snippets/langsmith/mda-oauth-catalog.mdx` are also workflow-generated. Change the upstream input or owner, then regenerate.
 
 Testable examples belong in `src/code-samples/`; `make code-snippets` derives files in `src/code-samples-generated/` and `src/snippets/code-samples/`. Edit and test the source sample, then regenerate; do not patch derived artifacts. The extractor accepts language-appropriate `:snippet-start:` and `:snippet-end:` markers, removes marked display exclusions, and rejects unclosed snippet or removal regions. The Make target runs extraction before MDX generation.
 
