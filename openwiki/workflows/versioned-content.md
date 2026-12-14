@@ -3,9 +3,6 @@ type: authoring workflow
 title: Versioned Content Workflow
 description: Shows how a documentation change moves from the correct source directory through navigation, language-specific or unversioned routes, redirects, generated artifacts, and validation without breaking prefixed routes.
 tags: [versioning, documentation, redirects, navigation, validation]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
 sources:
   - id: openwiki-source-75c7744a0e664440f0552945
     resource: repo://.github/workflows/check-onboarding-models.yml
@@ -41,17 +38,20 @@ sources:
     resource: repo://scripts/process_langsmith_openapi.py
   - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
     resource: repo://src/docs.json
-  - id: openwiki-source-932afc9f195d1192160413ee
-    resource: repo://src/langsmith/managed-deep-agents-agent-definition.mdx
-  - id: openwiki-source-17cda5e480a486a133aa3e81
-    resource: repo://src/langsmith/managed-deep-agents-runtime.mdx
+  - id: openwiki-source-eb7d121fbaef121e116e6e03
+    resource: repo://src/langsmith/managed-agents-agent-definition.mdx
+  - id: openwiki-source-8d407cc069ff617276086b31
+    resource: repo://src/langsmith/managed-agents-runtime.mdx
   - id: openwiki-source-24e5f74f0f40e9bfd381871f
     resource: repo://tests/unit_tests/test_builder.py
   - id: openwiki-source-f260e53bc2ed7f10cc38d28f
     resource: repo://tests/unit_tests/test_conditional_fences.py
   - id: openwiki-source-eed181414ab9190a75c7447b
     resource: repo://tests/unit_tests/tools/test_move_files.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-14T08:08:11.236Z
 ---
 
 # Versioned Content Workflow
@@ -62,7 +62,7 @@ A versioned-content change has four contracts: authored source, generated routes
 flowchart TD
     Start["Classify source ownership"] --> Shared["Shared OSS source"]
     Start --> Owned["Language-owned OSS source"]
-    Start --> Managed["Managed Deep Agents source"]
+    Start --> Managed["Managed Agents source"]
     Start --> Plain["Unversioned product or LangSmith source"]
     Shared --> Nav{"Listed in exactly one OSS language menu?"}
     Nav -->|"Yes"| One["Emit only that language route"]
@@ -83,21 +83,21 @@ flowchart TD
 
 ## 1. Classify the source and route owner
 
-Start with the source-directory map rather than the menu label. The repository places shared open-source content in `src/oss/`, SDK-owned content in `src/oss/python/` or `src/oss/javascript/`, reusable fragments in `src/snippets/`, and LangSmith content in `src/langsmith/`. Deep Agents Code and OpenWiki are explicit unversioned products. Managed Deep Agents is the LangSmith exception: direct `src/langsmith/managed-deep-agents*.mdx` files have language-prefixed outputs.
+Start with the source-directory map rather than the menu label. The repository places shared open-source content in `src/oss/`, SDK-owned content in `src/oss/python/` or `src/oss/javascript/`, reusable fragments in `src/snippets/`, and LangSmith content in `src/langsmith/`. Deep Agents Code and OpenWiki are explicit unversioned products. Managed Agents is the LangSmith exception: direct `src/langsmith/managed-agents*.mdx` files have language-prefixed outputs. Legacy `managed-deep-agents` URLs remain redirect inputs, not source filenames.
 
 | Content | Author in | Full-build output |
 | --- | --- | --- |
 | Shared OSS page | Most of `src/oss/` | `/oss/python/...` and `/oss/javascript/...`, or only one when navigation selects one language |
 | Language-owned OSS page | `src/oss/python/...` or `src/oss/javascript/...` | Its matching language route, with the ownership directory removed |
 | Deep Agents Code or OpenWiki | `src/oss/deepagents/code/...` or `src/oss/openwiki/...` | One unprefixed product route |
-| Managed Deep Agents page | Direct `src/langsmith/managed-deep-agents*.mdx` file | `/langsmith/python/...` and `/langsmith/javascript/...` |
+| Managed Agents page | Direct `src/langsmith/managed-agents*.mdx` file | `/langsmith/python/...` and `/langsmith/javascript/...` |
 | Other LangSmith page | `src/langsmith/...` | One unprefixed `/langsmith/...` route |
 
-For a shared Markdown page, the builder recursively reads the `oss/python/...` and `oss/javascript/...` entries in `src/docs.json`. Exactly one language listing emits only that language; listings in both trees, or no listing, emit both. Therefore a navigation move or deletion can change generated output even when the source file is unchanged. A language-owned source is different: the full build skips the other ownership tree and removes the matching ownership directory from the public path. Do not use an ownership directory merely to choose a sidebar.
+For a shared Markdown page, the builder recursively reads the `oss/python/...` and `oss/javascript/...` entries in `src/docs.json`. Exactly one language listing emits only that language; listings in both trees, or no listing, emit both. If `docs.json` cannot be parsed, the builder logs a warning and falls back to building both language variants. The navigation routes are cached until the file's modification time changes, so a long-running development process notices navigation edits without confusing a stale route map for source ownership. Therefore a navigation move or deletion can change generated output even when the source file is unchanged. A language-owned source is different: the full build skips the other ownership tree and removes the matching ownership directory from the public path. Do not use an ownership directory merely to choose a sidebar.
 
 `build_file()` is useful for individual files but is not a substitute for a clean full build when checking a language-owned route: ordinary single-file handling does not reproduce the full-build filtering and route-shape behavior.
 
-Deep Agents Code and OpenWiki use a Python rendering target as a deterministic fallback while keeping unprefixed routes; this does not mean they are Python-only documentation. Managed Deep Agents is excluded from the ordinary unversioned LangSmith pass and emitted by its dedicated pass. Full-build discovery requires direct `.mdx` filenames, so do not create an unversioned duplicate for an old Managed Deep Agents URL.
+Deep Agents Code and OpenWiki use a Python rendering target as a deterministic fallback while keeping unprefixed routes; this does not mean they are Python-only documentation. Managed Agents is excluded from the ordinary unversioned LangSmith pass and emitted by its dedicated pass. Discovery accepts direct `.md` or `.mdx` files whose names start with `managed-agents` (and retains the historical `managed-deep-agents` prefix for compatibility), so do not create an unversioned duplicate for a legacy URL.
 
 ## 2. Author language variants as one safe source
 
@@ -121,7 +121,7 @@ import { createAgent } from "langchain";
 
 The conditional renderer accepts only the `python` and `js` target keys. It retains the matching supported block without its fences, removes the other supported block, preserves unsupported labels, and raises `ValueError` for an invalid target. Validation rejects nested openers, stray closers, and unclosed blocks with line numbers; escaped fences are ignored and compact closers remain accepted.
 
-This is a document-wide transform, not Markdown code-fence parsing. An unescaped `:::` inside a code block is still interpreted as conditional syntax, so escape literal markers and do not nest conditionals. Managed Deep Agents pages demonstrate the intended pattern for shared prose plus language-specific filenames, SDK APIs, runtime types, and nullability conventions.
+This is a document-wide transform, not Markdown code-fence parsing. An unescaped `:::` inside a code block is still interpreted as conditional syntax, so escape literal markers and do not nest conditionals. Managed Agents pages demonstrate the intended pattern for shared prose plus language-specific filenames, SDK APIs, runtime types, and nullability conventions.
 
 Autolinks are resolved before conditional rendering. Outside ordinary code fences, an active conditional block supplies the language scope; otherwise the build target is used. Missing references are logged and left unchanged. A shared OSS reference outside a branch must resolve in every applicable scope, while SDK-specific references belong inside their branch:
 
@@ -142,7 +142,7 @@ Use an absolute but unqualified OSS path when a link should follow the active la
 
 A target build inserts `python` or `javascript` after `/oss/`. Already-qualified routes, image paths, and OpenWiki and Deep Agents Code roots are preserved. Explicitly qualify a destination only when it must remain pinned to one SDK.
 
-For Managed Deep Agents, the analogous source link is:
+For Managed Agents, the analogous source link is:
 
 ```mdx
 <!-- openwiki: broken internal link [/langsmith/managed-deep-agents-deploy] file "/langsmith/managed-deep-agents-deploy" does not exist. Fix the href or restore the target, then delete this comment. -->
@@ -166,7 +166,7 @@ Creating or moving a source page does not add a sidebar entry. Add extensionless
 - A shared source listed in both language menus has two routes; listed in exactly one, it intentionally has one.
 - A language-owned source belongs in its matching language menu only.
 - An unversioned product source has one unprefixed entry.
-- Paired Managed Deep Agents entries must preserve Python/JavaScript placement parity; current navigation places Identity in **Agent capabilities** and Custom frontend in **Build and deploy** in both variants.
+- Paired Managed Agents entries must preserve Python/JavaScript placement parity; current navigation places Identity in **Agent capabilities** and Custom frontend in **Build and deploy** in both variants.
 
 Treat redirects as a separate public-URL contract. Add a top-level `redirects` entry for every retired public route, including each applicable language-specific route, and point it to an emitted canonical destination. `docs.json` currently redirects unprefixed and legacy Managed Deep Agents URLs to Python destinations because no unprefixed artifact is emitted. It also redirects former language-prefixed Deep Agents Code routes to the unprefixed Code family. A redirect preserves compatibility; it does not create a page.
 
@@ -198,17 +198,17 @@ Run a clean build whenever source ownership, navigation, links, snippets, menus,
 make build
 ```
 
-The Make target installs JavaScript dependencies and invokes `uv run pipeline build`. `build_all()` clears `build/`, emits Python and JavaScript OSS variants, builds unversioned Deep Agents Code and OpenWiki, builds ordinary LangSmith content, emits Managed Deep Agents variants, and copies shared files and npm snippet components. Generated files are validation output: never patch them by hand.
+The Make target installs JavaScript dependencies and invokes `uv run pipeline build`. `build_all()` clears `build/`, emits Python and JavaScript OSS variants, builds unversioned Deep Agents Code and OpenWiki, builds ordinary LangSmith content, emits Managed Agents variants, and copies shared files and npm snippet components. Generated files are validation output: never patch them by hand.
 
 Inspect `build/` without editing it:
 
 1. Required routes exist, and intentionally absent language siblings are absent.
 2. Each variant contains shared prose and only its selected branch, without conditional markers.
-3. Scoped autolinks, bare OSS links, bare Managed Deep Agents links, and snippet imports resolve to the intended variant.
+3. Scoped autolinks, bare OSS links, bare Managed Agents links, and snippet imports resolve to the intended variant.
 4. Qualified links, image paths, and unversioned product paths remain unchanged.
 5. `docs.json` exposes every intended route and redirects every retired public route to a generated destination.
 
-When changing generated code samples or snippets, change their source and run the owning generator (`make code-snippets` where applicable) rather than editing derived files. Run focused builder tests for route presence/absence, navigation-selected single-language output, ownership-directory removal, link exemptions, snippet variants, and Managed Deep Agents rewrites. Extend conditional-fence tests for malformed or escaped fences.
+When changing generated code samples or snippets, change their source and run the owning generator (`make code-snippets` where applicable) rather than editing derived files. Run focused builder tests for route presence/absence, navigation-selected single-language output, ownership-directory removal, link exemptions, snippet variants, and Managed Agents rewrites. Extend conditional-fence tests for malformed or escaped fences.
 
 ## 6. Run focused validation
 
@@ -263,3 +263,6 @@ The scheduled workflow uses read-only access, writes a report and standing issue
 - [Mintlify integration](/openwiki/integrations/mintlify.md)
 - [Adding and Moving Documentation Pages](/openwiki/operations/adding-pages.md)
 - [Testing overview](/openwiki/testing/test-overview.md)
+nwiki/operations/adding-pages.md)
+- [Testing overview](/openwiki/testing/test-overview.md)
+esting overview](/openwiki/testing/test-overview.md)

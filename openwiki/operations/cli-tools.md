@@ -1,11 +1,11 @@
 ---
 type: operations reference
-title: Documentation CLI Tools
-description: Command-level reference for the Python documentation CLI, the separate Mintlify binary, Make wrappers, runtime setup, code-sample dependencies, previews, builds, and validation boundaries.
+title: CLI and Make Operations
+description: Practical reference for the repository's Python documentation CLI, Make targets, Mintlify boundaries, prerequisites, generated outputs, and focused validation workflows.
 tags: [cli, make, documentation, code-samples, operations]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
@@ -29,10 +29,14 @@ sources:
     resource: repo://pipeline/tools/links.py
   - id: openwiki-source-05ccef8d4cf1698187f20464
     resource: repo://pyproject.toml
+  - id: openwiki-source-0a0a6c8d7a88288e6b6b9b5b
+    resource: repo://scripts/check_cross_refs.py
   - id: openwiki-source-7c3064080adf2cb0048e51fc
     resource: repo://scripts/check_llms_urls.py
   - id: openwiki-source-819e9af046c9d9b8116a3da7
     resource: repo://scripts/check_onboarding_models.py
+  - id: openwiki-source-ecf9f0c64b7f678a57d15229
+    resource: repo://scripts/check_orphaned_files.py
   - id: openwiki-source-2654e40275744504b4ca7e2b
     resource: repo://scripts/code_sample_tracing.py
   - id: openwiki-source-fd0cb9d6fca56bf4963559e9
@@ -49,10 +53,14 @@ sources:
     resource: repo://src/code-samples/package-lock.json
   - id: openwiki-source-e0401fc6d5f2a13d30455bd9
     resource: repo://src/code-samples/package.json
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+  - id: openwiki-source-24e5f74f0f40e9bfd381871f
+    resource: repo://tests/unit_tests/test_builder.py
+  - id: openwiki-source-eed181414ab9190a75c7447b
+    resource: repo://tests/unit_tests/tools/test_move_files.py
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
-# CLI Tools and Make Targets
+# CLI and Make Operations
 
 Author in `src/`, not `build/`. `build/` is disposable generated Mintlify input: a full build removes it before recreating site output. Run commands at the repository root unless a target explicitly changes directory. Mint operations should run from `build/`; running Mint from the checkout root can make it parse unrelated files such as `.venv`.
 
@@ -133,7 +141,9 @@ The Mint checks intentionally start from generated output. `build` is phony, and
 
 `make check-legacy-links` is a source policy check, not a Mint check. It scans authored `.md` and `.mdx` under `src/`, rejects configured retired documentation hosts, permits the Helm repository exception, and directs authors to relative docs routes or `https://reference.langchain.com/`.
 
-`make check-cross-refs` is separate again: it validates authored `@[ref]` references against the source link map. For deployed indexes, `python3 scripts/check_llms_urls.py [--base-url URL]` crawls root and nested `llms.txt` indexes, compares reachable pages with the served sitemap, and exits 1 for sitemap URLs absent from the index. It checks the served site rather than local `build/`.
+`make check-cross-refs` is separate again: it validates authored `@[ref]` references against the source link map. It scans `.md` and `.mdx` below `src/`, ignores generated code-sample snippets and `node_modules`, and applies Python/JavaScript scope rules from conditional fences; unresolved references exit 1. For deployed indexes, `python3 scripts/check_llms_urls.py [--base-url URL]` crawls root and nested `llms.txt` indexes, compares reachable pages with the served sitemap, and exits 1 for sitemap URLs absent from the index. It checks the served site rather than local `build/`.
+
+`make check-orphans` is an authored-source hygiene check, not a generated-site check. It walks references starting from `src/docs.json` and conventional Mintlify roots, follows page links, assets, snippet imports, and code-sample markers, then performs an independent plain-text mention check. Pages are deliberately excluded, and uncommitted or untracked files are protected. Use `make clean-orphans` only after reviewing the report: its `--fix` mode deletes files classified as safely deletable, while retaining files mentioned elsewhere and reporting unused generated snippets whose source marker must be removed before regeneration.
 
 ## Formatting, prose, and tests
 
@@ -173,7 +183,16 @@ Set `CODE_SAMPLE_PATHS` to directories below `src/code-samples/` to constrain di
 
 `make update-code-sample-traces` enables `CODE_SAMPLE_TRACING=1`, defaults `LANGSMITH_PROJECT` to `docs-code-samples`, runs selected samples, then regenerates snippet MDX. It requires `LANGSMITH_API_KEY` to publish links. Only successful samples collect traces; collection is lock-serialized and claims run IDs so parallel samples cannot reuse them. A trace must be a root run stamped with that single snippet’s `LANGSMITH_DOCS_SNIPPET` metadata. No marker or unsafe ID yields no link; multi-snippet sources are recorded as skipped and old single-snippet entries removed. Trace lookup/sharing errors warn without failing the sample suite.
 
-## Remote audits and cleanup
+## Focused tests, remote audits, and cleanup
+
+Use the narrowest test boundary that exercises the change before running the full suite:
+
+```bash
+make test TEST_FILE=tests/unit_tests/test_builder.py
+make test TEST_FILE=tests/unit_tests/tools/test_move_files.py
+```
+
+`tests/unit_tests/test_builder.py` covers the builder's supported-file copying and build-tree behavior. `tests/unit_tests/tools/test_move_files.py` covers `docs mv` dry runs, actual moves, inbound links, links inside the moved document, notebooks, Git worktrees, and ambiguous route cases. There are no unit tests for the Mint server itself; use the generated-site Make checks for that integration boundary. `make test` runs pytest with network sockets disabled except Unix sockets, so commands that require live services belong in the sample runner or an explicitly configured integration workflow rather than the default test command.
 
 `uv run python scripts/check_onboarding_models.py` reads configured onboarding snippets from GitHub or `--repo-dir`, reports stale model IDs without editing, and exits 0 when current, 1 for stale IDs, or 2 when its registry or inputs cannot be read.
 

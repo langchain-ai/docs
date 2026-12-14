@@ -104,20 +104,17 @@ query = (
     "Once you get the answer, look up common extensions of that method."
 )
 
-stream = agent.stream_events(
+for step in agent.stream(
     {"messages": [{"role": "user", "content": query}]},
-    version="v3",
-)
-for kind, item in stream.interleave("messages", "tool_calls"):
-    if kind == "messages":
-        for token in item.text:
-            print(token, end="", flush=True)
-    elif kind == "tool_calls":
-        print(f"\nTool call: {item.tool_name}({item.input})")
-        print(f"Tool result: {item.output}")
-
-final_state = stream.output
+    stream_mode="values",
+    version="v2",
+):
+    step["data"]["messages"][-1].pretty_print()
 # :snippet-end:
+
+# :remove-start:
+final_state = step["data"]
+# :remove-end:
 
 # :snippet-start: rag-create-chain-py
 from langchain.agents.middleware import ModelRequest, dynamic_prompt
@@ -149,16 +146,17 @@ agent = create_agent(model, tools=[], middleware=[prompt_with_context])
 
 # :snippet-start: rag-run-chain-py
 query = "What is task decomposition?"
-stream = agent.stream_events(
+for step in agent.stream(
     {"messages": [{"role": "user", "content": query}]},
-    version="v3",
-)
-for message in stream.messages:
-    for token in message.text:
-        print(token, end="", flush=True)
-
-final_state = stream.output
+    stream_mode="values",
+    version="v2",
+):
+    step["data"]["messages"][-1].pretty_print()
 # :snippet-end:
+
+# :remove-start:
+final_state = step["data"]
+# :remove-end:
 
 # :snippet-start: rag-return-source-documents-py
 from typing import Any

@@ -16,15 +16,23 @@ When `BG_JOB_ISOLATED_LOOPS` is enabled, each background worker runs in its own 
 
 Defaults to `False`.
 
+## `BG_JOB_MAX_DRAINS`
+
+Limits how many times a background run can [drain during shutdown](/langsmith/agent-server-revisions#resume-drained-runs-from-a-checkpoint). The server marks the run as failed if it exceeds the drain limit.
+
+Defaults to `50`.
+
 ## `BG_JOB_MAX_RETRIES`
 
-Maximum number of times a background run will be retried after a retriable failure (e.g. transient database errors, server shutdown cancellations). When a run fails with a retriable error, it is placed back in the queue and resumed from the last checkpointed step. If the run exceeds the maximum number of retries, it is marked as failed.
+Limits how many times the server attempts a background run, counting the first attempt. After a retriable failure, such as a transient database error or cancellation during server shutdown, the server puts the run back in the queue. The server marks the run as failed if it exceeds the attempt limit. Cooperative drains that hand off a checkpoint to another worker do not count toward this limit. For when a retry can continue from a checkpoint, see [Update an Agent Server with active runs](/langsmith/agent-server-revisions#update-an-agent-server-with-active-runs).
 
 Defaults to `3`.
 
 ## `BG_JOB_SHUTDOWN_GRACE_PERIOD_SECS`
 
-Specifies, in seconds, how long the server will wait for background jobs to finish after the queue receives a shutdown signal. After this period, the server will force termination. Defaults to `180` seconds. The maximum value is `3600` seconds. Set this to ensure jobs have enough time to complete cleanly during shutdown. Added in `langgraph-api==0.2.16`.
+Sets how many seconds the server waits for background runs to finish or drain after it receives a shutdown signal. When the grace period ends, the server cancels any runs still in progress. Defaults to `180` seconds. Added in `langgraph-api==0.2.16`.
+
+On LangSmith Cloud, the pod termination grace period is capped at one hour, including time reserved for shutdown cleanup. On self-hosted Kubernetes deployments, set the worker pod's termination grace period higher than the worker grace period to leave time for cleanup. The server logs a warning for values above `3600` seconds. Values above that threshold are not recommended.
 
 ## `BG_JOB_TIMEOUT_SECS`
 
@@ -110,6 +118,14 @@ Keep the following in mind:
 - Operations that take less than 1 second each don't appear in the report, even when many of them add up to a slow import.
 - Import profiling works for Python graphs only. JavaScript graphs aren't supported yet.
 - Only import time is profiled. Delays after your graph is imported, such as in your custom app lifespan, don't appear.
+
+## `FF_RESUME_DRAINED_RUNS`
+
+Set `FF_RESUME_DRAINED_RUNS` to `true` to drain eligible Python runs during replica shutdown. Drained runs stop at a superstep boundary after their first step and return to `pending` so another worker can resume them. For eligibility and retry behavior, see [Update an Agent Server with active runs](/langsmith/agent-server-revisions#update-an-agent-server-with-active-runs).
+
+Agent Server v0.17.0 is the first stable release with this setting. Defaults to `false` in v0.17.0 through v0.19.x, and to `true` starting in v0.20.0rc1. Set it to `false` to opt out.
+
+The variable takes effect only on Postgres-backed servers whose application depends on `langgraph>=1.2.15`. If the variable is set to `true` on a Postgres-backed server with an earlier `langgraph`, the server ignores it and logs a warning at startup.
 
 ## `LANGGRAPH_AES_KEY` and `LANGGRAPH_AES_JSON_KEYS`
 

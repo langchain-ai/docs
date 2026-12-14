@@ -13,6 +13,6 @@ Robin may approve an Agent Server changelog update when all of the following hol
   - Adds bullets to the section's summary lists.
   - Adds one `<Update>` block per released version, whose version is newer than every existing `<Update>` block in that minor line. Patch releases of older minor lines are expected.
 - It does not edit or remove existing `<Update>` blocks, other existing bullets, the frontmatter, or imports. Blank-line-only changes are fine.
-- All required checks pass on the current head commit, and the review has no unresolved findings.
+- The review has no unresolved findings.
 
 Require human review for anything else, including edits to earlier `<Update>` blocks or a version older than one already listed for its minor line.

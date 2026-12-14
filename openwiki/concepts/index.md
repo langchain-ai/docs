@@ -1,4 +1,4 @@
 # Files
 
-- [Preprocessing and Cross-Reference Resolution](preprocessing.md) - Build-time Markdown and MDX transformations resolve scoped API references, attribute LangSmith CTAs, render language branches, and rewrite language-aware routes before artifacts are written. Covers transformation order, validation boundaries, failure behavior, and focused regression checks.
-- [Versioning and Navigation](versioning.md) - Explains how source ownership, lifecycle navigation, and the documentation builder map authored files to public Python, JavaScript, and unversioned routes. Covers redirects, preprocessing, page validation, and safe verification.
+- [Preprocessing and Link Resolution](preprocessing.md) - Explains the ordered Markdown and MDX transformations that resolve scoped references, add UTM attribution, render conditional fences, rewrite language-aware routes and snippet imports, and materialize build output. Separates tolerated warnings from errors that abort processing.
+- [Content Versioning and Route Families](versioning.md) - Explains how source ownership, navigation, language targets, product exceptions, and redirects determine public documentation routes. Covers build control flow, link rewriting, language switching, validation, and safe page moves.

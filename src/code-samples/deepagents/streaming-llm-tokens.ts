@@ -21,6 +21,8 @@ const agent = createDeepAgent({
 // :remove-end:
 
 // :snippet-start: streaming-llm-tokens-js
+import { AIMessage } from "langchain";
+
 let currentSource = "";
 
 for await (const [namespace, chunk] of await agent.stream(
@@ -46,7 +48,7 @@ for await (const [namespace, chunk] of await agent.stream(
       process.stdout.write(`\n\n--- [subagent: ${subagentNs}] ---\n`);
       currentSource = subagentNs;
     }
-    if (message.text) {
+    if (AIMessage.isInstance(message) && message.text) {
       process.stdout.write(message.text);
     }
   } else {
@@ -55,7 +57,7 @@ for await (const [namespace, chunk] of await agent.stream(
       process.stdout.write(`\n\n--- [main agent] ---\n`);
       currentSource = "main";
     }
-    if (message.text) {
+    if (AIMessage.isInstance(message) && message.text) {
       process.stdout.write(message.text);
     }
   }

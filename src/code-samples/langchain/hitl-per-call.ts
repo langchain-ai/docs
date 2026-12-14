@@ -271,49 +271,52 @@ assert.deepEqual(toolResults(result).execute_sql, [
 ]);
 
 config = { configurable: { thread_id: "3" } };
-let stream = await agent.streamEvents(
-  {
-    messages: [
-      { role: "user", content: "Archive old orders, then delete them." },
-    ],
-  },
-  { ...config, version: "v3" },
-);
-for await (const message of stream.messages) {
-  for await (const _token of message.text) {
-    // Drain the stream so the run reaches the interrupts.
-  }
-}
-assert.ok(stream.interrupted);
-assert.equal(stream.interrupts.length, 2);
 const tokens: string[] = [];
 const write = process.stdout.write.bind(process.stdout);
 process.stdout.write = ((token: string) => tokens.push(token)) as never;
 // :remove-end:
 
 // :snippet-start: hitl-per-call-stream-js
+const streamInterrupts = [];
+for await (const [mode, chunk] of await agent.stream(
+  {
+    messages: [
+      { role: "user", content: "Archive old orders, then delete them." },
+    ],
+  },
+  { ...config, streamMode: ["updates", "messages"] },
+)) {
+  if (mode === "updates" && "__interrupt__" in chunk) {
+    streamInterrupts.push(...chunk.__interrupt__.filter(isToolApprovalInterrupt));
+  }
+}
+
 const streamDecisions = Object.fromEntries(
-  stream.interrupts.map((interrupt) => [
-    interrupt.interruptId,
-    { type: "approve" },
-  ]),
+  streamInterrupts.map((interrupt) => [interrupt.id, { type: "approve" }]),
 );
-stream = await agent.streamEvents(new Command({ resume: streamDecisions }), {
-  ...config,
-  version: "v3",
-});
-for await (const message of stream.messages) {
-  for await (const token of message.text) {
-    process.stdout.write(token);
+for await (const [mode, chunk] of await agent.stream(
+  new Command({ resume: streamDecisions }),
+  { ...config, streamMode: ["updates", "messages"] },
+)) {
+  if (mode === "messages") {
+    const [token] = chunk;
+    if (token.text) {
+      process.stdout.write(token.text);
+    }
   }
 }
 // :snippet-end:
 
 // :remove-start:
 process.stdout.write = write;
-assert.equal(tokens.join(""), "Done.");
-assert.ok(!stream.interrupted);
-assert.deepEqual(toolResults(await stream.output).execute_sql, [
+assert.deepEqual(
+  streamInterrupts.map((interrupt) => interrupt.value.name).sort(),
+  ["execute_sql", "write_file"],
+);
+assert.ok(tokens.join("").endsWith("Done."));
+const finalState = await agent.getState(config);
+assert.equal(finalState.tasks.flatMap((task) => task.interrupts).length, 0);
+assert.deepEqual(toolResults(finalState.values).execute_sql, [
   "success",
   "Deleted 42 rows",
 ]);

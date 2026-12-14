@@ -5,26 +5,16 @@ description: Map documentation and pipeline changes to the smallest deterministi
 tags: [testing, validation, ci, documentation, code-samples]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
-  - id: openwiki-source-f35e7c44cc1805709393a581
-    resource: repo://.github/workflows/_lint.yml
-  - id: openwiki-source-4d9cccca7700db7220ec055e
-    resource: repo://.github/workflows/_test.yml
-  - id: openwiki-source-692d56c7e73dca0d6d880109
-    resource: repo://.github/workflows/check-deprecated.yml
+  - id: openwiki-source-cd8ce4cab6d5813e24c657a0
+    resource: repo://.github/workflows/check-orphaned-files.yml
   - id: openwiki-source-2ff9d7e39bfac05172340de7
     resource: repo://.github/workflows/check-removed-pages-redirects.yml
-  - id: openwiki-source-21617d8a6b2b570989a7c900
-    resource: repo://.github/workflows/check-version-claims.yml
   - id: openwiki-source-164e2da859b5277df81c7d94
     resource: repo://.github/workflows/ci.yml
-  - id: openwiki-source-97746d8f3662d803e625550e
-    resource: repo://.github/workflows/test-code-samples.yml
-  - id: openwiki-source-ded8a20999ec9d794fa86ab9
-    resource: repo://docs-release-watch/tests/test_evidence.py
   - id: openwiki-source-71ee7a4afbd2d6aa7b29f3d1
     resource: repo://htmltest-mint-export.yml
   - id: openwiki-source-012f2c78e3b1446dfc35803f
@@ -35,43 +25,25 @@ sources:
     resource: repo://pyproject.toml
   - id: openwiki-source-0a0a6c8d7a88288e6b6b9b5b
     resource: repo://scripts/check_cross_refs.py
+  - id: openwiki-source-ecf9f0c64b7f678a57d15229
+    resource: repo://scripts/check_orphaned_files.py
   - id: openwiki-source-3988d52ac8d59fd5a6618960
     resource: repo://scripts/check_removed_pages_redirects.py
-  - id: openwiki-source-99b53585619b83f258314f8b
-    resource: repo://scripts/check_version_claims.py
-  - id: openwiki-source-2654e40275744504b4ca7e2b
-    resource: repo://scripts/code_sample_tracing.py
-  - id: openwiki-source-560bf24db9566b97ee19e383
-    resource: repo://scripts/generate_code_snippet_mdx.py
   - id: openwiki-source-d22c99c9d9abf854bbf1a047
     resource: repo://scripts/generate_egress_ip_tables.py
-  - id: openwiki-source-63d8ba810a7c0181c548a307
-    resource: repo://scripts/refresh_integration_downloads.py
   - id: openwiki-source-2b15ecffacad911ef9db112f
     resource: repo://scripts/test_code_samples.py
-  - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
-    resource: repo://src/docs.json
-  - id: openwiki-source-5d310b0d0e3f7a2baf5a473a
-    resource: repo://tests/changelog-navigation.test.js
   - id: openwiki-source-24e5f74f0f40e9bfd381871f
     resource: repo://tests/unit_tests/test_builder.py
+  - id: openwiki-source-fa345f5b82e4b995e2e1280e
+    resource: repo://tests/unit_tests/test_changelog_pipeline.py
+  - id: openwiki-source-dcb81d47e7ac27b856785b03
+    resource: repo://tests/unit_tests/test_check_orphaned_files.py
   - id: openwiki-source-58d896f2f9026577fb560fd7
     resource: repo://tests/unit_tests/test_check_removed_pages_redirects.py
-  - id: openwiki-source-607673c5c40214b511f9e0a7
-    resource: repo://tests/unit_tests/test_check_version_claims.py
   - id: openwiki-source-30a490be0964e690a58135e7
     resource: repo://tests/unit_tests/test_egress_ip_inventory.py
-  - id: openwiki-source-b68d7bad2afd9a38e8c331d5
-    resource: repo://tests/unit_tests/test_generate_code_snippet_mdx.py
-  - id: openwiki-source-71e085db64c5296fd9b80141
-    resource: repo://tests/unit_tests/test_otel_endpoints.py
-  - id: openwiki-source-7be0fdefc402d868b9f2fdca
-    resource: repo://tests/unit_tests/test_refresh_integration_downloads.py
-  - id: openwiki-source-b631fb59f417cefbd356f03e
-    resource: repo://tests/unit_tests/test_test_code_samples.py
-  - id: openwiki-source-98a4de3472710de1bf3ccb4f
-    resource: repo://tests/unit_tests/test_url_stub_noindex.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
 ## Choose the smallest meaningful boundary
@@ -94,6 +66,7 @@ Each validation layer proves a different contract. Start with the focused test o
 | Snippet markers or generated snippet MDX | Focused generator test, then `make code-snippets` and review the diff | None | Extraction and generation consistency; samples are not executed. |
 | Runnable sample | `make test-code-samples FILES="src/code-samples/..."` | Same-repository PR or scheduled/manual sample workflow when credentials are needed | Local execution with available services and credentials. |
 | Exported static-site URLs | `make export-htmltest` where Mint and network access are available | Repeatable environment or hosted preview | External destinations in the exported subset only; not internal routes or fragments. |
+| Unused non-page source file | `make check-orphans`; use `make clean-orphans` only after reviewing the report | Manually dispatched `check-orphaned-files.yml`; credentialed PR creation is deployment-only | Reachability plus an independent repository-wide mention check; pages are intentionally excluded. |
 
 ```mermaid
 flowchart TD
@@ -104,6 +77,7 @@ flowchart TD
   Kind -->|"Snippet or sample"| Sample["Generate or execute sample"]
   Kind -->|"Route link or OpenAPI"| Site["Build and Mint checks"]
   Kind -->|"Generated file or inventory"| Generated["Regenerate and diff"]
+  Kind -->|"Unused source asset"| Orphans["make check-orphans"]
   Unit --> Wider["make test when scope is broad"]
   Sample --> Boundary{"Needs credentials or service?"}
   Boundary -->|"no"| Review["Review result"]
@@ -112,6 +86,7 @@ flowchart TD
   Source --> Review
   Site --> Review
   Generated --> Review
+  Orphans --> Review
   Wider --> Review
   CI --> Review
 ```
@@ -120,9 +95,11 @@ flowchart TD
 
 ## Core local gates and CI ownership
 
-`make test` runs pytest with Internet sockets disabled while allowing Unix sockets. Pytest discovers `test_*.py` under `tests`, uses automatic asyncio mode, and defaults the asyncio fixture loop scope to a function. HTTP-facing tests therefore use mocks or local doubles rather than the public network. `make lint` runs Ruff format and lint checks, `ty check`, and Codespell over `src`; `make lint_prose` installs the configured Vale binary and checks specified files or `src`, excluding `node_modules` and `src/code-samples`. `make lint_md` is separate and fails when `markdownlint` is unavailable; it is not part of `make lint`.
+`make test` runs pytest with Internet sockets disabled while allowing Unix sockets, and its default `TEST_FILE` is `tests/unit_tests`; override `TEST_FILE` when a broader or different pytest path is intended. Pytest is configured to discover `test_*.py` under `tests`, use automatic asyncio mode, and default the asyncio fixture loop scope to a function, but the Make target does not invoke that full configured discovery by default. HTTP-facing tests therefore use mocks or local doubles rather than the public network. `make lint` runs Ruff format and lint checks over `PYTHON_FILES` (which defaults to `.`), `ty check`, and Codespell over `src`; `make lint_prose` installs the configured Vale binary and checks specified files or `src`, excluding `node_modules` and `src/code-samples`. `make lint_md` is separate and fails when `markdownlint` is unavailable; it is not part of `make lint`.
 
 The main CI workflow runs reusable test, lint, and documentation-link workflows for pull requests, pushes to `main`, and manual dispatch. Its matrix currently uses Python 3.13 for each of those jobs. Separate focused checks detect merge markers, unresolved source cross-references, unsafe integration `docs_url` schemes, and drift in the generated provider overview. The workflow cancels an older run for the same workflow/ref when a newer push arrives; reusable jobs have 20-minute timeouts and focused jobs have five-minute timeouts.
+
+Choose a focused test by ownership before widening the suite. `test_builder.py` uses temporary file-system fixtures to verify supported-copy behavior, language-specific output, navigation fallbacks, rewritten links and imports, and containment against source symlinks. `test_changelog_pipeline.py` uses fixed dates, synthetic pull requests, fake API/model streams, and temporary files to cover windowing, flag parsing, strict schemas, escaping/rendering, and held-state persistence; it is deterministic and not a live GitHub, Datadog, or model-service test. `test_egress_ip_inventory.py` exercises validation, duplicates, version/table convergence, Azure rendering, and exact single-artifact publication. These focused tests are the appropriate first boundary for changes to those contracts.
 
 The pull-request-only `check-removed-pages-redirects.yml` workflow fetches the base branch, compares its `src/docs.json` with the head configuration, and runs `scripts/check_removed_pages_redirects.py`. The checker recursively understands products, tabs, dropdowns, and groups; it maps ordinary navigation paths to `src/*.md` or `src/*.mdx` and shared `oss/python/` or `oss/javascript/` paths to `src/oss/`. A removed page whose source no longer exists must have a redirect, and every current navigation path must map to an existing source. The workflow reports failures in a PR comment, so run this check whenever navigation removes or renames a page rather than relying only on the generated link check.
 
@@ -137,6 +114,16 @@ The pull-request-only `check-removed-pages-redirects.yml` workflow fetches the b
 `make check-cross-refs` scans Markdown and MDX under `src` for `@[ref]` markers, skipping code fences, escaped references, generated code-sample snippets, and `node_modules`. Unfenced shared OSS references must resolve in every applicable language scope. `make broken-links-with-anchors` rebuilds the site and runs Mint's checker from `build/` with anchor and redirect checks. `make check-openapi` rebuilds and checks `langsmith/agent-server-openapi.json`; the reusable documentation workflow runs these checks plus `make check-mdx` on Node 22 with Mint 4.2.1181. `test_url_stub_noindex.py` requires MDX pages with `url:` frontmatter to set `noindex: true`, keeping redirect-only sidebar stubs out of discovery outputs such as `llms.txt` and the sitemap.
 
 CI regenerates `src/oss/python/integrations/providers/overview.mdx` with `pipeline/tools/partner_pkg_table.py` and fails on a diff, except for the named automated package-download update or `bypass-auto-check` label. Change the generator or package metadata, then regenerate; do not hand-edit the generated page. Integration rows can come from authored frontmatter and `scripts/data/integration_external_docs.yaml`; validate `docs_url` schemes before relying on generated tables.
+
+## Orphan detection and cleanup
+
+`make check-orphans` runs `scripts/check_orphaned_files.py` in report-only mode; `make clean-orphans` adds `--fix` and may delete only files classified as deletable. The checker starts from `src/docs.json` navigation and redirects, Mint convention roots such as root JavaScript/CSS and special directories, and paths named by files outside `src/`. It then follows page links, snippet imports, assets, and generated code-sample snippet names. Published pages are deliberately out of scope: an unused page needs a redirect and human judgment, while assets used only by an existing page remain protected.
+
+Before deletion, an independent plain-text search checks repository-relative paths, site paths, published URLs, and code-sample snippet paths. This second check can classify a file as **kept because another file mentions it** even when the reference walk misses it; generated `build/` and `openwiki/` output, binaries, the trace manifest, and the exceptions file do not count as such mentions. The report also distinguishes unused generated snippets from deletable samples, and `--fix` removes empty directories after deletion. Locally changed and untracked files, plus files they use, are protected so cleanup does not discard work in progress.
+
+The manual `check-orphaned-files.yml` workflow runs on Ubuntu with a 15-minute limit, uploads the report and changed-file list, and defaults to `dry_run: true`. Only a non-dry-run dispatch on `main` with changes can use the credentialed GitHub App token to force-update `chore/orphaned-files-cleanup` and open or update its PR; this is a deployment-only, credentialed boundary, not a normal pull-request gate. Review direct external links and use `scripts/data/orphan_exceptions.txt` for intentional exceptions before merging cleanup.
+
+Focused tests in `test_check_orphaned_files.py` cover navigation, redirects, relative links, snippets, generated sample relationships, diagram exports, exceptions, local/untracked protection, trace-manifest pruning, whole-path mention matching, and deletion/report semantics. They use temporary repositories and do not inspect the live published site.
 
 ## Inventory and endpoint correctness
 

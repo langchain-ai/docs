@@ -1,16 +1,18 @@
 ---
-type: documentation route model
-title: Versioning and Navigation
-description: Explains how source ownership, lifecycle navigation, and the documentation builder map authored files to public Python, JavaScript, and unversioned routes. Covers redirects, preprocessing, page validation, and safe verification.
+type: route-family and content-versioning model
+title: Content Versioning and Route Families
+description: Explains how source ownership, navigation, language targets, product exceptions, and redirects determine public documentation routes. Covers build control flow, link rewriting, language switching, validation, and safe page moves.
 tags: [documentation, routing, versioning, navigation, redirects]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-30T08:08:22.575Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-d0cdf44431684bdedf34705a
     resource: repo://pipeline/core/builder.py
   - id: openwiki-source-06a4c757b1153b7de4f47a0e
     resource: repo://pipeline/preprocessors/markdown_preprocessor.py
+  - id: openwiki-source-8d071ef0669cd8d2d79c6c15
+    resource: repo://pipeline/tools/links.py
   - id: openwiki-source-3988d52ac8d59fd5a6618960
     resource: repo://scripts/check_removed_pages_redirects.py
   - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
@@ -23,119 +25,121 @@ sources:
     resource: repo://tests/unit_tests/test_builder.py
   - id: openwiki-source-f260e53bc2ed7f10cc38d28f
     resource: repo://tests/unit_tests/test_conditional_fences.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-30T08:08:22.575Z" }
+  - id: openwiki-source-eed181414ab9190a75c7447b
+    resource: repo://tests/unit_tests/tools/test_move_files.py
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
-# Versioning and Navigation
+# Content Versioning and Route Families
 
-The repository has separate contracts for authored content, public routes, navigation, and redirects. `AGENTS.md` is the authority for the lifecycle menu model and says to edit `src/` rather than Mintlify `build/`; `src/docs.json` is the authority for reader-facing placement and redirects. Directory names are useful ownership hints, but they do not prove where a page appears or whether a language sibling is emitted.
+Public documentation routes are produced by several cooperating contracts: authored source, the builder, `src/docs.json` navigation, link preprocessing, and redirects. Source directories are ownership hints, not proof of public URLs. Navigation must be checked alongside builder exceptions, and redirects preserve old URLs without creating page artifacts.
 
-A route prefix identifies the documentation output target, not a package release version. `/oss/python/` and `/oss/javascript/` mean Python and TypeScript output; compatibility and package-version claims require separate evidence.
+`/oss/python/` and `/oss/javascript/` identify rendering and navigation families, not package release versions. They should not be used as evidence for compatibility or package-version claims.
 
-## Route selection and redirects
+## Route selection
 
 ```mermaid
 flowchart TD
-    Source["Authored file under src"] --> Classify{"Which builder rule applies?"}
+    Source["Authored source under src"] --> Classify{"Which builder rule applies?"}
     Classify --> Shared["Shared OSS Markdown"]
-    Shared --> Nav{"Listed in exactly one OSS language menu?"}
+    Shared --> Nav{"Listed in exactly one language navigation?"}
     Nav -->|"Yes"| One["Emit that language route"]
     Nav -->|"No"| Both["Emit Python and JavaScript routes"]
     Classify --> Owned["oss/python or oss/javascript source"]
     Owned --> OwnedRoute["Emit matching route and remove ownership segment"]
-    Classify --> Unversioned["Deep Agents Code or OpenWiki"]
-    Unversioned --> ProductRoute["Emit one unversioned OSS route"]
+    Classify --> Product["Deep Agents Code or OpenWiki"]
+    Product --> ProductRoute["Emit one unversioned OSS route"]
     Classify --> Langsmith["Ordinary LangSmith source"]
-    Langsmith --> PlainRoute["Emit one unversioned LangSmith route"]
-    Classify --> Managed["Direct managed-deep-agents*.mdx"]
-    Managed --> ManagedRoute["Emit LangSmith Python and JavaScript routes"]
+    Langsmith --> Plain["Emit one unversioned LangSmith route"]
+    Classify --> Managed["Managed Agents source"]
+    Managed --> ManagedRoutes["Emit Python and JavaScript LangSmith routes"]
     Retired["Removed or legacy public URL"] --> Redirect["docs.json redirect to canonical route"]
 ```
 
-*This diagram separates build-time artifact selection from redirects: a redirect preserves a public URL but does not create a page artifact.*
+*This flow shows build-time route selection separately from redirects: a redirect preserves a public URL but does not produce a page artifact.*
 
 ## What a full build emits
 
-`DocumentationBuilder.build_all()` removes and recreates `build/`. It builds OSS content for Python and JavaScript, builds Deep Agents Code and OpenWiki once, builds ordinary LangSmith content, builds Managed Deep Agents variants, then copies shared files and npm snippets. `src/docs.json` is copied as a shared file; it is configuration and navigation, not a page source.
+A full build clears and recreates `build/`, builds ordinary OSS for Python and JavaScript, emits Deep Agents Code and OpenWiki once at unversioned OSS routes, builds ordinary LangSmith, builds Managed Agents variants, and copies shared files and npm snippets. `src/docs.json` is copied as shared configuration; it is navigation and redirect input, not a page source.
 
-| Source family | Full-build public route | Rendering target |
+| Source family | Public route family | Rendering target |
 | --- | --- | --- |
-| Shared `src/oss/` Markdown, excluding exceptions and language-owned trees | One or both of `/oss/python/...` and `/oss/javascript/...` | `python` and/or `js` |
+| Shared `src/oss/` Markdown, excluding exceptions and language-owned trees | `/oss/python/...` and/or `/oss/javascript/...` | `python` and/or `js` |
 | `src/oss/python/...` | `/oss/python/...`, with `python/` removed from the source remainder | `python` |
 | `src/oss/javascript/...` | `/oss/javascript/...`, with `javascript/` removed from the source remainder | `js` |
 | `src/oss/deepagents/code/...` | `/oss/deepagents/code/...` | `python` |
 | `src/oss/openwiki/...` | `/oss/openwiki/...` | `python` |
 | Ordinary `src/langsmith/...` | `/langsmith/...` | `python` |
-| Direct `src/langsmith/managed-deep-agents*.mdx` | `/langsmith/python/...` and `/langsmith/javascript/...` | `python` and `js` |
+| Direct Managed Agents files in `src/langsmith/` | `/langsmith/python/...` and `/langsmith/javascript/...` | `python` and `js` |
 
-The `js` preprocessing target maps to the `javascript` URL segment. A `.md` source is written as an `.mdx` artifact.
+The `js` target maps to the `javascript` URL segment. A `.md` source is written as an `.mdx` artifact.
 
-## Shared OSS navigation and ownership
+## Shared OSS navigation and language ownership
 
-For shared `.md` and `.mdx` files, the builder recursively collects `oss/python/...` and `oss/javascript/...` entries from the `navigation` object and caches the result until `docs.json` changes. A page listed in exactly one language menu emits only that language. A page listed in both menus, or in neither, emits both. Non-Markdown shared files emit for both languages.
+For shared `.md` and `.mdx` files, the builder recursively collects language-prefixed OSS entries from the `navigation` object in `docs.json` and caches the result until that file changes. A page listed in exactly one language menu emits only that language. A page listed in both menus, or in neither, emits both. Non-Markdown shared files emit for both languages.
 
-A directory entry can select a shared `dir/index` route only when a language-owned `src/oss/<language>/dir.mdx` or `.md` does not own the corresponding directory route. This is a route-ownership exception, not a rule inferred from directory names. If `docs.json` is missing or invalid, shared OSS pages fall back to both language variants. Focused tests cover one-language selection, directory ownership, single-file rebuilds, and invalid-configuration fallback.
+A directory navigation entry counts as a shared `dir/index` route only when no matching language-owned `src/oss/<language>/dir.mdx` or `.md` owns that directory route. If `docs.json` is absent or invalid, shared OSS pages fall back to both languages. The focused builder tests cover one-language selection, directory ownership, single-file rebuilds, and invalid-configuration fallback.
 
-Language-owned sources are an ownership boundary: they emit only into their matching language tree, with the source ownership segment removed. Do not place a page in `src/oss/python/` merely to choose a sidebar. Update the matching Python or TypeScript navigation projection as well.
+Language-owned sources are an ownership boundary: they emit only in their matching language tree, with the ownership directory removed. Do not place a page under `src/oss/python/` or `src/oss/javascript/` merely to select a sidebar; update the corresponding language navigation projection as well. The lifecycle menus mix `src/oss/` and `src/langsmith/`, so menu labels do not necessarily mirror source directories.
 
-The current `AGENTS.md` lifecycle map describes two Build dropdowns—Python and TypeScript—with matching tabs. Most tabs use language-versioned OSS routes, but Managed Deep Agents and OpenWiki are exceptions. Lifecycle menus mix `src/oss/` and `src/langsmith/`; menu labels do not mirror source directories. The Build overview is the shared `src/build-overview.mdx` entry, while LangGraph and Deep Agents navigation points at language-prefixed OSS routes.
+## Product exceptions
 
-Current Managed Deep Agents navigation has parallel **Get started**, **Agent capabilities**, **Patterns**, **Build and deploy**, and **Templates** groups in both language tabs. **Agent capabilities** contains a nested **Channels** group. OpenWiki appears at the same unprefixed routes in both Build dropdowns.
+### Deep Agents Code and OpenWiki
 
-## Explicit unversioned exceptions
+Deep Agents Code and OpenWiki are explicit unversioned OSS exceptions, not language-owned pages inferred from parent directories. Their sources build once under `/oss/deepagents/code/` and `/oss/openwiki/` using the Python conditional target. That target is a deterministic rendering fallback, not a claim that the products are Python-only. Link rewriting preserves these route families and prefixes eligible ordinary OSS links.
 
-### OpenWiki and Deep Agents Code
+OpenWiki is listed at the same unprefixed routes in both Build dropdowns. The language-toggle script hides the language dropdown on `/oss/openwiki` and descendants. Former Python and JavaScript Deep Agents Code roots and wildcard descendants redirect to the unprefixed Code family; redirects do not create duplicate artifacts.
 
-OpenWiki and Deep Agents Code are explicit unversioned products, not language-owned pages inferred from their parent directories. Their source trees emit once at `/oss/openwiki/...` and `/oss/deepagents/code/...`; conditional content uses the Python target as a deterministic rendering fallback, not as a claim that the products are Python-only. OSS link rewriting preserves these route families while prefixing eligible ordinary OSS links.
+### Managed Agents aliases
 
-`docs.json` keeps the same OpenWiki routes in both Build dropdowns. The language-toggle script hides the language dropdown on `/oss/openwiki` and descendants. Former Python and JavaScript Deep Agents Code roots and wildcard descendants redirect to the unprefixed Code family. These redirects preserve public URLs; they do not create duplicate artifacts.
+Managed Agents is a LangSmith exception. The ordinary LangSmith pass excludes direct `managed-agents*.mdx` and legacy `managed-deep-agents*.mdx` files; a dedicated pass emits both Python and JavaScript routes. Full-build discovery is direct and `.mdx`-only, while individual classification accepts `.md` and `.mdx`. Therefore a directly classified `.md` file can be recognized, but it is not discovered by the full-build glob.
 
-### Managed Deep Agents
+The current navigation has parallel Python and TypeScript tabs with **Get started**, **Agent capabilities**, **Patterns**, **Build and deploy**, and **Templates** groups. **Agent capabilities** nests **Channels** and includes **Identity**; **Build and deploy** includes **Custom frontend**. Language conditionals allow the paired pages to use native types and different commands—for example, Python uses `uvx --from managed-deepagents mda init`, while JavaScript uses npm-family `managed-deepagents init` commands.
 
-Managed Deep Agents is a LangSmith exception. The ordinary LangSmith pass excludes direct `managed-deep-agents*.mdx` files, and the dedicated pass emits Python and JavaScript routes. Full-build discovery is direct and `.mdx`-only; individual-file classification also recognizes `.md`, but a direct `.mdx` file is required for full-build discovery.
+Unversioned Managed Agents URLs and legacy per-page aliases redirect to Python canonical routes because no unversioned Managed Agents artifact is emitted. The JavaScript artifacts remain available. Shared OSS pages listed in both language projections remain paired outputs rather than independently authored pages.
 
-The current `docs.json` has parallel Python and TypeScript Managed Deep Agents tabs. Each has **Get started**, **Agent capabilities**, **Patterns**, **Build and deploy**, and **Templates** groups. **Agent capabilities** includes Identity and a nested Channels group; **Build and deploy** includes Custom frontend. The same source can therefore produce deliberately different commands or types: the quickstart uses `uvx --from managed-deepagents mda init` for Python and npm-family `managed-deepagents init` commands for JavaScript, while runtime content uses language fences for native types and absent-sandbox values.
+The unversioned LangSmith Agent Registry is separate ordinary content at `/langsmith/agent-registry`. It is placed in Products and setup → LangSmith setup → Overview and describes centralized registration, stable identifiers, display names, and environments; it is not a language-specific Managed Agents counterpart.
 
-Unversioned Managed Deep Agents overview and legacy per-page URLs in `docs.json` redirect to Python routes because no unprefixed Managed Deep Agents artifact is emitted. This default does not remove the JavaScript artifacts. Shared OSS Async subagents is listed in both language projections and contains corresponding conditional content, so it remains a paired output rather than two independently authored pages.
+## Preprocessing and link families
 
-Agent Registry is ordinary unversioned `/langsmith/agent-registry` content. It is listed in the **Agent Registry** group under Products and setup → LangSmith setup → Overview, alongside agent environments, navigation, creation, and deployment pages. The page describes centralized registration, stable identifiers, display names, and environments; it is not a language-specific counterpart of Managed Deep Agents.
+The builder preprocesses Markdown by resolving `@[]` autolinks, adding UTM parameters to LangSmith CTA links, applying validated `:::python` and `:::js` conditionals, scoping snippet imports, and rewriting OSS and Managed Agents links.
 
-## Preprocessing, links, and snippets
+Conditional fences are validated before rendering: nested opens, stray closes, and unclosed blocks raise `ValueError` with line diagnostics. A matching supported branch is retained, the other is removed, and escaped `\\:::` markers are unescaped. Keep fences balanced and non-nested.
 
-Before language rendering, standard Markdown preprocessing resolves `@[]` autolinks, adds UTM parameters to LangSmith CTA links, and then validates and applies `:::python` and `:::js` conditionals. The builder subsequently scopes eligible snippet imports, rewrites ordinary OSS links, and rewrites bare Managed Deep Agents links.
+An eligible absolute `/oss/...` link is prefixed with the active language route unless it is already language-qualified, is an image, or points into OpenWiki or Deep Agents Code. Bare Managed Agents links similarly follow `/langsmith/python/` or `/langsmith/javascript/`; an already-qualified link remains pinned. Shared snippets receive Python and JavaScript copies with target-specific preprocessing and absolute rewritten links, while the original snippet path remains a Python-targeted default for unversioned importers.
 
-Conditional fences are structurally validated before the regular-expression renderer runs. Nested opens, stray closes, and unclosed blocks raise `ValueError` with line diagnostics. A matching supported block keeps its contents and removes the other supported branch; escaped `\\:::` markers become literal markers. Keep blocks balanced and non-nested, and escape markers that must appear in displayed code or prose.
+## Reader-side switching
 
-An eligible absolute `/oss/...` link is prefixed with the active `/oss/python/` or `/oss/javascript/` route unless it is already language-qualified, is an image, or points into OpenWiki or Deep Agents Code. Bare Managed Deep Agents links similarly follow the active `/langsmith/python/` or `/langsmith/javascript/` target; an already-qualified link remains pinned. Shared snippets receive Python and JavaScript copies with target preprocessing and absolute rewritten links, while the original snippet path is a Python-targeted default for unversioned importers.
-
-## Reader-side language switching
-
-`src/language-toggle.js` recognizes only these paired prefixes:
+`src/language-toggle.js` pairs only:
 
 - `/oss/python/` ↔ `/oss/javascript/`
 - `/langsmith/python/` ↔ `/langsmith/javascript/`
 
-On a resolvable paired page, the capture-phase click handler navigates directly to the counterpart and preserves the hash. It records the source path, target language, and timestamp in `sessionStorage` so a full reload can complete the switch. The pending record is consumed once and expires after eight seconds. An unprefixed page such as `/build-overview` has no computed counterpart, so normal landing-page navigation remains in control.
+On a resolvable paired page, the capture-phase click handler navigates directly to the counterpart and preserves the hash. It records the source path, target language, and timestamp in `sessionStorage` for reloads; the record is consumed once and expires after eight seconds. Unprefixed pages have no computed counterpart. The switcher is navigation convenience, not artifact validation: inspect output, navigation, and redirects independently.
 
-The switcher is navigation convenience, not artifact validation. It does not prove that a sibling exists; inspect build output, menu entries, and redirects independently. OpenWiki is intentionally hidden from the language dropdown, while its routes remain present in both Build menus.
+## Redirects and validation
 
-## Page existence and redirect validation
+`scripts/check_removed_pages_redirects.py` recursively extracts pages from products, tabs, dropdowns, and groups. It maps direct paths to `src/{path}.mdx` or `.md`, and maps language-prefixed OSS routes to shared `src/oss/...` sources. Missing source files are errors even when navigation paths look plausible.
 
-`scripts/check_removed_pages_redirects.py` recursively extracts page strings from products, tabs, dropdowns, and groups in `docs.json`. It maps direct paths to `src/{path}.mdx` or `.md`, and maps `oss/python/...` and `oss/javascript/...` navigation paths to shared `src/oss/...` sources. A missing source is an error even when a navigation path looks plausible.
+For a change, the checker compares base and head navigation sets. A removed page requires a redirect only when no candidate source remains. Redirect matching supports exact paths and `:path*` wildcard prefixes; destinations should be emitted canonical routes. A redirect cannot make a missing artifact valid.
 
-For a change, the script compares the base and head navigation sets. A removed page needs a `redirects` entry only when none of its candidate source files still exists; a source that remains reachable does not require a redirect. Redirect matching supports exact paths and `:path*` prefix wildcards. The redirect destination should be an emitted canonical route—redirects do not make missing artifacts valid.
+## Moving pages safely
 
-## Safe change and verification workflow
+`pipeline/tools/links.py` treats a source move as a public-route migration. It computes unversioned and language-specific forms for shared OSS pages, language-owned OSS pages, Managed Agents aliases, and unversioned products. It rewrites navigation entries and redirect destinations while leaving redirect `source` keys unchanged. Route rewriting preserves anchors, trailing slashes, and link titles, and matches exact normalized routes rather than arbitrary prose.
 
-1. Classify source ownership from the builder and explicit exceptions; do not infer a public route from a directory name alone.
-2. Update the appropriate `src/docs.json` lifecycle menu. For a shared OSS page, inspect both language projections: exactly one entry intentionally produces one output, while both or neither produces two.
-3. Add redirects only for retired or externally supported URLs, and point them at emitted canonical routes. Check wildcard scope carefully.
-4. Keep conditional fences balanced and use complete semantic units inside each language branch.
-5. Run a clean build and check both required and intentionally absent artifacts. Inspect generated links, snippets, and language-specific content.
-6. Run `make check-cross-refs` after changing autolinks and `make broken-links-with-anchors` after route or anchor changes. Never edit `build/`.
-7. Run the page-existence and removed-page redirect check when navigation changes. Extend focused tests in `tests/unit_tests/test_builder.py` for route classification and transformations, and `tests/unit_tests/test_conditional_fences.py` for fence failures.
+The move tool is conservative when ownership is ambiguous. An unversioned link to a language-owned page is left unchanged when a counterpart source could also answer it; a language form with no destination equivalent is also left unchanged and logged. Relative Markdown links are updated separately, while external, `mailto`, and fragment-only links are not rewritten. Focused tests cover route forms, ambiguity, `docs.json` source-versus-destination handling, anchors, and relative links.
 
-Source collection also rejects symlinks and files resolving outside the requested source root, preventing host files from entering build artifacts.
+## Safe change workflow
+
+1. Classify source ownership from builder rules and explicit exceptions; never infer a public route from a directory alone.
+2. Update `src/docs.json` and inspect both language projections. Exactly one navigation entry intentionally produces one output; both or neither produces two.
+3. Add redirects for retired or externally supported URLs only, targeting emitted canonical routes; check wildcard scope.
+4. Keep conditional fences balanced and place complete semantic units inside each branch.
+5. Run a clean build and inspect required and intentionally absent artifacts, generated links, snippets, and language-specific content.
+6. Run `make check-cross-refs` after autolinks and `make broken-links-with-anchors` after route or anchor changes. Never edit `build/`.
+7. Run the page-existence and removed-page redirect checks after navigation changes. Extend `tests/unit_tests/test_builder.py` for route classification and `tests/unit_tests/test_conditional_fences.py` for fence failures.
+
+Source collection rejects symlinks and paths resolving outside the requested source root, preventing host files from entering build artifacts.
 
 ## Related pages
 

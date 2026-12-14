@@ -37,7 +37,7 @@ The following middleware work with any LLM provider:
 | [LLM tool selector](#llm-tool-selector) | Use an LLM to select relevant tools before calling main model. |
 | [Model router](#model-router) | Use a decision model to choose the model for each agent run. |
 | [Auto mode](#auto-mode) | Use a decision model to block risky tool calls before they run. |
-| [Provider tool search](#provider-tool-search) | Defer tools behind providers' server-side tool search, surfacing them on demand. |
+| [Tool search](#tool-search) | Discover deferred tools on demand without sending every tool schema to the model. |
 | [Shell tool](#shell-tool) | Expose a persistent shell session to agents for command execution. |
 | [Filesystem](#filesystem-middleware) | Provide agents with a filesystem for storing context and long-term memories. |
 | [Subagent](#subagent) | Add the ability to spawn subagents. |
@@ -830,6 +830,21 @@ const agent = createAgent({
 
 <ParamField body="*additional_models" type="string | BaseChatModel">
     Additional fallback models to try in order if previous models fail
+</ParamField>
+
+<ParamField body="fallback_on" type="tuple[type[Exception], ...] | Callable[[Exception], bool]" default="(Exception,)">
+    Requires `langchain>=1.6.0`. Exception types that trigger a switch to the next model, or a synchronous predicate that receives the exception and returns `True` to advance. Non-matching exceptions propagate immediately without trying the remaining fallbacks. LangGraph control-flow exceptions always propagate without consulting this filter. Applies to both sync and async calls.
+
+    ```python
+    # Tuple of exception types
+    ModelFallbackMiddleware("gpt-6.1-terra", fallback_on=(TimeoutError, ConnectionError))
+
+    # Synchronous predicate
+    def should_fallback(exc: Exception) -> bool:
+        return isinstance(exc, (TimeoutError, ConnectionError))
+
+    ModelFallbackMiddleware("gpt-6.1-terra", fallback_on=should_fallback)
+    ```
 </ParamField>
 :::
 
@@ -1828,9 +1843,7 @@ Detect and handle Personally Identifiable Information (PII) in conversations usi
 
 :::python
 <Note>
-With `apply_to_output=True`, `PIIMiddleware` also redacts streamed wire output—text deltas, tool-call args, tool outputs, and state snapshots—via a registered stream transformer. Requires `langchain>=1.3.2`. See [Register transformers on middleware](/oss/langchain/event-streaming#register-transformers-on-middleware).
-
-The stream transformer holds back the last 128 characters of each text block, tool-call argument, and tool output until more text arrives or the block finishes, and runs the detector on the held text plus the new delta. A match that is split across deltas is detected before any part of it is sent, as long as the whole match fits in 128 characters. Keep custom detector matches to 128 characters or fewer: the start of a longer match can be sent before the rest of it arrives. For background, see [OWASP AI Exchange: sensitive output handling](https://owaspai.org/go/sensitiveoutputhandling) and [Split-Boundary Leaks in Streaming Guardrails](https://doi.org/10.5281/zenodo.22909585).
+With `apply_to_output=True`, `PIIMiddleware` checks the last AI message after each model call and applies the strategy to it in the agent state, so the final result and later model calls see the redacted text. Output from `stream()` is not redacted: the model's tokens in the `messages` stream mode, the model step's entry in the `updates` stream mode, and the `values` snapshot taken before the check still contain the original text.
 </Note>
 
 **API reference:** @[`PIIMiddleware`]
@@ -2079,7 +2092,7 @@ function detector(content: string): PIIMatch[] {
 </ParamField>
 
 <ParamField body="apply_to_output" type="boolean" default="False">
-    Check AI messages after model call. With `langchain>=1.3.2`, also redacts streamed wire output (text deltas, tool-call args, tool outputs, state snapshots) via a registered stream transformer. See [event streaming](/oss/langchain/event-streaming#register-transformers-on-middleware).
+    Check AI messages after model call. Redaction applies to the agent state, not to output already streamed with `stream()`.
 </ParamField>
 
 <ParamField body="apply_to_tool_results" type="boolean" default="False">
@@ -2414,64 +2427,211 @@ agent = create_agent(
 
 
 :::python
-### Provider tool search
+### Tool search
 
-Defer selected tools behind model providers' server-side tool search, so the model discovers them on demand instead of receiving every tool schema up front. Provider tool search is useful for:
+`ToolSearchMiddleware` lets the model discover tools on demand instead of receiving every tool schema up front. Use it when an agent has a large tool catalog but needs only a few tools for each request.
 
-- Reducing context bloat when using many tools.
-- Improving tool selection accuracy by surfacing only relevant tools.
+<Note>
+    Tool search requires `langchain>=1.6.0`. The middleware is in beta.
+</Note>
+
+**API reference:** @[`ToolSearchMiddleware`]
+
+Pass tool names or instances in `searchable_tools`, or mark tools with `extras={"defer_loading": True}`. Tools you do not defer remain available to the model. By default, `tool_search` returns up to five keyword matches. The model can call matching tools directly on subsequent model calls.
+
+```python
+from langchain.agents import create_agent
+from langchain.agents.middleware import ToolSearchMiddleware
+from langchain.tools import tool
+
+
+@tool
+def lookup_order(order_id: str) -> str:
+    """Look up the delivery status of a customer order by ID."""
+    return "OUT_FOR_DELIVERY"
+
+
+agent = create_agent(
+    model="openai:gpt-6.1-sol",
+    tools=[lookup_order],
+    middleware=[ToolSearchMiddleware(searchable_tools=["lookup_order"])],
+)
+```
+
+| `loading` | How the model uses search results |
+|---|---|
+| `"bind"` (default) | Adds matching tools to subsequent model requests so the model can call them directly. |
+| `"dispatch"` | Returns matching tool schemas for use with `call_tool`. Search does not change the model's tool list, which helps preserve prompt caching. |
+| `None` | Returns matching tool schemas without adding a way to execute them. Use this with [interpreters](/oss/deepagents/interpreters) or another tool execution middleware. |
+| `"native"` | Uses server-side search on supported Anthropic and OpenAI models. There is no automatic fallback to client-side search. |
+
+For client-side search, the default retriever is `BM25ToolRetriever`. See examples below for semantic tool search, use with a code interpreter, and runtime determination of searchable tools (e.g., by user).
+
+<Accordion title="Semantic tool search">
+
+For semantic matches, pass `EmbeddingToolRetriever` as `retriever`. Configure it with an embeddings model or a vector store. The default in-memory store requires NumPy. Do not pass a retriever in native mode.
+
+This example passes an explicit `InMemoryVectorStore` backed by OpenAI embeddings. Install `langchain-openai` and `numpy`. Use this middleware in the first example to search for `lookup_order`.
+
+```python
+from langchain.agents.middleware import EmbeddingToolRetriever, ToolSearchMiddleware
+from langchain_core.vectorstores import InMemoryVectorStore
+from langchain_openai import OpenAIEmbeddings
+
+vector_store = InMemoryVectorStore(OpenAIEmbeddings(model="text-embedding-3-small"))
+middleware = ToolSearchMiddleware(
+    retriever=EmbeddingToolRetriever(vectorstore=vector_store),
+    searchable_tools=["lookup_order"],
+)
+```
+
+</Accordion>
+
+<a id="provider-tool-search"></a>
+
+<Accordion title="Provider tool search">
 
 <Note>
     Requires a model with server-side tool search support: Anthropic (Claude Sonnet 4+/Opus 4+/Haiku 4.5+) or OpenAI (gpt-5.5+). Other providers raise a `ValueError`.
 </Note>
 
-**API reference:** @[`ProviderToolSearchMiddleware`]
+If you already use @[`ProviderToolSearchMiddleware`], set `loading="native"` on `ToolSearchMiddleware` to keep provider-side search. Keep your `searchable_tools` list or existing `defer_loading` flags. Native mode does not translate search history when switching between providers.
+
+These examples use the `lookup_order` tool defined above. Install `langchain-openai` or `langchain-anthropic` for the provider you use.
+
+<CodeGroup>
+
+```python OpenAI
+from langchain.agents import create_agent
+from langchain.agents.middleware import ToolSearchMiddleware
+
+agent = create_agent(
+    model="openai:gpt-6.1-sol",
+    tools=[lookup_order],
+    middleware=[ToolSearchMiddleware(loading="native", searchable_tools=["lookup_order"])],
+)
+```
+
+```python Anthropic
+from langchain.agents import create_agent
+from langchain.agents.middleware import ToolSearchMiddleware
+
+agent = create_agent(
+    model="anthropic:claude-opus-5-5",
+    tools=[lookup_order],
+    middleware=[ToolSearchMiddleware(loading="native", searchable_tools=["lookup_order"])],
+)
+```
+
+</CodeGroup>
+
+</Accordion>
+
+<Accordion title="Build a custom tool retriever">
+
+Implement `ToolRetriever` to control how client-side search ranks and filters tools. The middleware passes your `retrieve` method the query, the current searchable catalog, and the tool runtime. Return `SearchHit` objects in best-first order. Each hit contains a tool from the catalog and an optional score.
+
+This example matches an exact tool name, ignoring case:
+
+```python
+from collections.abc import Sequence
+
+from langchain.agents.middleware import ToolSearchMiddleware
+from langchain.agents.middleware.tool_search import SearchHit, ToolRetriever
+from langchain.tools import BaseTool, ToolRuntime
+
+
+class ExactNameRetriever(ToolRetriever):
+    def retrieve(
+        self, query: str, tools: Sequence[BaseTool], runtime: ToolRuntime
+    ) -> list[SearchHit]:
+        name = query.strip().casefold()
+        return [SearchHit(tool=tool) for tool in tools if tool.name.casefold() == name]
+
+
+middleware = ToolSearchMiddleware(
+    retriever=ExactNameRetriever(),
+    searchable_tools=["lookup_order"],
+)
+```
+
+Use this middleware in place of the default middleware in the first example. To run retrieval asynchronously without a thread executor, also implement `async def aretrieve` with the same arguments and return type. Otherwise, the async agent runs `retrieve` in an executor.
+
+</Accordion>
+
+<Accordion title="Run discovered tools in a code interpreter">
+
+Set `loading=None` when the model should run discovered tools from code. Install `langchain-quickjs` and place `CodeInterpreterMiddleware` before `ToolSearchMiddleware` so the interpreter sees the tools before search hides them from the model. Add the tool to the `ptc` allowlist and mark it with `defer_loading`. The flag keeps the tool schema out of the interpreter prompt without removing the tool from the interpreter.
 
 ```python
 from langchain.agents import create_agent
-from langchain.agents.middleware import ProviderToolSearchMiddleware
+from langchain.agents.middleware import ToolSearchMiddleware
+from langchain.tools import tool
+from langchain_quickjs import CodeInterpreterMiddleware
+
+
+@tool(extras={"defer_loading": True})
+def lookup_order(order_id: str) -> str:
+    """Look up the delivery status of a customer order by ID."""
+    return "OUT_FOR_DELIVERY"
+
 
 agent = create_agent(
-    model="anthropic:claude-opus-4-8",
-    tools=[get_weather, lookup_order],
+    model="openai:gpt-6.1-sol",
+    tools=[lookup_order],
     middleware=[
-        ProviderToolSearchMiddleware(searchable_tools=["lookup_order"]),
+        CodeInterpreterMiddleware(ptc=["lookup_order"]),
+        ToolSearchMiddleware(loading=None),
     ],
 )
 ```
 
-<Accordion title="Configuration options">
+After `tool_search` returns the schema, the model can run `await tools.lookupOrder({ order_id: "123" })` in `eval`.
 
-<ParamField body="searchable_tools" type="list[str | BaseTool]">
-    Tools to defer behind the provider's tool search, given by name or instance. Deferred tools are withheld from the model until its search surfaces them. Tools constructed with `extras={"defer_loading": True}` are deferred regardless of this option; if `searchable_tools` is omitted, only those pre-marked tools are deferred.
-</ParamField>
+<Warning>
+    Interpreter calls bypass per-tool human approval. Expose only tools that interpreter code can run without approval.
+</Warning>
 
 </Accordion>
 
-<Accordion title="Full example">
+<Accordion title="Choose searchable tools at runtime">
 
-The middleware opts-in all tools included in `searchable_tools` for deferral and search. A tool can also opt into deferral at construction time by setting `extras={"defer_loading": True}`.
+Pass a `searchable_tools(state, runtime)` callable to define the catalog for each request. Its return value replaces the catalog built from deferral flags. In this example, a context setting controls whether the `lookup_order` tool from the first example is deferred or visible up front.
 
 ```python
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
 from langchain.agents import create_agent
-from langchain.agents.middleware import ProviderToolSearchMiddleware
-from langchain.tools import tool
+from langchain.agents.middleware import ToolSearchMiddleware
+from langchain.tools import BaseTool
+from langgraph.runtime import Runtime
 
 
-# Marked `defer_loading` at construction, so it's deferred on its own —
-# no need to list it in `searchable_tools`.
-@tool(extras={"defer_loading": True})
-def send_email(to: str) -> str:
-    """Send an email."""
-    return "sent"
+@dataclass
+class Context:
+    defer_order_lookup: bool
+
+
+def order_catalog(_state: Mapping[str, Any], runtime: Runtime[Context]) -> list[BaseTool]:
+    return [lookup_order] if runtime.context.defer_order_lookup else []
 
 
 agent = create_agent(
-    model="anthropic:claude-opus-4-8",
-    tools=[send_email],
-    middleware=[ProviderToolSearchMiddleware()],
+    model="openai:gpt-6.1-sol",
+    tools=[lookup_order],
+    middleware=[ToolSearchMiddleware(searchable_tools=order_catalog)],
+    context_schema=Context,
+)
+
+agent.invoke(
+    {"messages": [{"role": "user", "content": "What is the status of order 123?"}]},
+    context=Context(defer_order_lookup=True),
 )
 ```
+
+Use the async agent API, such as `ainvoke`, if the callable is async. Deferring a tool does not restrict access. To enforce who can run a tool, use a [tool-call hook](/oss/langchain/middleware/custom#wrap-style-hooks).
 
 </Accordion>
 :::

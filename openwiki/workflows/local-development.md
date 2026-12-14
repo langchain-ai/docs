@@ -1,11 +1,11 @@
 ---
 type: Workflow guide
-title: Local Documentation Development
-description: Set up the supported local toolchain, edit source documentation, build and preview the generated Mintlify site, run code samples, and choose focused validation before handoff.
+title: Local Development Workflow
+description: Set up the supported toolchain, author documentation in src, preview the generated Mintlify site, run focused checks and samples, and troubleshoot without editing generated output.
 tags: [local development, documentation, build pipeline, code samples, validation]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-b372ee6d00ad6d446e0fc042
     resource: repo://.agents/skills/docs-review/SKILL.md
@@ -39,10 +39,10 @@ sources:
     resource: repo://README.md
   - id: openwiki-source-2b15ecffacad911ef9db112f
     resource: repo://scripts/test_code_samples.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
-# Local Documentation Development
+# Local Development Workflow
 
 The local workflow turns authored files under `src/` into a disposable Mintlify site under `build/`. Edit source, navigation, snippets, and assets in `src/`; never patch generated files in `build/`.
 
@@ -50,9 +50,9 @@ The local workflow turns authored files under `src/` into a disposable Mintlify 
 
 Use the repository's supported toolchain before editing:
 
-- **Runtime**: Python 3.13 or later and Node.js. The checked-in mise configuration selects Python 3.13, Node.js 22, and `uv` 0.9.26; the project accepts `uv` 0.9.26 or later.
-- **Dependencies**: `make install` runs `uv sync --all-groups`, installs root npm packages, installs the global `mint@latest` CLI, and links authoring skills. Mint installation retries up to three times.
-- **Worktrees**: Run `make skills` in every new git worktree. It links canonical `.agents/skills/` directories into `.claude/skills/`, preserves existing non-symlink entries, and removes stale skill links.
+- **Runtime:** Python 3.13 or later and Node.js. The checked-in mise configuration selects Python 3.13, Node.js 22, and `uv` 0.9.26; the project accepts `uv` 0.9.26 or later.
+- **Dependencies:** `make install` runs `uv sync --all-groups`, installs root npm packages, installs the global `mint@latest` CLI, and links authoring skills. Mint installation retries up to three times.
+- **Worktrees:** Run `make skills` in every new git worktree. It links canonical `.agents/skills/` directories into `.claude/skills/`, preserves existing non-symlink entries, and removes stale skill links.
 
 ```bash
 mise trust && mise install
@@ -77,11 +77,11 @@ Keep generated output out of the change. A full build clears `build/`, creates P
 Use the supported entrypoints:
 
 ```bash
-make build                       # reconstruct build/, then exit
-make dev                         # build, watch, and serve
-uv run pipeline build            # direct one-shot pipeline command
-uv run pipeline dev              # direct development command
-uv run pipeline dev --skip-build # reuse an existing generated tree
+make build                         # reconstruct build/, then exit
+make dev                           # build, watch, and serve
+uv run pipeline build              # direct one-shot pipeline command
+uv run pipeline dev                # direct development command
+uv run pipeline dev --skip-build   # reuse an existing generated tree
 ```
 
 `make build` and `make dev` run `npm install` before invoking the pipeline. `make build` is a one-shot production-style build. Although the CLI accepts `docs build --watch`, the build handler ignores that option; `dev` is the supported watcher entrypoint.
@@ -118,7 +118,7 @@ sequenceDiagram
     end
 ```
 
-This sequence shows the supported local lifecycle from source edit through CI handoff.
+*The lifecycle shows installation and source editing flowing through a full build, incremental preview, focused validation, and CI handoff.*
 
 Without `--skip-build`, development performs a successful full build before starting the recursive `src/` watcher and `mint dev --port 3000`. Open <http://localhost:3000>. `--skip-build` only warns if `build/` is absent, so use it only when the generated tree is known to be current.
 
@@ -134,13 +134,15 @@ Incremental rebuilding is narrower than a full build:
 - Deletion removes only the source-relative path below `build/`, not every routed output a full build may have produced.
 - Navigation, redirects, shared assets, snippet components, broad preprocessor or package changes, and deletions can leave stale output.
 
-Run `make build`, or `make clean && make build`, when a change crosses those boundaries. Do not edit `build/` directly.
+Run `make build`, or `make clean && make build`, when a change crosses those boundaries. A full build is also required after changes that affect whole-tree routing or generated overlays; do not rely on incremental watch behavior for those changes. Do not edit `build/` directly.
 
 For watcher changes, start with the focused path below; add a full build and a generated-route check when changing routing, output touching, event handling, or shutdown behavior:
 
 ```bash
 make test TEST_FILE=tests/unit_tests/test_watcher.py
 ```
+
+The watcher tests cover editor backup and temporary-file filtering and confirm that supported files remain eligible for processing.
 
 ## 4. Run proportionate local validation
 
