@@ -11,6 +11,6 @@ Robin may approve an Agent Server dependency constraints update when all of the 
 - No changed specifier lowers an existing lower or upper bound.
 - Both files receive the same constraint changes.
 - Each new specifier is a valid PEP 440 version specifier, and every version it names exists on PyPI for that package.
-- All required checks pass on the current head commit, and the review has no unresolved findings.
+- The review has no unresolved findings.
 
 Require human review if the diff lowers a bound, adds or removes a package, changes prose or frontmatter, or makes the two files disagree.

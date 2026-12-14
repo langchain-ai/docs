@@ -105,6 +105,8 @@ API reference is generated and deployed outside this repo. Browse [Python](https
 * `make build` - Build documentation to `./build` directory
 * `make broken-links-with-anchors` - Check for broken links, including anchors (the check CI runs)
 * `make broken-links` - Check for broken links, without anchors
+* `make check-orphans` - Report files in `src/` that nothing uses (pages excluded)
+* `make clean-orphans` - Delete those files, keeping any that another file still mentions
 * `make install` - Install all dependencies and link authoring skills
 * `make clean` - Remove build artifacts
 * `make test` - Run the test suite
@@ -245,7 +247,7 @@ If you use nvm: `nvm use 22 && npm install -g mint@latest`, then run `make expor
 
 Then run **`make htmltest`** to unpack that zip under `build/mint-export-htmltest-unpacked/` and run [htmltest](https://github.com/wjdp/htmltest) on the static HTML. Install htmltest first (for example `brew install htmltest`, or the [install script](https://github.com/wjdp/htmltest#installation)). By default it checks **external URLs only** (`htmltest-mint-export.yml`), because mint export does not emit a complete page set for reliable internal link checks. Pass extra flags via `HTMLTEST_ARGS` if needed. If you exported to a different file, set `EXPORT_ZIP` (for example `make htmltest EXPORT_ZIP=build/my-export.zip`).
 
-**`make export-htmltest`** runs **`make export`** and then **`make htmltest`** in one go.
+**`make export-htmltest`** runs **`make export`** with `--disable-openapi`, then **`make htmltest`**. OpenAPI is skipped because Mintlify export fails on incompatible schemas in the LangSmith OpenAPI specs (`impossible schema combination`), and htmltest only checks external URLs. Use plain **`make export`** when you need OpenAPI pages in the offline zip.
 
 ### Warning: page doesn't exist
 

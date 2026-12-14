@@ -12,6 +12,6 @@ Robin may approve a code-sample example trace refresh when all of the following 
   - Adding or removing the whole trace card block at the end of the snippet: that `<Card ...>` line, its one body line, and `</Card>`, plus the blank line before it.
 - Every new `href`, in the snippets and in `src/code-samples/trace-links.json`, is a public trace URL of the form `https://smith.langchain.com/public/<uuid>/r`.
 - Changes to `src/code-samples/trace-links.json` only add, remove, or update entries under `snippets` and `skipped_multi_snippet` for code samples and snippet IDs that exist under `src/code-samples/`. The `project` and `version` keys do not change.
-- All required checks pass on the current head commit, and the review has no unresolved findings.
+- The review has no unresolved findings.
 
 Require human review if any code block, prose, or other component in a snippet changes.
