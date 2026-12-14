@@ -281,6 +281,8 @@ const checkQuery: GraphNode<typeof MessagesState> = async (state) => {
 
   return { messages: [response] };
 };
+// :remove-end:
+
 import { ConditionalEdgeRouter } from "@langchain/langgraph";
 
 const shouldContinue: ConditionalEdgeRouter<{ InputSchema: typeof MessagesState; Nodes: "check_query" }> = (state) => {
@@ -309,140 +311,6 @@ const builder = new StateGraph(MessagesState)
   .addEdge("run_query", "generate_query");
 
 const agent = builder.compile();
-import * as fs from "node:fs/promises";
-
-const drawableGraph = await agent.getGraphAsync();
-const image = await drawableGraph.drawMermaidPng();
-const imageBuffer = new Uint8Array(await image.arrayBuffer());
-
-await fs.writeFile("graph.png", imageBuffer);
-import { RunnableConfig } from "@langchain/core/runnables";
-import { interrupt } from "@langchain/langgraph";
-
-const queryToolWithInterrupt = tool(
-  async (input, config: RunnableConfig) => {
-    const request = {
-      action: queryTool.name,
-      args: input,
-      description: "Please review the tool call",
-    };
-    const response = interrupt([request]); // [!code highlight]
-    // approve the tool call
-    if (response.type === "accept") {
-      const toolResponse = await queryTool.invoke(input, config);
-      return toolResponse;
-    }
-    // update tool call args
-    else if (response.type === "edit") {
-      const editedInput = response.args.args;
-      const toolResponse = await queryTool.invoke(editedInput, config);
-      return toolResponse;
-    }
-    // respond to the LLM with user feedback
-    else if (response.type === "response") {
-      const userFeedback = response.args;
-      return userFeedback;
-    } else {
-      throw new Error(`Unsupported interrupt response type: ${response.type}`);
-    }
-  },
-  {
-    name: queryTool.name,
-    description: queryTool.description,
-    schema: queryTool.schema,
-  },
-);
-const runQueryNodeWithInterrupt = new ToolNode([queryToolWithInterrupt]);
-
-import { Command, MemorySaver } from "@langchain/langgraph";
-
-const shouldContinueWithHuman: ConditionalEdgeRouter<{ InputSchema: typeof MessagesState; Nodes: "run_query" }> = (state) => {
-  const messages = state.messages;
-  const lastMessage = messages[messages.length - 1];
-  if (!AIMessage.isInstance(lastMessage) || !lastMessage.tool_calls?.length) {
-    return END;
-  } else {
-    return "run_query";
-  }
-};
-
-const builderWithHuman = new StateGraph(MessagesState)
-  .addNode("list_tables", listTables)
-  .addNode("call_get_schema", callGetSchema)
-  .addNode("get_schema", getSchemaNode)
-  .addNode("generate_query", generateQuery)
-  .addNode("run_query", runQueryNodeWithInterrupt)
-  .addEdge(START, "list_tables")
-  .addEdge("list_tables", "call_get_schema")
-  .addEdge("call_get_schema", "get_schema")
-  .addEdge("get_schema", "generate_query")
-  .addConditionalEdges("generate_query", shouldContinueWithHuman)
-  .addEdge("run_query", "generate_query");
-
-const checkpointer = new MemorySaver(); // [!code highlight]
-const agentWithHuman = builderWithHuman.compile({ checkpointer }); // [!code highlight]
-async function main() {
-  const dbPath = await resolveDbPath();
-  const stat = await fs.stat(dbPath);
-  if (stat.size <= 0) {
-    throw new Error("Chinook.db is empty");
-  }
-
-  const tables = await listTablesTool.invoke({});
-  if (!tables.includes("Artist")) {
-    throw new Error(`Expected Artist in tables, got: ${tables}`);
-  }
-
-  const schema = await getSchemaTool.invoke({ table_names: "Artist" });
-  if (!schema.includes("CREATE TABLE")) {
-    throw new Error("Expected CREATE TABLE in schema output");
-  }
-
-  const queryResult = await queryTool.invoke({
-    query: "SELECT COUNT(*) AS count FROM Artist",
-  });
-  if (queryResult.startsWith("Error:")) {
-    throw new Error(`Unexpected query error: ${queryResult}`);
-  }
-
-  const listTablesResult = await listTables({ messages: [] });
-  if (listTablesResult.messages.length !== 3) {
-    throw new Error("Expected three messages from listTables node");
-  }
-
-  const noToolState = {
-    messages: [new AIMessage("done")],
-  };
-  if (shouldContinue(noToolState) !== END) {
-    throw new Error("Expected END when no tool calls are present");
-  }
-
-  const toolCallState = {
-    messages: [
-      new AIMessage({
-        content: "",
-        tool_calls: [
-          {
-            name: "sql_db_query",
-            args: { query: "SELECT 1" },
-            id: "1",
-          },
-        ],
-      }),
-    ],
-  };
-  if (shouldContinue(toolCallState) !== "check_query") {
-    throw new Error("Expected check_query route when tool calls are present");
-  }
-
-  const graph = await agent.getGraphAsync();
-  const png = await graph.drawMermaidPng();
-  const pngBuffer = new Uint8Array(await png.arrayBuffer());
-  if (pngBuffer.length === 0) {
-    throw new Error("Expected non-empty graph PNG");
-  }
-
-  if (model) {
 // :remove-end:
 
 // :snippet-start: langgraph-sql-agent-stream-agent-js
@@ -462,5 +330,9 @@ for await (const step of stream) {
 // :snippet-end:
 
 // :remove-start:
-console.log("✓ langgraph-sql-agent-stream-agent-js");
+if (!model) {
+  console.log("✓ langgraph-sql-agent-stream-agent-js (skipped stream: no OPENAI_API_KEY)");
+} else {
+  console.log("✓ langgraph-sql-agent-stream-agent-js");
+}
 // :remove-end:

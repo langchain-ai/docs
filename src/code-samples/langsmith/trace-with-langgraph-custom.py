@@ -81,7 +81,11 @@ def call_model(state: State):
     # Calling the wrapped client will automatically infer the correct tracing context
     response = wrapped_client.chat.completions.create(
         # KEEP MODEL
-        messages=messages, model="gpt-6-luna", tools=[tool_schema]
+        # GPT-6 models reject function tools on chat completions unless reasoning is disabled.
+        messages=messages,
+        model="gpt-6-luna",
+        tools=[tool_schema],
+        reasoning_effort="none",
     )
     raw_tool_calls = response.choices[0].message.tool_calls
     tool_calls = (

@@ -12,7 +12,8 @@ from langchain_openai import ChatOpenAI
 
 # Create a chain
 prompt = ChatPromptTemplate.from_template("Tell me a joke about {topic}")
-model = ChatOpenAI()
+# KEEP MODEL
+model = ChatOpenAI(model="gpt-6.1-sol")
 chain = prompt | model
 
 # Run the chain

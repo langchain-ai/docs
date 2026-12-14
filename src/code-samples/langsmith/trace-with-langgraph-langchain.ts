@@ -42,7 +42,9 @@ const toolNode = new ToolNode<AgentState>(tools);
 
 const model = new ChatOpenAI({
   // KEEP MODEL
+  // GPT-6 models need the Responses API for tool calling in @langchain/openai.
   model: "gpt-6-luna",
+  useResponsesApi: true,
 }).bindTools(tools);
 
 function shouldContinue(state: AgentState) {

@@ -73,6 +73,8 @@ const callModel = async ({ messages }: GraphState) => {
     // KEEP MODEL
     model: "gpt-6-luna",
     tools: [toolSchema],
+    // GPT-6 models reject function tools on chat completions unless reasoning is disabled.
+    reasoning_effort: "none",
   });
   const responseMessage = {
     role: "assistant",

@@ -353,6 +353,7 @@ const queryToolWithInterrupt = tool(
   },
 );
 const runQueryNodeWithInterrupt = new ToolNode([queryToolWithInterrupt]);
+// :remove-end:
 
 import { Command, MemorySaver } from "@langchain/langgraph";
 
@@ -381,82 +382,7 @@ const builderWithHuman = new StateGraph(MessagesState)
 
 const checkpointer = new MemorySaver(); // [!code highlight]
 const agentWithHuman = builderWithHuman.compile({ checkpointer }); // [!code highlight]
-async function main() {
-  const dbPath = await resolveDbPath();
-  const stat = await fs.stat(dbPath);
-  if (stat.size <= 0) {
-    throw new Error("Chinook.db is empty");
-  }
-
-  const tables = await listTablesTool.invoke({});
-  if (!tables.includes("Artist")) {
-    throw new Error(`Expected Artist in tables, got: ${tables}`);
-  }
-
-  const schema = await getSchemaTool.invoke({ table_names: "Artist" });
-  if (!schema.includes("CREATE TABLE")) {
-    throw new Error("Expected CREATE TABLE in schema output");
-  }
-
-  const queryResult = await queryTool.invoke({
-    query: "SELECT COUNT(*) AS count FROM Artist",
-  });
-  if (queryResult.startsWith("Error:")) {
-    throw new Error(`Unexpected query error: ${queryResult}`);
-  }
-
-  const listTablesResult = await listTables({ messages: [] });
-  if (listTablesResult.messages.length !== 3) {
-    throw new Error("Expected three messages from listTables node");
-  }
-
-  const noToolState = {
-    messages: [new AIMessage("done")],
-  };
-  if (shouldContinue(noToolState) !== END) {
-    throw new Error("Expected END when no tool calls are present");
-  }
-
-  const toolCallState = {
-    messages: [
-      new AIMessage({
-        content: "",
-        tool_calls: [
-          {
-            name: "sql_db_query",
-            args: { query: "SELECT 1" },
-            id: "1",
-          },
-        ],
-      }),
-    ],
-  };
-  if (shouldContinue(toolCallState) !== "check_query") {
-    throw new Error("Expected check_query route when tool calls are present");
-  }
-
-  const graph = await agent.getGraphAsync();
-  const png = await graph.drawMermaidPng();
-  const pngBuffer = new Uint8Array(await png.arrayBuffer());
-  if (pngBuffer.length === 0) {
-    throw new Error("Expected non-empty graph PNG");
-  }
-
-  if (model) {
-    const question = "Which genre on average has the longest tracks?";
-
-    const stream = await agent.stream(
-      { messages: [{ role: "user", content: question }] },
-      { streamMode: "values" },
-    );
-
-    for await (const step of stream) {
-      if (step.messages && step.messages.length > 0) {
-        const lastMessage = step.messages[step.messages.length - 1];
-        console.log(lastMessage.toFormattedString());
-      }
-    }
-    const config = { configurable: { thread_id: "1" } };
+const config = { configurable: { thread_id: "1" } };
 // :remove-end:
 
 // :snippet-start: langgraph-sql-agent-hitl-stream-js
@@ -483,5 +409,9 @@ if (state.next.length > 0) {
 // :snippet-end:
 
 // :remove-start:
-console.log("✓ langgraph-sql-agent-hitl-stream-js");
+if (!model) {
+  console.log("✓ langgraph-sql-agent-hitl-stream-js (skipped stream: no OPENAI_API_KEY)");
+} else {
+  console.log("✓ langgraph-sql-agent-hitl-stream-js");
+}
 // :remove-end:
