@@ -38,8 +38,8 @@ src/
 │   │   ├── return-a-string.py
 │   │   └── return-a-string.ts
 │   ├── langgraph/
-│   │   ├── langgraph-sql-agent.py
-│   │   └── langgraph-sql-agent.ts
+│   │   ├── langgraph-sql-agent-stream-agent.py
+│   │   └── langgraph-sql-agent-stream-agent.ts
 │   ├── deepagents/
 │   │   └── example-skill.py
 │   └── langsmith/
@@ -56,7 +56,7 @@ src/
         └── ...
 ```
 
-**Prefer one file per doc page or topic**: Collocate related snippets in a single code sample file whenever they belong to the same MDX page, tutorial flow, or feature (for example, setup plus invocation, or a do/don't pair). Use multiple `:snippet-start:` / `:snippet-end:` pairs in that file rather than splitting into several `.py` or `.ts` files. Reserve separate files for unrelated samples or when a page genuinely needs independent test entry points.
+**Prefer one file per doc page or topic**: Collocate related snippets in a single code sample file whenever they belong to the same MDX page, tutorial flow, or feature (for example, setup plus invocation, or a do/don't pair). Use multiple `:snippet-start:` / `:snippet-end:` pairs in that file rather than splitting into several `.py` or `.ts` files. Reserve separate files for unrelated samples, when a page genuinely needs independent test entry points, or when the sample should get a CI-managed **View example trace** Card (`make update-code-sample-traces` / `code_sample_tracing.py` require exactly one snippet per file).
 
 **More than one snippet in one file**: A single code sample file can contain more than one named snippet using different `:snippet-start: snippet-name` and `:snippet-end:` pairs. Each snippet must have a unique name. Shared imports, helpers, and `:remove-start:` test harness code live once in the file; only the fenced regions between snippet tags appear in the generated MDX snippets.
 
@@ -74,7 +74,7 @@ Within a single TypeScript file, `:remove-start:` blocks and snippet regions sha
 
 ### 1. Create the code sample file
 
-Place the file under `src/code-samples/` in the folder for the product: `langchain/`, `langgraph/`, `deepagents/`, or `langsmith/` (for example, `src/code-samples/langgraph/langgraph-sql-agent.py` for LangGraph docs).
+Place the file under `src/code-samples/` in the folder for the product: `langchain/`, `langgraph/`, `deepagents/`, or `langsmith/` (for example, `src/code-samples/langgraph/langgraph-sql-agent-stream-agent.py` for LangGraph docs).
 
 Use a descriptive filename, for example, `return-a-string.py`, `return-a-string.ts`, or `traceable-pipeline.java`. When a doc page needs several code blocks for the same feature, add them as multiple snippets in one Python file (for example, `rubric-configure.py` with `rubric-configure-py` and `rubric-invoke-py`) instead of creating `rubric-configure.py` and `rubric-invoke.py`. For TypeScript, use one file per snippet when module-scope imports or bindings would conflict (see **When to split TypeScript samples into separate files** above).
 
