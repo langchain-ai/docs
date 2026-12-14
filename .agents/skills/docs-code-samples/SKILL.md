@@ -330,7 +330,7 @@ Replace the inline code blocks with the snippet components:
 
 - Reads `*.snippet.*.py` and `*.snippet.*.ts` from `src/code-samples-generated/`
 - Wraps content in fenced code blocks (`` ```python `` or `` ```ts ``)
-- When a snippet contains a model string, expands it into a Mintlify `<CodeGroup>` with the seven quickstart provider tabs (Google, OpenAI, Anthropic, OpenRouter, Fireworks, Baseten, Ollama):
+- When a snippet contains a model string, expands it into a Mintlify `<CodeGroup>` with the quickstart provider tabs (Google, OpenAI, Anthropic, OpenRouter, Fireworks, Baseten, Ollama, Vercel AI Gateway):
   - Python: `model="…"` or `model = "…"`
   - TypeScript: `model: "…"` or `model = "…"` (including `let model = "…"`)
   - Only the quoted model ID is swapped per tab, so assignment vs property syntax is preserved
