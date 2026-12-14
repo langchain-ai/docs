@@ -1455,11 +1455,17 @@ def _update_open(product: str, label: str, since: str) -> str:
 
 def _entry_line(g: dict, valid_links: set[str]) -> str:
     """One changelog bullet: highlights lead with a bold title and may link the docs."""
+    entry = g["entry"].removeprefix("- ")
+    parts = re.split(r"(`[^`\n]+`)", entry)
+    entry = "".join(
+        part if i % 2 else re.sub(r"\bLangSmith Chat chat\b", "LangSmith Chat", part)
+        for i, part in enumerate(parts)
+    )
     if g["layer"] != "highlight":
-        return f"- {g['entry']}"
+        return f"- {entry}"
     link = g.get("docs_link", "")
     more = f" [Learn more]({link})." if link in valid_links else ""
-    return f"- **{g['title']}**: {g['entry']}{more}"
+    return f"- **{g['title']}**: {entry}{more}"
 
 
 def _render(
@@ -1484,10 +1490,11 @@ def _render(
     for section, groups in sorted(
         sections.items(), key=lambda kv: min(g["rank"] for g in kv[1])
     ):
-        lines += [f"## {section}", ""] + [f"- {g['entry']}" for g in groups] + [""]
+        lines += [f"## {section}", ""]
+        lines += [_entry_line(g, valid_links) for g in groups] + [""]
     if fixes:
         lines += [FIXES_HEADING, "", FIXES_OPEN, ""]
-        lines += [f"- {g['entry']}" for g in fixes]
+        lines += [_entry_line(g, valid_links) for g in fixes]
         lines += ["", "</Accordion>", ""]
     lines.append("</Update>")
     return "\n".join(lines)

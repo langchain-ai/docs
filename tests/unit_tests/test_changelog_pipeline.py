@@ -347,6 +347,24 @@ def test_render_puts_fixes_under_their_own_heading() -> None:
     ) in block
 
 
+@pytest.mark.parametrize("layer", ["highlight", "change", "fix"])
+def test_render_normalizes_generated_entry_prose(layer: str) -> None:
+    """Generated bullets and repeated product words are fixed outside inline code."""
+    groups = [
+        {
+            "product": "cloud",
+            "layer": layer,
+            "title": "Chat updates",
+            "section": "Engine",
+            "entry": "- LangSmith Chat chat now shows `LangSmith Chat chat`.",
+            "rank": 1,
+        },
+    ]
+    block = cp._render("cloud", "October 5-12, 2026", groups, set(), "2026-10-05")
+    prefix = "- **Chat updates**: " if layer == "highlight" else "- "
+    assert f"\n{prefix}LangSmith Chat now shows `LangSmith Chat chat`.\n" in block
+
+
 @pytest.mark.parametrize(
     ("text", "want"),
     [
