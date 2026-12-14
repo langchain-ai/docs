@@ -838,6 +838,10 @@ def main() -> int:
                 _snippet_path(language, component, kind).stem in imported
                 for kind in ("all", "featured")
             ):
+                print(
+                    f"skip: no page imports a table for {language}/{component}",
+                    file=sys.stderr,
+                )
                 continue
             rows = _collect_rows(language, component, package_cache)
             if not rows:
