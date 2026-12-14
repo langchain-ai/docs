@@ -272,6 +272,6 @@ assert research_sub_agent is not None
 assert model is not None
 assert agent is not None
 assert hasattr(agent, "invoke")
-assert hasattr(agent, "stream_events")
+assert hasattr(agent, "stream")
 print("✓ Deep research agent components defined correctly")
 # :remove-end:

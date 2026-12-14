@@ -1,0 +1,142 @@
+---
+title: MXCSandbox integration
+description: Integrate with the MXCSandbox sandbox backend using LangChain Python.
+integration:
+  name: MXCSandbox
+  pypi: langchain-mxc
+---
+
+[Microsoft Execution Containers (MXC)](https://github.com/microsoft/mxc) run commands in a sandbox that the operating system enforces. `MXCSandbox` is a [Deep Agents](/oss/deepagents/overview) backend that runs the agent's shell commands through MXC on the machine where the agent runs. Unlike remote sandbox providers, MXC does not create a separate machine: the agent works in a project folder on your computer, and MXC confines each command to that folder.
+
+<Note>
+`langchain-mxc` is in preview.
+</Note>
+
+## Requirements
+
+| OS | Minimum version |
+| :-- | :-- |
+| Windows 11 | 24H2, build 26100.9278 or later |
+| macOS | 15 or later, on Apple silicon |
+| Linux | bubblewrap 0.5 or later, with unprivileged user namespaces |
+
+MXC ships in the `@microsoft/mxc-sdk` npm package, which requires Node.js 24 or later. On Linux, `allow_network=True` also needs `slirp4netns`, `iproute2`, and `iptables`, and bubblewrap cannot start inside a default Docker container.
+
+## Installation
+
+<CodeGroup>
+```bash pip
+pip install langchain-mxc
+```
+
+```bash uv
+uv add langchain-mxc
+```
+</CodeGroup>
+
+Install MXC globally:
+
+```bash
+npm install -g @microsoft/mxc-sdk
+```
+
+`MXCSandbox` finds MXC in the global npm folders or on `PATH`. To use another location, pass `executor_path` or set the `MXC_EXECUTOR_PATH` environment variable. MXC must be installed outside every folder that commands can write, including `root_dir`.
+
+## Create a sandbox backend
+
+Point the backend at the project folder the agent should work in.
+
+```python
+from langchain_mxc import MXCSandbox
+
+backend = MXCSandbox(root_dir="./my-project")
+
+result = backend.execute("echo hello")
+print(result.output)
+```
+
+## Use with Deep Agents
+
+```python
+from langchain_anthropic import ChatAnthropic
+
+from deepagents import create_deep_agent
+from langchain_mxc import MXCSandbox
+
+backend = MXCSandbox(root_dir="./my-project")
+
+agent = create_deep_agent(
+    model=ChatAnthropic(model="claude-sonnet-4-6"),
+    system_prompt="You are a coding assistant with sandbox access.",
+    backend=backend,
+)
+
+result = agent.invoke(
+    {
+        "messages": [
+            {"role": "user", "content": "Run the test suite and fix any failing tests"}
+        ]
+    }
+)
+```
+
+## Default policy
+
+By default, each command the agent runs:
+
+- Can read and write `root_dir` and a temporary scratch folder, and read the system toolchain.
+- Cannot read anything else, including credential folders such as `~/.ssh` and `~/.aws`.
+- Has no network, window system, clipboard, or input injection.
+- Gets a minimal set of environment variables. Your API keys are not passed in.
+- Stops after 120 seconds.
+
+If MXC is not installed, creating `MXCSandbox` raises an error. If MXC is installed but cannot start a sandbox on the host, `execute` returns an error and the command does not run. File tools such as `read_file` and `write_file` run in the agent's own process, not in MXC, and Deep Agents limits them to `root_dir`.
+
+## Configure the policy
+
+```python
+from langchain_mxc import MXCSandbox
+
+backend = MXCSandbox(
+    root_dir="./my-project",
+    read_only_paths=["~/datasets"],
+    read_write_paths=["~/build-cache"],
+    allow_network=True,
+    env={"PYTHONUNBUFFERED": "1"},
+    timeout=300,
+)
+```
+
+| Argument | Default | Description |
+| :-- | :-- | :-- |
+| `root_dir` | Required | Project folder. Commands start here and can read and write it. |
+| `read_only_paths` | `()` | Extra folders commands can read. |
+| `read_write_paths` | `()` | Extra folders commands can read and write. |
+| `allow_network` | `False` | Allow outbound connections to any host, including your local network. |
+| `allow_ui` | `False` | Let commands use the window system. |
+| `clipboard` | `"none"` | Clipboard access: `"none"`, `"read"`, `"write"`, or `"all"`. |
+| `allow_input_injection` | `False` | Let commands send synthetic keyboard and mouse input. |
+| `env` | `None` | Environment variables added to the minimal sandbox environment. |
+| `timeout` | `120` | Seconds before a command is stopped. |
+| `max_output_bytes` | `100_000` | Command output is truncated beyond this size. |
+| `executor_path` | `None` | Path to the MXC executor. Found automatically when not set. |
+
+Credential folders stay blocked even when you grant a parent folder. For example, `read_only_paths=["~"]` does not expose `~/.ssh`. To allow one, name it directly. Linux ignores the window, clipboard, and input settings.
+
+## Windows
+
+Most Windows developer tools, including `git`, `node`, PowerShell, and `pytest`, load the window system when they start, so they fail with the default `allow_ui=False`. Coding agents on Windows usually need:
+
+```python
+backend = MXCSandbox(root_dir="./my-project", allow_ui=True)
+```
+
+Clipboard access and input injection stay off unless you set them, and they take effect only when `allow_ui=True`.
+
+The sandbox also denies `del`, `erase`, and PowerShell's `Remove-Item`, even inside `root_dir`. Python's `os.remove`, `git rm`, and `rmdir /s /q` work, and the agent is told to use them instead.
+
+## Cleanup
+
+There is nothing to stop or delete. Files the agent creates stay in `root_dir`, and `MXCSandbox` removes its scratch folder when the backend is released.
+
+See also: [Sandboxes](/oss/deepagents/sandboxes).

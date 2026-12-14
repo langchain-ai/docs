@@ -22,6 +22,7 @@ const customGraph = createAgent({
   model: yourModel,
   tools: specializedTools,
   systemPrompt: "You are a specialized agent for data analysis...",
+  name: "data-analyzer",
 });
 
 // Use it as a custom subagent

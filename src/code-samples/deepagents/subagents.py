@@ -110,6 +110,7 @@ custom_graph = create_agent(
     model=your_model,
     tools=specialized_tools,
     system_prompt="You are a specialized agent for data analysis...",
+    name="data-analyzer",
 )
 
 # Use it as a custom subagent
