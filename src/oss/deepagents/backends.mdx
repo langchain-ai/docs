@@ -219,6 +219,94 @@ const agent = createDeepAgent({
 This way, agent reads and writes under `/workspace/` go to real disk, while offloaded tool results and other internal data stay in ephemeral state. See [Route to different backends](#route-to-different-backends) for more routing patterns.
 </Tip>
 
+<Accordion title="Mounted persistent volumes on Kubernetes (Azure Files NFS)">
+Mounting a `ReadWriteMany` (RWX) persistent volume such as [Azure Files](https://learn.microsoft.com/azure/aks/azure-files-csi) (NFS 4.1) on Azure Kubernetes Service (AKS) gives `FilesystemBackend` a durable POSIX workspace that survives pod restarts and supports cross-node multi-agent handoffs.
+
+Route shared project paths (such as `/workspace/` and `/reviews/`) to the mounted PVC while keeping `StateBackend` as the default so internal Deep Agents artifacts remain ephemeral:
+
+:::python
+```python
+from deepagents import create_deep_agent
+from deepagents.backends import CompositeBackend, FilesystemBackend, StateBackend
+
+agent = create_deep_agent(
+    backend=CompositeBackend(
+        default=StateBackend(),
+        routes={
+            "/workspace/": FilesystemBackend(
+                root_dir="/mnt/azurefiles/workspace", virtual_mode=True
+            ),
+            "/reviews/": FilesystemBackend(
+                root_dir="/mnt/azurefiles/reviews", virtual_mode=True
+            ),
+        },
+    )
+)
+```
+:::
+
+:::js
+```typescript
+import {
+  CompositeBackend,
+  createDeepAgent,
+  FilesystemBackend,
+  StateBackend,
+} from "deepagents";
+
+const agent = createDeepAgent({
+  backend: new CompositeBackend(new StateBackend(), {
+    "/workspace/": new FilesystemBackend({
+      rootDir: "/mnt/azurefiles/workspace",
+      virtualMode: true,
+    }),
+    "/reviews/": new FilesystemBackend({
+      rootDir: "/mnt/azurefiles/reviews",
+      virtualMode: true,
+    }),
+  }),
+});
+```
+:::
+
+Configure the pod to run as a non-root user with matching `fsGroup` ownership on the mounted RWX claim:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: deepagent-worker
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  containers:
+    - name: agent
+      image: my-registry/deepagent:latest
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - name: workspace
+          mountPath: /mnt/azurefiles
+          subPath: agents/session-1
+  volumes:
+    - name: workspace
+      persistentVolumeClaim:
+        claimName: agent-workspace-azurefiles-rwx
+```
+
+Operational tips for mounted NFS volumes:
+
+- **Keep dependencies off NFS**: Bake Python virtual environments or `node_modules` into the container image or install them into pod-local `/tmp` rather than onto the shared network filesystem.
+- **Isolate internal agent state**: Keep `StateBackend` as the `CompositeBackend` default so `/large_tool_results/` and `/conversation_history/` stay out of shared project directories.
+- **Isolate untrusted shell execution**: Use a [sandbox backend](/oss/deepagents/sandboxes) when executing untrusted agent-generated code instead of enabling host shell access directly.
+</Accordion>
+
 ### LocalShellBackend (local shell)
 
 <Warning>
