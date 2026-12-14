@@ -1,0 +1,81 @@
+---
+title: Data warehouse integrations
+description: Connect Snowflake, BigQuery, or Databricks to query LangSmith tracing data with SQL.
+---
+
+Data warehouse integrations run read-only queries against live LangSmith tracing data. Use them to analyze traces alongside warehouse data without first [exporting traces](/langsmith/data-export).
+
+Your workspace needs [SQL access enabled](/langsmith/query-traces-sql). Make sure the LangSmith identity or API key used for the connection has the [required read permissions](/langsmith/query-traces-sql#check-permissions).
+
+| Integration | Connection | LangSmith authentication |
+| --- | --- | --- |
+| [Snowflake](#connect-snowflake) | Snowflake installer | Each analyst signs in to LangSmith. |
+| [BigQuery](#connect-bigquery) | PostgreSQL connection | LangSmith API key stored in the connection. |
+| [Databricks](#connect-databricks) | Unity Catalog PostgreSQL connection | LangSmith API key stored in the connection. |
+
+## Scope queries to a project
+
+Snowflake, BigQuery, and Databricks all require a `project_ids` comment on every query that reads data from SmithDB. The PostgreSQL gateway also requires the comment for schema queries.
+
+Put `/* project_ids: PROJECT_UUID */` on the first line of the SQL sent to LangSmith, not in the outer warehouse query. Replace `PROJECT_UUID` with the LangSmith tracing project UUID, not the workspace UUID.
+
+## Connect Snowflake
+
+A workspace administrator registers the Snowflake account in LangSmith. A Snowflake administrator installs the connector, then each analyst links their own LangSmith account.
+
+To set up the connector:
+
+1. In LangSmith, go to **Workspace settings** > **Integrations** > **Data Warehouse** and select **Connect Snowflake**.
+2. Enter the exact account locator returned by `SELECT CURRENT_ACCOUNT()` in Snowflake, then select **Register installation**.
+3. Verify the account, region, workspace, and receiving administrator through a separate trusted channel. Save the one-time installation secret in your approved secret manager before dismissing it. Do not paste it into a worksheet or chat.
+4. Select **Open installer instructions**. Have the Snowflake administrator follow those instructions to install the connector, provision analysts, and test with a dedicated user.
+5. As an analyst, follow the installer instructions to request a link from a private interactive terminal. Verify the displayed account, user, and workspace before approving in LangSmith. Enter the one-time confirmation code in the original terminal prompt, then test from a new session.
+
+## Connect BigQuery
+
+BigQuery uses its [PostgreSQL federation connector](https://docs.cloud.google.com/bigquery/docs/connect-to-postgresql) to send SQL to LangSmith. Before connecting, obtain the LangSmith PostgreSQL gateway hostname and port for your workspace. Have your workspace UUID and a [LangSmith API key](/langsmith/create-account-api-key) ready.
+
+To create the connection:
+
+1. In BigQuery, go to **Add data**, search for **PostgreSQL**, and select **BigQuery Federation** with the description **Federated queries to PostgreSQL**. Do not select the Cloud SQL or AlloyDB option.
+2. Set the connection ID and choose the region where your BigQuery dataset resides.
+3. Enter the connection settings:
+   - **Host:port**: The LangSmith PostgreSQL gateway hostname and port, not the LangSmith HTTP API URL.
+   - **Username**: `langsmith`.
+   - **Password**: Your LangSmith API key.
+   - **Database**: `ws_` followed by your LangSmith workspace UUID without hyphens.
+   - **TLS mode**: **Encrypt data, verify CA and host name (recommended)**.
+4. Select **Create connection**.
+
+When you use the connection with `EXTERNAL_QUERY`, include the [`project_ids` comment](#scope-queries-to-a-project) in the SQL string you pass to `EXTERNAL_QUERY`.
+
+## Connect Databricks
+
+Databricks uses a [Unity Catalog PostgreSQL connection](https://docs.databricks.com/aws/en/query-federation/postgresql) to reach the LangSmith gateway. You need permission to create a connection in Unity Catalog and network access from your Databricks compute to the gateway.
+
+To create the connection:
+
+1. In Databricks, open **Catalog**, select **Add**, and select **Create a connection**.
+2. Enter a connection name, select **PostgreSQL** as the connection type, and select **Next**.
+3. Enter the connection settings:
+   - **Host** and **Port**: The LangSmith PostgreSQL gateway hostname and port.
+   - **User**: `langsmith`.
+   - **Password**: Your LangSmith API key. Use a Unity Catalog secret reference when available.
+4. Keep TLS server verification enabled and select **Create connection**.
+
+If your Databricks query tool asks for a database name, enter the LangSmith workspace UUID.
+
+## Control access to shared connections
+
+For BigQuery and Databricks, LangSmith authorizes requests using the API key stored in the connection. Restrict who can use the connection to users who should have the access that key grants.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/data-warehouse-integrations.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
