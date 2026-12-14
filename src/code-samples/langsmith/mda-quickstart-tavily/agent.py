@@ -12,7 +12,7 @@ from tools.search import internet_search
 
 # KEEP MODEL
 agent = define_deep_agent(
-    name="research-assistant",
+    name="persistent-agent",
     model="openai:gpt-6.1-sol",
     tools=[internet_search],
 )
@@ -20,5 +20,5 @@ agent = define_deep_agent(
 
 # :remove-start:
 assert agent is not None
-print("✓ research-assistant defined with the Tavily search tool")
+print("✓ persistent-agent defined with the Tavily search tool")
 # :remove-end:

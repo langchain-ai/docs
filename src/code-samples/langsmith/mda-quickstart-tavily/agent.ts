@@ -8,7 +8,7 @@ import { defineDeepAgent } from "managed-deepagents";
 import { internetSearch } from "./tools/search";
 
 export const agent = defineDeepAgent({
-  name: "research-assistant",
+  name: "persistent-agent",
   // KEEP MODEL
   model: "openai:gpt-6.1-sol",
   tools: [internetSearch],
@@ -19,5 +19,5 @@ export const agent = defineDeepAgent({
 if (!agent) {
   throw new Error("agent was not defined");
 }
-console.log("✓ research-assistant defined with the Tavily search tool");
+console.log("✓ persistent-agent defined with the Tavily search tool");
 // :remove-end:
