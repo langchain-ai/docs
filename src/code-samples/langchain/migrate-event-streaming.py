@@ -44,21 +44,6 @@ for part in agent.stream(inputs, stream_mode="messages", version="v2"):
         print(token.text, end="", flush=True)
 # :snippet-end:
 
-# :remove-start:
-messages = [{"role": "user", "content": "Write a haiku about the sea."}]
-# :remove-end:
-
-# :snippet-start: migrate-event-streaming-chat-model-py
-full = None
-for chunk in model.stream(messages):
-    print(chunk.text, end="", flush=True)
-    full = chunk if full is None else full + chunk
-# :snippet-end:
-
-# :remove-start:
-assert full is not None and full.text, full
-# :remove-end:
-
 # :snippet-start: migrate-event-streaming-tools-py
 from langchain.messages import AIMessageChunk
 

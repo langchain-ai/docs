@@ -6,7 +6,6 @@ description: Replace event streaming, stream_events and astream_events with vers
 
 import MigrateEventStreamingValuesPy from '/snippets/code-samples/migrate-event-streaming-values-py.mdx';
 import MigrateEventStreamingMessagesPy from '/snippets/code-samples/migrate-event-streaming-messages-py.mdx';
-import MigrateEventStreamingChatModelPy from '/snippets/code-samples/migrate-event-streaming-chat-model-py.mdx';
 import MigrateEventStreamingInterruptsPy from '/snippets/code-samples/migrate-event-streaming-interrupts-py.mdx';
 import MigrateEventStreamingToolsPy from '/snippets/code-samples/migrate-event-streaming-tools-py.mdx';
 import MigrateEventStreamingSubagentsPy from '/snippets/code-samples/migrate-event-streaming-subagents-py.mdx';
@@ -25,19 +24,18 @@ Key changes:
 
 1. `stream.values` and `stream.output`: `stream(inputs, stream_mode="values", version="v2")`. Each part's `data` is the full state, and the last part is the final state.
 2. `stream.messages` and `message.text`: `stream_mode="messages"`, then `token, metadata = part["data"]`. Keep only `AIMessageChunk` tokens, because this mode also yields each tool's `ToolMessage`. Read `token.text`. For `message.reasoning`, read the `reasoning` blocks in `token.content_blocks`. For `message.tool_calls`, read `token.tool_call_chunks`. For `message.usage`, read `token.usage_metadata`.
-3. A chat model's `stream_events(messages, version="v3")`, `.text`, and `.output`: `model.stream(messages)`. Read `chunk.text`, and add the chunks together for the full message.
-4. `stream.output`, `stream.interrupted`, and `stream.interrupts`: `invoke(inputs, config, version="v2")` returns a `GraphOutput` with `.value` and `.interrupts`. Resume with `Command(resume=...)` on the same thread. When streaming `values`, the pending interrupts are in `part["interrupts"]`.
-5. `stream.tool_calls` and `stream.interleave("messages", "tool_calls")`: `stream_mode=["messages", "tools"]`, one loop that branches on `part["type"]`. `tools` parts carry `tool-started` (`tool_name`, `input`), `tool-output-delta` (`delta`), `tool-finished` (`output`), and `tool-error` (`message`) events, each with a `tool_call_id`.
-6. `stream.subagents` and `stream.subgraphs`: add `subgraphs=True`. A subagent's parts have a `tools:` segment in `part["ns"]`. Its `messages` metadata holds the subagent name in `lc_agent_name` and, for Deep Agents, the ID of the `task` tool call in `lc_subagent_tool_call_id`.
-7. Stream transformers (`transformers=`, `AgentMiddleware.transformers`, `StreamTransformer`, `StreamChannel`) and `stream.extensions`: write the data with `get_stream_writer()` in the tool, node, or middleware hook that produces it, and read it with `stream_mode="custom"`.
-8. Iterating the run object for protocol events: pass a list of stream modes. Every part has `type`, `ns`, and `data`.
-9. `astream_events(..., version="v3")`: `astream(..., version="v2")` with `async for`.
-10. The SDK's `client.threads.stream(...)`: `client.runs.stream(thread_id, assistant_id, input=..., stream_mode=[...])`. Use `"messages-tuple"` for messages and skip its `tool` messages, `"values"` for state and for interrupts (an `__interrupt__` key), `stream_subgraphs=True` for subgraphs, and `command={"resume": ...}` to answer an interrupt. A deployment's `tools` events are `on_tool_start`, `on_tool_event`, `on_tool_end`, and `on_tool_error`, each with `toolCallId` and `name`. Rejoin a run with `client.runs.join_stream(thread_id, run_id)`. Follow every run on a thread with `client.threads.join_stream(thread_id)`.
+3. `stream.output`, `stream.interrupted`, and `stream.interrupts`: `invoke(inputs, config, version="v2")` returns a `GraphOutput` with `.value` and `.interrupts`. Resume with `Command(resume=...)` on the same thread. When streaming `values`, the pending interrupts are in `part["interrupts"]`.
+4. `stream.tool_calls` and `stream.interleave("messages", "tool_calls")`: `stream_mode=["messages", "tools"]`, one loop that branches on `part["type"]`. `tools` parts carry `tool-started` (`tool_name`, `input`), `tool-output-delta` (`delta`), `tool-finished` (`output`), and `tool-error` (`message`) events, each with a `tool_call_id`.
+5. `stream.subagents` and `stream.subgraphs`: add `subgraphs=True`. A subagent's parts have a `tools:` segment in `part["ns"]`. Its `messages` metadata holds the subagent name in `lc_agent_name` and, for Deep Agents, the ID of the `task` tool call in `lc_subagent_tool_call_id`.
+6. Stream transformers (`transformers=`, `AgentMiddleware.transformers`, `StreamTransformer`, `StreamChannel`) and `stream.extensions`: write the data with `get_stream_writer()` in the tool, node, or middleware hook that produces it, and read it with `stream_mode="custom"`.
+7. Iterating the run object for protocol events: pass a list of stream modes. Every part has `type`, `ns`, and `data`.
+8. `astream_events(..., version="v3")`: `astream(..., version="v2")` with `async for`.
+9. The SDK's `client.threads.stream(...)`: `client.runs.stream(thread_id, assistant_id, input=..., stream_mode=[...])`. Use `"messages-tuple"` for messages and skip its `tool` messages, `"values"` for state and for interrupts (an `__interrupt__` key), `stream_subgraphs=True` for subgraphs, and `command={"resume": ...}` to answer an interrupt. A deployment's `tools` events are `on_tool_start`, `on_tool_event`, `on_tool_end`, and `on_tool_error`, each with `toolCallId` and `name`. Rejoin a run with `client.runs.join_stream(thread_id, run_id)`. Follow every run on a thread with `client.threads.join_stream(thread_id)`.
 
-Search the codebase for `stream_events(`, `astream_events(`, `version="v3"`, `.interleave(`, `.subagents`, `.subgraphs`, `.tool_calls`, `.extensions`, `StreamTransformer`, `StreamChannel`, `transformers=`, and `threads.stream(`, and apply the changes. Flag code that relies on `PIIMiddleware` redacting streamed output, and anything else that cannot be migrated automatically.
+Search the codebase for `stream_events(`, `astream_events(`, `version="v3"`, `.interleave(`, `.subagents`, `.subgraphs`, `.tool_calls`, `.extensions`, `StreamTransformer`, `StreamChannel`, `transformers=`, and `threads.stream(`, and apply the changes. Leave `stream_events()` and `astream_events()` calls made directly on a chat model as they are, because they are not deprecated. Flag code that relies on `PIIMiddleware` redacting streamed output, and anything else that cannot be migrated automatically.
 </Prompt>
 
-Event streaming, `stream_events()` and `astream_events()` with `version="v3"`, is deprecated, and a future release will remove it. This includes the run objects it returns, with projections such as `stream.values`, `stream.messages`, `stream.tool_calls`, `stream.subagents`, `stream.interleave()`, and `stream.output`, and stream transformers. Code that uses `stream()` and `astream()` with stream modes, or a chat model's `stream()`, keeps working after event streaming is removed. These APIs also get streaming fixes and new stream modes, such as `tools` for [tool progress](#stream-tool-calls). This guide maps each event streaming API to its replacement in LangGraph graphs, LangChain agents, and Deep Agents. For how stream modes work, see [Streaming](/oss/langgraph/streaming). For the deprecated API's full reference while migrating, see the event streaming pages under [See also](#see-also).
+Event streaming on graphs and agents, `stream_events()` and `astream_events()` with `version="v3"`, is deprecated, and a future release will remove it. This includes the run objects it returns, with projections such as `stream.values`, `stream.messages`, `stream.tool_calls`, `stream.subagents`, `stream.interleave()`, and `stream.output`, and stream transformers. Calling `stream_events()` or `astream_events()` with `version="v3"` directly on a chat model is not deprecated. Code that uses `stream()` and `astream()` with stream modes keeps working after event streaming is removed. These APIs also get streaming fixes and new stream modes, such as `tools` for [tool progress](#stream-tool-calls). This guide maps each event streaming API to its replacement in LangGraph graphs, LangChain agents, and Deep Agents. For how stream modes work, see [Streaming](/oss/langgraph/streaming). For the deprecated API's full reference while migrating, see the event streaming pages under [See also](#see-also).
 
 ## Read parts from `stream()`
 
@@ -50,7 +48,6 @@ The examples on this page assume an `agent` built with @[`create_agent`] or @[`c
 | `stream.values` | `stream_mode="values"` |
 | `stream.output` | The last `values` part, or `.value` from `invoke(..., version="v2")` |
 | `stream.messages`, `message.text` | `stream_mode="messages"`, `token.text` |
-| A chat model's `stream_events(..., version="v3")` | `model.stream()` |
 | `stream.interrupted`, `stream.interrupts` | `.interrupts` from `invoke(..., version="v2")`, or `part["interrupts"]` on `values` parts |
 | `stream.tool_calls`, `stream.interleave(...)` | `stream_mode=["messages", "tools"]` |
 | `stream.subagents`, `stream.subgraphs` | `subgraphs=True` and `part["ns"]` |
@@ -101,23 +98,6 @@ The other parts of a message stream map to fields on each token:
 - **`message.output`**: The sum of one call's chunks (`full = token if full is None else full + token`), or the finished message in the `values` or `updates` stream mode.
 
 `metadata["langgraph_node"]` names the node that made the model call. For more, see [LLM tokens](/oss/langgraph/streaming#llm-tokens).
-
-## Stream from a chat model
-
-Before:
-
-```python
-stream = model.stream_events(messages, version="v3")
-for delta in stream.text:
-    print(delta, end="", flush=True)
-message = stream.output
-```
-
-After:
-
-<MigrateEventStreamingChatModelPy />
-
-Adding chunks together merges them into one `AIMessageChunk` with the full text, tool calls, and usage, in place of `stream.output`. Read reasoning from the `reasoning` blocks in `chunk.content_blocks`. For more, see [Stream](/oss/langchain/models#stream).
 
 ## Handle interrupts and output
 
