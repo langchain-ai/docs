@@ -389,13 +389,16 @@ def find_copies(texts: dict[str, str], candidates: list[str]) -> dict[str, set[s
         if c.startswith("src/code-samples/") and c in texts
     }
     bodies = {c: b for c, b in bodies.items() if b}
+    own = {c: {c, *generated_snippets(c, texts[c])} for c in bodies}
     copies: dict[str, set[str]] = defaultdict(set)
     if not bodies:
         return copies
     for path, text in texts.items():
         flat = _stripped_lines(text)
         for candidate, candidate_bodies in bodies.items():
-            if path != candidate and any(f"\n{b}\n" in flat for b in candidate_bodies):
+            if path not in own[candidate] and any(
+                f"\n{b}\n" in flat for b in candidate_bodies
+            ):
                 copies[candidate].add(path)
     return copies
 

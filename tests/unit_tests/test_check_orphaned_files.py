@@ -182,7 +182,10 @@ def test_copied_sample_code_keeps_the_sample(tmp_path: Path) -> None:
                 'internet_search = {"type": "web_search"}\n'
                 "# :snippet-end:\n"
             ),
-            "src/snippets/code-samples/search-openai-py.mdx": "",
+            "src/snippets/code-samples/search-openai-py.mdx": (
+                "```python OpenAI\nfrom deepagents import create_deep_agent\n\n"
+                'internet_search = {"type": "web_search"}\n```\n'
+            ),
             "src/code-samples/deepagents/dead.py": (
                 "# :snippet-start: dead-py\nx = 1\ny = 2\n# :snippet-end:\n"
             ),
