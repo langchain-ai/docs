@@ -265,7 +265,6 @@ agent = create_deep_agent(
 
 PY_GATEWAY_TAB = """import os
 
-from deepagents import create_deep_agent
 from langchain.chat_models import init_chat_model
 
 gateway_model = init_chat_model(
@@ -273,6 +272,8 @@ gateway_model = init_chat_model(
     base_url="https://ai-gateway.vercel.sh/v1",
     api_key=os.environ["AI_GATEWAY_API_KEY"],
 )
+
+from deepagents import create_deep_agent
 
 agent = create_deep_agent(
     model=gateway_model,
@@ -288,8 +289,7 @@ const agent = createDeepAgent({
 });
 """
 
-TS_GATEWAY_TAB = """import { createDeepAgent } from "deepagents";
-import { ChatOpenAI } from "@langchain/openai";
+TS_GATEWAY_TAB = """import { ChatOpenAI } from "@langchain/openai";
 
 const gatewayModel = new ChatOpenAI({
   model: "anthropic/claude-sonnet-5",
@@ -298,6 +298,8 @@ const gatewayModel = new ChatOpenAI({
     baseURL: "https://ai-gateway.vercel.sh/v1",
   },
 });
+
+import { createDeepAgent } from "deepagents";
 
 const agent = createDeepAgent({
   model: gatewayModel,
@@ -325,246 +327,23 @@ def test_gateway_tab_leaves_the_string_tabs_alone() -> None:
     )
 
 
-def test_gateway_tab_works_on_a_sample_without_imports() -> None:
-    """A fragment with no imports gets them, and the model, at the top."""
-    tab = _tab(_expand(PY_RAG_SAMPLE, "python"), GATEWAY_TAB)
-    assert tab is not None
-    assert tab.startswith(
-        "import os\n"
-        "\n"
-        "from langchain.chat_models import init_chat_model\n"
-        "\n"
-        "gateway_model = init_chat_model(\n"
-    )
-    assert "agent = create_agent(model=gateway_model, tools=tools)\n" in tab
+def test_gateway_tab_skips_the_setup_in_a_continued_typescript_step() -> None:
+    """A step that reassigns an earlier step's `agent` reuses that step's model.
 
-
-def test_gateway_tab_keeps_python_imports_sorted() -> None:
-    """New imports join the standard library and third-party groups in order."""
+    Readers combine the steps into one script, and TypeScript rejects a second
+    `const gatewayModel` or a second import of the same name.
+    """
     sample = (
-        "import json\n"
-        "from typing import Literal\n"
+        'import { createSkillsMiddleware } from "deepagents";\n'
         "\n"
-        "from deepagents import create_deep_agent\n"
-        "from langgraph.checkpoint.memory import MemorySaver\n"
-        "\n"
-        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
+        "agent = createAgent({\n"
+        '  model: "anthropic:claude-sonnet-5",\n'
+        "  middleware: [createSkillsMiddleware({ backend })],\n"
+        "});\n"
     )
-    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
-    assert tab is not None
-    assert tab.startswith(
-        "import json\n"
-        "import os\n"
-        "from typing import Literal\n"
-        "\n"
-        "from deepagents import create_deep_agent\n"
-        "from langchain.chat_models import init_chat_model\n"
-        "from langgraph.checkpoint.memory import MemorySaver\n"
-        "\n"
-        "gateway_model = init_chat_model(\n"
+    assert _tab(_expand(sample, "ts"), GATEWAY_TAB) == sample.replace(
+        '"anthropic:claude-sonnet-5"', "gatewayModel"
     )
-
-
-def test_gateway_tab_joins_an_existing_import_group() -> None:
-    """A new import goes next to its own group, not across the blank line."""
-    sample = (
-        "import asyncio\n"
-        "\n"
-        "from deepagents import create_deep_agent\n"
-        "\n"
-        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
-    )
-    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
-    assert tab is not None
-    assert tab.startswith(
-        "import asyncio\n"
-        "import os\n"
-        "\n"
-        "from deepagents import create_deep_agent\n"
-        "from langchain.chat_models import init_chat_model\n"
-        "\n"
-        "gateway_model = init_chat_model(\n"
-    )
-
-
-def test_gateway_tab_defines_the_model_after_a_multiline_import() -> None:
-    """A parenthesized import is one statement; nothing lands inside it."""
-    sample = (
-        "from deepagents import (\n"
-        "    SubAgent,\n"
-        "    create_deep_agent,\n"
-        ")\n"
-        "\n"
-        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
-    )
-    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
-    assert tab is not None
-    assert tab.startswith(
-        "import os\n"
-        "\n"
-        "from deepagents import (\n"
-        "    SubAgent,\n"
-        "    create_deep_agent,\n"
-        ")\n"
-        "from langchain.chat_models import init_chat_model\n"
-        "\n"
-        "gateway_model = init_chat_model(\n"
-    )
-
-
-def test_gateway_tab_defines_the_model_after_a_multiline_import_typescript() -> None:
-    """A braced TypeScript import spanning lines is one statement."""
-    sample = (
-        "import {\n"
-        "  createDeepAgent,\n"
-        "  StateBackend,\n"
-        '} from "deepagents";\n'
-        "\n"
-        'const agent = createDeepAgent({ model: "anthropic:claude-sonnet-5" });\n'
-    )
-    tab = _tab(_expand(sample, "ts"), GATEWAY_TAB)
-    assert tab is not None
-    assert tab.startswith(
-        "import {\n"
-        "  createDeepAgent,\n"
-        "  StateBackend,\n"
-        '} from "deepagents";\n'
-        'import { ChatOpenAI } from "@langchain/openai";\n'
-        "\n"
-        "const gatewayModel = new ChatOpenAI({\n"
-    )
-    assert "createDeepAgent({ model: gatewayModel });\n" in tab
-
-
-def test_gateway_tab_reads_past_a_comment_on_an_import_typescript() -> None:
-    """A trailing comment on an import does not hide where the imports end."""
-    sample = (
-        'import { createAgent } from "langchain"; // [!code highlight]\n'
-        "\n"
-        'const agent = createAgent({ model: "anthropic:claude-sonnet-5" });\n'
-    )
-    tab = _tab(_expand(sample, "ts"), GATEWAY_TAB)
-    assert tab is not None
-    assert tab.startswith(
-        'import { createAgent } from "langchain"; // [!code highlight]\n'
-        'import { ChatOpenAI } from "@langchain/openai";\n'
-        "\n"
-        "const gatewayModel = new ChatOpenAI({\n"
-    )
-    assert tab.endswith("const agent = createAgent({ model: gatewayModel });\n")
-
-
-def test_gateway_tab_keeps_a_future_import_first() -> None:
-    """`from __future__` must stay the first statement in the file."""
-    sample = (
-        "from __future__ import annotations\n"
-        "\n"
-        "from deepagents import create_deep_agent\n"
-        "\n"
-        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
-    )
-    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
-    assert tab is not None
-    assert tab.startswith(
-        "from __future__ import annotations\n"
-        "\n"
-        "import os\n"
-        "\n"
-        "from deepagents import create_deep_agent\n"
-        "from langchain.chat_models import init_chat_model\n"
-    )
-
-
-def test_gateway_tab_keeps_a_continued_import_whole() -> None:
-    """A backslash-continued import is one statement."""
-    sample = (
-        "from deepagents import create_deep_agent, \\\n"
-        "    SubAgent\n"
-        "\n"
-        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
-    )
-    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
-    assert tab is not None
-    assert (
-        "from deepagents import create_deep_agent, \\\n"
-        "    SubAgent\n"
-        "from langchain.chat_models import init_chat_model\n"
-    ) in tab
-
-
-def test_gateway_tab_puts_imports_after_a_leading_docstring() -> None:
-    """A module docstring stays first, ahead of every import."""
-    sample = (
-        '"""Build a research agent."""\n'
-        "\n"
-        "from deepagents import create_deep_agent\n"
-        "\n"
-        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
-    )
-    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
-    assert tab is not None
-    assert tab.startswith(
-        '"""Build a research agent."""\n'
-        "\n"
-        "import os\n"
-        "\n"
-        "from deepagents import create_deep_agent\n"
-        "from langchain.chat_models import init_chat_model\n"
-        "\n"
-        "gateway_model = init_chat_model(\n"
-    )
-
-
-def test_gateway_tab_imports_a_name_the_sample_only_has_under_an_alias() -> None:
-    """An aliased import does not bind the plain name the gateway model calls."""
-    sample = (
-        "from langchain.chat_models import init_chat_model as icm\n"
-        "\n"
-        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
-    )
-    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
-    assert tab is not None
-    assert "from langchain.chat_models import init_chat_model\n" in tab
-
-
-def test_gateway_tab_needs_a_value_import_typescript() -> None:
-    """A type-only import cannot construct the model, so the value import is added."""
-    sample = (
-        'import type { ChatOpenAI } from "@langchain/openai";\n'
-        "\n"
-        'const agent = createAgent({ model: "anthropic:claude-sonnet-5" });\n'
-    )
-    tab = _tab(_expand(sample, "ts"), GATEWAY_TAB)
-    assert tab is not None
-    assert 'import { ChatOpenAI } from "@langchain/openai";\n' in tab
-
-
-def test_gateway_tab_recognizes_a_single_quoted_import_typescript() -> None:
-    """The quote style of an existing import does not cause a second one."""
-    sample = (
-        "import { ChatOpenAI } from '@langchain/openai';\n"
-        "\n"
-        'const agent = createAgent({ model: "anthropic:claude-sonnet-5" });\n'
-    )
-    tab = _tab(_expand(sample, "ts"), GATEWAY_TAB)
-    assert tab is not None
-    assert tab.count("ChatOpenAI }") == 1
-
-
-def test_gateway_tab_does_not_repeat_an_import_the_sample_has() -> None:
-    """A sample that already imports what the gateway model needs keeps one copy."""
-    sample = (
-        "import os\n"
-        "\n"
-        "from deepagents import create_deep_agent\n"
-        "from langchain.chat_models import init_chat_model\n"
-        "\n"
-        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
-    )
-    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
-    assert tab is not None
-    assert tab.count("import os\n") == 1
-    assert tab.count("from langchain.chat_models import init_chat_model\n") == 1
 
 
 def test_gateway_tab_shares_one_model_between_two_uses() -> None:
@@ -627,9 +406,6 @@ def test_samples_put_model_strings_only_where_a_model_object_works() -> None:
     assert unknown == set()
 
 
-GATEWAY_MODEL_NAMES = {"python": "gateway_model", "ts": "gatewayModel"}
-
-
 def _real_gateway_tabs() -> list[tuple[str, str, str, str | None]]:
     """Return `(snippet, language, gateway tab, Anthropic tab)` for each real sample."""
     tabs: list[tuple[str, str, str, str | None]] = []
@@ -645,25 +421,12 @@ def _real_gateway_tabs() -> list[tuple[str, str, str, str | None]]:
     return tabs
 
 
-def test_real_gateway_tabs_define_the_model_before_using_it() -> None:
-    """In every published sample, the model exists by the line that passes it."""
-    tabs = _real_gateway_tabs()
-    assert len(tabs) > 100
-    used_first = []
-    for snippet, language, tab, _ in tabs:
-        name = GATEWAY_MODEL_NAMES[language]
-        first = re.search(rf"\b{name}\b", tab)
-        assert first is not None, snippet
-        line = tab[tab.rfind("\n", 0, first.start()) + 1 : first.end() + 2]
-        if not line.endswith(f"{name} ="):
-            used_first.append(snippet)
-    assert used_first == []
-
-
 def test_real_python_gateway_tabs_compile() -> None:
     """A gateway tab is valid Python wherever the sample itself is."""
+    tabs = _real_gateway_tabs()
+    assert len(tabs) > 100
     broken = []
-    for snippet, language, tab, anthropic in _real_gateway_tabs():
+    for snippet, language, tab, anthropic in tabs:
         if language != "python" or anthropic is None:
             continue
         try:

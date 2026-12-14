@@ -17,8 +17,8 @@ The quoted model ID is what gets swapped per tab, so assignment vs property synt
 preserved. Every non-kept occurrence of that same ID in the snippet is updated together
 (so a shared ``model = "…"`` plus later ``model`` references stay consistent).
 
-Vercel AI Gateway has no ``provider:model`` string. Its tab builds a model object
-after the snippet's imports and passes that object wherever the string was.
+Vercel AI Gateway has no ``provider:model`` string. Its tab starts with a block that
+builds a model object, then passes that object wherever the string was.
 
 Snippets are left as a single fenced block when no model string is found, or when all
 model strings are marked to keep.
@@ -70,17 +70,22 @@ DEEPAGENTS_TS_MODEL_KWARG_RE = re.compile(r'\bmodel\s*(?::|=)\s*"([^"]+)"')
 
 @dataclass(frozen=True)
 class ModelObject:
-    """A model a tab builds itself, for a provider with no `provider:model` string."""
+    """A model a tab builds itself, for a provider with no `provider:model` string.
 
-    imports: tuple[str, ...]
+    `setup` is the code that defines `variable`. It leads the tab.
+    """
+
     variable: str
-    definition: str
+    setup: str
 
 
 VERCEL_AI_GATEWAY_PY = ModelObject(
-    imports=("import os", "from langchain.chat_models import init_chat_model"),
     variable="gateway_model",
-    definition="""gateway_model = init_chat_model(
+    setup="""import os
+
+from langchain.chat_models import init_chat_model
+
+gateway_model = init_chat_model(
     "openai:anthropic/claude-sonnet-5",
     base_url="https://ai-gateway.vercel.sh/v1",
     api_key=os.environ["AI_GATEWAY_API_KEY"],
@@ -88,9 +93,10 @@ VERCEL_AI_GATEWAY_PY = ModelObject(
 )
 
 VERCEL_AI_GATEWAY_TS = ModelObject(
-    imports=('import { ChatOpenAI } from "@langchain/openai";',),
     variable="gatewayModel",
-    definition="""const gatewayModel = new ChatOpenAI({
+    setup="""import { ChatOpenAI } from "@langchain/openai";
+
+const gatewayModel = new ChatOpenAI({
   model: "anthropic/claude-sonnet-5",
   apiKey: process.env.AI_GATEWAY_API_KEY,
   configuration: {
@@ -146,13 +152,10 @@ EMBEDDING_MODEL_ID_RE = re.compile(r"embedding", re.IGNORECASE)
 STRING_ONLY_CALLEE_RE = re.compile(r"\binit_chat_model\s*$")
 CALLEE_NAME_RE = re.compile(r"(\w+)\s*$")
 
-PY_IMPORT_RE = re.compile(r"(?:from\s+([\w.]+)\s+import|import\s+([\w.]+))\b")
-TS_IMPORT_END_RE = re.compile(
-    r"""(?:\bfrom\s*|^import\s*)["'][^"']+["']\s*;?\s*(?://.*)?$"""
-)
-TS_NAMED_IMPORT_RE = re.compile(
-    r"""import\s*\{\s*(\w+)\s*\}\s*from\s*["']([^"']+)["']"""
-)
+# A TypeScript step that assigns to a name it does not declare continues an
+# earlier step on the same page. Readers combine those steps into one script,
+# where a second `const` or a second import of the same name does not compile.
+TS_ASSIGNMENT_RE = re.compile(r"^(\w+)\s*=(?![=>])", re.MULTILINE)
 
 
 def _enclosing_callee(text: str, pos: int) -> str:
@@ -209,155 +212,12 @@ def model_call_sites(content: str, *, language: str) -> list[str]:
     return sites
 
 
-def _skip_leading_comment(lines: list[str], language: str) -> int:
-    """Return the line after a leading docstring or block comment, else 0."""
-    first = next((i for i, line in enumerate(lines) if line.strip()), len(lines))
-    if first == len(lines):
-        return 0
-    opening = lines[first].lstrip()
-    python = (('"""', '"""'), ("'''", "'''"))
-    for opener, closer in python if language == "python" else (("/*", "*/"),):
-        if opening.startswith(opener):
-            rest, end = opening[len(opener) :], first
-            while closer not in rest and end < len(lines) - 1:
-                end += 1
-                rest = lines[end]
-            return end + 1
-    return 0
-
-
-def _python_statement_end(lines: list[str], start: int) -> int:
-    """Return the last line of the import statement that opens at `start`."""
-
-    def code(i: int) -> str:
-        return lines[i].split("#", 1)[0].rstrip()
-
-    end = start
-    if "(" in code(start):
-        while ")" not in code(end) and end < len(lines) - 1:
-            end += 1
-    while code(end).endswith("\\") and end < len(lines) - 1:
-        end += 1
-    return end
-
-
-def _import_statements(lines: list[str], language: str) -> list[tuple[int, int]]:
-    """Return the line range of each statement in the leading import block.
-
-    Blank lines and comments between imports belong to the block. An import
-    that spans lines is one statement.
-    """
-    comment = "#" if language == "python" else "//"
-    opener = ("import ", "from ") if language == "python" else ("import",)
-    statements: list[tuple[int, int]] = []
-    i = _skip_leading_comment(lines, language)
-    while i < len(lines):
-        line = lines[i]
-        if not line.strip() or line.startswith(comment):
-            i += 1
-            continue
-        if not line.startswith(opener):
-            break
-        end = i
-        if language == "python":
-            end = _python_statement_end(lines, i)
-        else:
-            while end < len(lines) - 1 and not TS_IMPORT_END_RE.search(lines[end]):
-                end += 1
-        statements.append((i, end + 1))
-        i = end + 1
-    return statements
-
-
-def _py_import_key(statement: str) -> tuple[int, bool, str]:
-    """Sort key matching isort: `__future__`, standard library, then third party.
-
-    Within a group, `import x` comes before `from x import y`.
-    """
-    match = PY_IMPORT_RE.match(statement)
-    module = (match.group(1) or match.group(2)) if match else ""
-    root = module.split(".")[0]
-    group = 0 if root == "__future__" else 1 if root in sys.stdlib_module_names else 2
-    return group, statement.startswith("from "), module.lower()
-
-
-def _python_import_line(
-    block: list[tuple[int, int, tuple[int, bool, str]]],
-    key: tuple[int, bool, str],
-) -> int:
-    """Return the line where an import with `key` keeps `block` sorted."""
-    if not block:
-        return 0
-    later = [i for i, (_, _, existing) in enumerate(block) if existing > key]
-    if not later:
-        return block[-1][1]
-    first = later[0]
-    if first and block[first - 1][2][0] == key[0]:
-        # Join the group above instead of the next group's first line.
-        return block[first - 1][1]
-    return block[first][0]
-
-
-def _add_python_import(code: str, statement: str) -> str:
-    """Add `statement` to the leading import block in sorted position."""
-    lines = code.split("\n")
-    key = _py_import_key(statement)
-    name = re.escape(statement.rsplit(" ", 1)[-1])
-    block = [
-        (start, end, _py_import_key(lines[start]))
-        for start, end in _import_statements(lines, "python")
-    ]
-    for start, end, existing in block:
-        text = "\n".join(lines[start:end])
-        # `import x as y` binds only `y`, so it does not count as importing `x`.
-        if existing == key and re.search(rf"\b{name}\b(?!\s+as\b)", text):
-            return code
-    at = _python_import_line(block, key)
-    above = [existing[0] for _, end, existing in block if end == at]
-    below = [existing[0] for start, _, existing in block if start == at]
-    new = [statement]
-    if above and above[0] != key[0]:
-        new.insert(0, "")
-    if at < len(lines) and lines[at].strip() and below != [key[0]]:
-        new.append("")
-    lines[at:at] = new
-    return "\n".join(lines)
-
-
-def _add_ts_import(code: str, statement: str) -> str:
-    """Add `statement` after the leading import block."""
-    lines = code.split("\n")
-    statements = _import_statements(lines, "ts")
-    wanted = TS_NAMED_IMPORT_RE.search(statement)
-    if wanted:
-        name, module = (re.escape(part) for part in wanted.groups())
-        # A type-only or aliased import does not bind the value `name`.
-        present = re.compile(
-            rf"""^import\s+(?!type\b)[^;]*\b{name}\b(?!\s+as\b)[^;]*["']{module}["']"""
-        )
-        for start, end in statements:
-            if present.search("\n".join(lines[start:end])):
-                return code
-    at = statements[-1][1] if statements else 0
-    new = [statement]
-    if not statements and lines[0].strip():
-        new.append("")
-    lines[at:at] = new
-    return "\n".join(lines)
-
-
-def _define_after_imports(code: str, definition: str, language: str) -> str:
-    """Place `definition` after the leading import block, set off by blank lines."""
-    lines = code.split("\n")
-    statements = _import_statements(lines, language)
-    at = statements[-1][1] if statements else 0
-    new = definition.split("\n")
-    if at and lines[at - 1].strip():
-        new.insert(0, "")
-    if at < len(lines) and lines[at].strip():
-        new.append("")
-    lines[at:at] = new
-    return "\n".join(lines)
+def _continues_an_earlier_step(content: str) -> bool:
+    """Report whether a TypeScript snippet reassigns a name it does not declare."""
+    return any(
+        not re.search(rf"\b(?:let|const|var)\s+{name}\b", content)
+        for name in TS_ASSIGNMENT_RE.findall(content)
+    )
 
 
 def _use_model_object(
@@ -366,15 +226,14 @@ def _use_model_object(
     model: ModelObject,
     language: str,
 ) -> str:
-    """Build `model` once and pass it wherever the snippet had a model string."""
+    """Pass `model` wherever the snippet had a model string, after setting it up."""
     code = content
     for start, end in reversed(model_id_spans):
         # The span covers the ID only; the quotes around it go too.
         code = _replace_span(code, start - 1, end + 1, model.variable)
-    add_import = _add_python_import if language == "python" else _add_ts_import
-    for statement in model.imports:
-        code = add_import(code, statement)
-    return _define_after_imports(code, model.definition, language)
+    if language == "ts" and _continues_an_earlier_step(content):
+        return code
+    return f"{model.setup}\n\n{code}"
 
 
 def _strip_codegroup_markers(content: str) -> tuple[str | None, str | None, str]:
