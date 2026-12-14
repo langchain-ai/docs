@@ -1,0 +1,85 @@
+---
+title: When to use code mode in Deep Agents
+sidebarTitle: Code mode
+description: Decide when an interpreter helps a deep agent and when direct tool calls or a shell are enough
+---
+
+Code mode is a common name for letting a model write a script that calls its tools, instead of calling each tool in a separate step. In Deep Agents, [interpreters](/oss/deepagents/interpreters) provide it: the agent writes JavaScript, runs it with one `eval` tool call, and gets back only what the script returns. This guide helps you decide whether your agent needs one.
+
+An interpreter saves model calls and context only when one script does work that would otherwise take several model turns. Two kinds of work fit:
+
+- **Steps that depend on each other**: The script loops, branches, or passes one result into the next call.
+- **Large results**: The script filters or summarizes data before it reaches the model.
+
+When neither applies, a direct tool call does the same work with less overhead.
+
+## Choose by agent type
+
+| Your agent | Recommendation |
+| --- | --- |
+| Has no shell and works across many files or records | [Add an interpreter](#agents-without-a-shell) |
+| Has a shell | [Offer an interpreter as an option, or leave it out](#agents-with-a-shell) |
+| Has many integration tools | [Use tool search for the tool list, and an interpreter for large results](#agents-with-many-integration-tools) |
+| Makes a few independent tool calls | [Use direct tool calls](#agents-that-make-a-few-independent-calls) |
+
+### Agents without a shell
+
+Only a [backend](/oss/deepagents/backends) that runs shell commands, such as a [sandbox](/oss/deepagents/sandboxes) or the local shell backend, gives an agent the `execute` tool. Without one, a script is the only way to chain steps in one model call. An interpreter helps most here. Reading many files, joining records, or totaling values takes one script instead of one tool call per item.
+
+:::python
+Set [`fs`](/oss/deepagents/interpreters#files-fs) so the script reads and writes the agent's files directly, and add the tools the script needs to the [programmatic tool calling (PTC)](/oss/deepagents/interpreters#programmatic-tool-calling-ptc) allowlist.
+
+`fs` calls the backend directly, so [permissions](/oss/deepagents/permissions) and approvals do not apply to it.
+:::
+
+:::js
+Add the tools the script needs, including the built-in filesystem tools, to the [programmatic tool calling (PTC)](/oss/deepagents/interpreters#programmatic-tool-calling-ptc) allowlist.
+:::
+
+### Agents with a shell
+
+A shell command already chains steps and trims output, for example with a pipe or a short script. An agent that has the `execute` tool gains little from an interpreter for coding work.
+
+Offer the interpreter next to the direct tools if the agent also orchestrates other tools or [subagents](/oss/deepagents/dynamic-subagents) from code. Do not remove the direct file and shell tools to route every action through scripts. A script around a single call costs an extra layer and returns the same result.
+
+### Agents with many integration tools
+
+Many tools cause two separate problems, and each has its own fix.
+
+:::python
+**Too many tool schemas in the prompt**: [Tool search](/oss/langchain/middleware/built-in#tool-search) lets the model discover tools on demand instead of receiving every tool schema up front. The model can call a discovered tool directly, or from a script.
+:::
+
+:::js
+**Too many tool schemas in the prompt**: [Provider tool search](/oss/langchain/middleware/built-in#provider-tool-search) defers tool schemas until the model looks for them.
+:::
+
+**Large tool results**: A script calls the tool and returns only the fields the model needs.
+
+For a small lookup, call the tool directly. A script adds tokens without saving a step.
+
+### Agents that make a few independent calls
+
+A model can return several tool calls in one reply, and they run in the same step. An interpreter adds nothing for a handful of calls that do not depend on each other. For the same call across hundreds of items, use a script: a loop covers every item, and a model asked to issue that many calls tends to cover only some.
+
+## Set expectations
+
+An interpreter mainly changes what a task costs:
+
+- **Expect fewer model calls on the right workload**: Long chains of dependent steps and large intermediate results are where a script replaces several turns.
+- **Do not assume higher task success**: Measure it instead.
+- **Do not count small batches as a benefit**: Parallel tool calls already cover a few independent calls.
+
+Compare cost, latency, and task success with and without the interpreter on your own tasks before you rely on it.
+
+## Set up an interpreter safely
+
+- **Approvals**: A tool called from a script does not go through human-in-the-loop approval. Keep tools that need approval out of the PTC allowlist. For more information, see [Enable PTC](/oss/deepagents/interpreters#enable-ptc).
+- **Allowlist**: Every tool in the allowlist is a capability that a script can use without a model turn in between. Expose only the tools the script needs. For more information, see [Security](/oss/deepagents/interpreters#security).
+- **Result size**: The interpreter truncates what a script returns to the model. For the limit and how to change it, see [Configuration](/oss/deepagents/interpreters#configuration).
+
+## See also
+
+- [Interpreters](/oss/deepagents/interpreters)
+- [Sandboxes](/oss/deepagents/sandboxes)
+- [Dynamic subagents](/oss/deepagents/dynamic-subagents)
