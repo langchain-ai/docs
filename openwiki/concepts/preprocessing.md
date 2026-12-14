@@ -1,11 +1,11 @@
 ---
 type: documentation pipeline concept
-title: Preprocessing and Generated Content
-description: Build-time processing turns source Markdown, language fences, links, snippets, code samples, and assets into deterministic language-aware documentation artifacts. Explains transformation order, generated-file boundaries, validation, failure behavior, and the commands that materialize output.
-tags: [build, preprocessing, markdown, snippets, code-samples, generated-content]
+title: Preprocessing and Link Resolution
+description: Explains the ordered Markdown and MDX transformations that resolve scoped references, add UTM attribution, render conditional fences, rewrite language-aware routes and snippet imports, and materialize build output. Separates tolerated warnings from errors that abort processing.
+tags: [build, preprocessing, markdown, mdx, link-resolution, conditional-rendering]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
@@ -21,28 +21,20 @@ sources:
     resource: repo://pipeline/preprocessors/utm_links.py
   - id: openwiki-source-0a0a6c8d7a88288e6b6b9b5b
     resource: repo://scripts/check_cross_refs.py
-  - id: openwiki-source-fd0cb9d6fca56bf4963559e9
-    resource: repo://scripts/extract_code_snippets.py
-  - id: openwiki-source-560bf24db9566b97ee19e383
-    resource: repo://scripts/generate_code_snippet_mdx.py
-  - id: openwiki-source-2b15ecffacad911ef9db112f
-    resource: repo://scripts/test_code_samples.py
   - id: openwiki-source-24e5f74f0f40e9bfd381871f
     resource: repo://tests/unit_tests/test_builder.py
   - id: openwiki-source-c2764a7369c8fbf3e49da6f8
     resource: repo://tests/unit_tests/test_check_cross_refs.py
   - id: openwiki-source-f260e53bc2ed7f10cc38d28f
     resource: repo://tests/unit_tests/test_conditional_fences.py
-  - id: openwiki-source-b68d7bad2afd9a38e8c331d5
-    resource: repo://tests/unit_tests/test_generate_code_snippet_mdx.py
   - id: openwiki-source-2ecfcd33b729fccd843ab705
     resource: repo://tests/unit_tests/test_handle_auto_links.py
   - id: openwiki-source-5255204fc494ae04cd6ba685
     resource: repo://tests/unit_tests/test_utm_links.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
-# Preprocessing and Generated Content
+# Preprocessing and Link Resolution
 
 The repository has three distinct content layers:
 

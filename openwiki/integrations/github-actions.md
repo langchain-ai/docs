@@ -1,14 +1,13 @@
 ---
 type: CI automation guide
-title: GitHub Actions and CI Automation
-description: Maps the repository’s validation, sample-execution, scheduled refresh, integration, changelog, preview, OpenWiki, and publication workflows. Explains triggers, credentials, write boundaries, generated artifacts, PR reuse, and failure behavior.
+title: GitHub Actions and CI/CD
+description: Maps the repository’s validation, labeling, contribution-classification, cleanup, sample, scheduled-refresh, integration, preview, and publication workflows. Explains triggers, credentials, write boundaries, generated artifacts, PR reuse, and failure behavior.
 tags: [github-actions, ci, automation, documentation, security]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-1307a98427393d045f958ba3
     resource: repo://.github/CODEOWNERS
+  - id: openwiki-source-dea5cd08ee99ad0f836ba18b
+    resource: repo://.github/labeler.yml
   - id: openwiki-source-1e075575622e1a77a3dc46e6
     resource: repo://.github/pull_request_template.md
   - id: openwiki-source-5c124605ed6e394bffee862c
@@ -21,6 +20,8 @@ sources:
     resource: repo://.github/workflows/changelog-weekly.yml
   - id: openwiki-source-1bf310cf2d4f8606635de732
     resource: repo://.github/workflows/check-external-doc-links.yml
+  - id: openwiki-source-cd8ce4cab6d5813e24c657a0
+    resource: repo://.github/workflows/check-orphaned-files.yml
   - id: openwiki-source-164e2da859b5277df81c7d94
     resource: repo://.github/workflows/ci.yml
   - id: openwiki-source-7346220ed051a41471043c07
@@ -29,6 +30,8 @@ sources:
     resource: repo://.github/workflows/external-integration-pr-comment.yml
   - id: openwiki-source-1db901655f02af312133801d
     resource: repo://.github/workflows/integration-submission.yml
+  - id: openwiki-source-ef56860c50d9dcbe676ff21e
+    resource: repo://.github/workflows/labeler.yml
   - id: openwiki-source-9db08afb765c73035414b518
     resource: repo://.github/workflows/lint-prose.yml
   - id: openwiki-source-6d4b4e707b8d60b6ccfa3425
@@ -39,17 +42,26 @@ sources:
     resource: repo://.github/workflows/refresh-external-versions.yml
   - id: openwiki-source-5153f86e64d6ee0b305f72b3
     resource: repo://.github/workflows/refresh-langsmith-openapi.yml
+  - id: openwiki-source-3f16e8fe8ebdb175a9e24334
+    resource: repo://.github/workflows/tag-external-contributions.yml
   - id: openwiki-source-97746d8f3662d803e625550e
     resource: repo://.github/workflows/test-code-samples.yml
   - id: openwiki-source-4de47c60d7e3210385c34d35
     resource: repo://.github/workflows/update-package-downloads.yml
   - id: openwiki-source-79442ab91a322ea32d40eebf
     resource: repo://.robin/auto-approve-rules/integration-listings.md
+  - id: openwiki-source-ab1fde575d4a62f46a1ec45c
+    resource: repo://.robin/auto-approve-rules/openwiki-update.md
+  - id: openwiki-source-61d34d641b5e82a688f99c5b
+    resource: repo://.robin/auto-approve-rules/weekly-changelog.md
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
   - id: openwiki-source-697851c98229599f97376bfb
     resource: repo://scripts/process_langsmith_openapi.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-14T08:08:11.236Z
 ---
 
 ## Operating model
@@ -63,7 +75,26 @@ GitHub Actions separates read-only validation from jobs that can write branches,
 - `integration-submission.yml` turns a maintainer-authorized issue into a review PR.
 - Scheduled writers refresh changelogs, mirrored versions, package-download data, LangSmith OpenAPI, and OpenWiki.
 
-`.github/CODEOWNERS` makes `@lnhsingh` the default owner for tooling, workflows, docs infrastructure, and otherwise unowned files; `@npentrel` owns integration listings and specified OSS samples. More-specific rules come later, and GitHub’s last-matching-rule behavior therefore matters. Branch protection is expected to require Code Owner review. The pull-request template asks for the problem, changes, review notes, related references, and checks for documentation, preview, examples, prose lint, links, and navigation.
+`.github/CODEOWNERS` makes `@lnhsingh` the default owner for tooling, workflows, docs infrastructure, and otherwise unowned files. Product-area rules assign LangChain, LangGraph, Deep Agents, LangSmith, deployments, evaluations, and other areas to their current owners; integration listings and selected OSS material go to `@npentrel`, and `/src/oss/deepagents/code/` additionally includes `@mdrxy`. More-specific rules come later, and GitHub’s last-matching-rule behavior therefore matters. Branch protection is expected to require Code Owner review. The pull-request template asks for the problem, changes, review notes, related references, and checks for documentation, preview, examples, prose lint, links, and navigation.
+
+## Labels and contribution classification
+
+`labeler.yml` runs on `pull_request_target` for opened, synchronized, reopened, and ready-for-review pull requests. It grants only `contents: read` and `pull-requests: write`, then passes `GITHUB_TOKEN` to `fuxingloh/multi-labeler@v5`. The path rules synchronously add or remove product, language, `ci`, `docs-infra`, `integration`, `tests`, and related labels. The `internal` and `external` labels are protected with `sync: false`, so this path matcher cannot remove classification labels managed by the dedicated workflow.
+
+`tag-external-contributions.yml` classifies newly opened issues and pull requests. It mints a GitHub App token from `ORG_MEMBERSHIP_APP_ID` and `ORG_MEMBERSHIP_APP_PRIVATE_KEY` to query active membership in `langchain-ai`; known internal bots are treated as internal, pending or missing membership is external, and API errors fail safe to external. It then uses the workflow `GITHUB_TOKEN` to add exactly one of the `external` or `internal` labels with issue or pull-request write permission. The App must have repository Issues and Pull requests write plus organization Members read access; these are requirements documented in the workflow, not additional credentials assumed by the page.
+
+```mermaid
+flowchart TD
+  Open["New issue or pull request"] --> Bot{"Known internal bot"}
+  Bot -->|"yes"| Internal["Classify as internal"]
+  Bot -->|"no"| Membership["GitHub App checks active organization membership"]
+  Membership -->|"active"| Internal
+  Membership -->|"pending missing or API error"| External["Classify as external"]
+  Internal --> Label["GITHUB_TOKEN adds internal label"]
+  External --> LabelExternal["GITHUB_TOKEN adds external label"]
+```
+
+*Contribution classification separates organization-membership lookup credentials from the token that writes labels.*
 
 ## Core CI and reusable workflows
 
@@ -116,7 +147,22 @@ flowchart TD
 
 *Sample execution is isolated by product and trace publication is bounded by an explicit failure threshold.*
 
-## Scheduled generated-content writers
+## Orphan cleanup and scheduled generated-content writers
+
+`check-orphaned-files.yml` is deliberately manual-only: it exposes a `dry_run` input that defaults to true, uses a non-canceling ref concurrency group, and runs `make clean-orphans` against `src/` with a 15-minute limit. Every run uploads the report and changed-file list for 14 days. The command requires both its reference walk and an independent plain-text search to find no use; local execution therefore previews the same candidate set before review.
+
+The workflow is read-only until all write conditions hold: a non-dry-run dispatch from `main` with a nonzero change count. Only then does it mint an App token using `ORG_MEMBERSHIP_APP_ID` and `ORG_MEMBERSHIP_APP_PRIVATE_KEY`, rebuild `chore/orphaned-files-cleanup` from `main`, force-push it, and create or update the standing cleanup PR. It does not push with the default token. The PR body points maintainers to `scripts/data/orphan_exceptions.txt` for files that have an external dependency not visible to the repository scan.
+
+```mermaid
+flowchart TD
+  Dispatch["Manual dispatch"] --> Dry{"dry_run or not main or no changes"}
+  Dry -->|"yes"| Report["Report and upload artifacts"]
+  Dry -->|"no"| AppToken["Mint GitHub App token"]
+  AppToken --> Branch["Rebuild and force-push cleanup branch"]
+  Branch --> CleanupPR["Create or update cleanup PR"]
+```
+
+*Orphan cleanup keeps discovery read-only and reserves App credentials for the reviewed PR boundary.*
 
 ### Changelog publication
 
@@ -203,11 +249,11 @@ Featured pages or packages with at least 50,000 monthly downloads remain open. D
 
 ## Related pages
 
+- [Agent Skills](/openwiki/operations/agent-skills.md)
 - [Testing and Validation Overview](/openwiki/testing/test-overview.md)
-- [Code Sample Lifecycle](/openwiki/workflows/code-sample-lifecycle.md)
 - [Changelog Publication](/openwiki/workflows/changelog-publication.md)
+- [Release Watch](/openwiki/workflows/release-watch.md)
+- [Code Sample Lifecycle](/openwiki/workflows/code-sample-lifecycle.md)
 - [Integration Listing Automation](/openwiki/workflows/integration-listing-automation.md)
 - [LangSmith OpenAPI Refresh](/openwiki/workflows/langsmith-openapi-refresh.md)
-- [Release Watch](/openwiki/workflows/release-watch.md)
-<!-- openwiki: broken internal link [/openwiki/workflows/version-claims.md] file "/openwiki/workflows/version-claims.md" does not exist. Fix the href or restore the target, then delete this comment. -->
-- [Version Claims](/openwiki/workflows/version-claims.md)
+- [Version Claims](/openwiki/operations/version-claims.md)

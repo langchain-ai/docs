@@ -8,10 +8,18 @@ sources:
     resource: repo://.github/workflows/_check-links.yml
   - id: openwiki-source-5153f86e64d6ee0b305f72b3
     resource: repo://.github/workflows/refresh-langsmith-openapi.yml
+  - id: openwiki-source-50be11a1bca7bd8d019d93c7
+    resource: repo://.robin/auto-approve-rules/agent-server-openapi.md
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
+  - id: openwiki-source-e52f38a56cc76188818237f7
+    resource: repo://packages.yml
+  - id: openwiki-source-dca59d03b9433eea9242c2e4
+    resource: repo://pipeline/preprocessors/link_map.py
+  - id: openwiki-source-0539c4d1a36abb10d1ed2fa9
+    resource: repo://pipeline/tools/partner_pkg_table.py
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
   - id: openwiki-source-49f717adb7cc59501f5c17ac
@@ -32,10 +40,12 @@ sources:
     resource: repo://tests/unit_tests/test_check_cross_refs.py
   - id: openwiki-source-38d325b9c51f3c8dfd528917
     resource: repo://tests/unit_tests/test_filter_mint_broken_links.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+  - id: openwiki-source-a705099c7a4f6266d1ac4bb2
+    resource: repo://tests/unit_tests/test_process_langsmith_openapi.py
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 verified:
   - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+    at: 2026-12-14T08:08:11.236Z
 ---
 
 # Reference Documentation Integration
@@ -109,7 +119,7 @@ The committed overview pages sit beside their generated sections: `langsmith/ser
 
 ### Agent Server
 
-The external synchronization PR is titled `Update Agent ServerOpenAPI spec for API version X.Y.Z` and copies `langgraph-api/api/openapi.json`. Do not edit `src/langsmith/agent-server-openapi.json` by hand.
+The external synchronization PR is titled `Update Agent ServerOpenAPI spec for API version X.Y.Z` and copies `langgraph-api/api/openapi.json`. Do not edit `src/langsmith/agent-server-openapi.json` by hand. The committed Robin rule permits automatic approval only when the GitHub API reports author `langtions-bot[bot]`, the head branch is exactly `update-openapi-spec`, the only changed file is this valid JSON spec, and there are no unresolved findings. Older version-suffixed branches require human review; large path removals or suspicious top-level `openapi`, `info`, or `servers` changes also require review.
 
 `make check-openapi` builds the docs and runs `mint openapi-check langsmith/agent-server-openapi.json` from `build/`. Despite its name, the target currently checks the Agent Server specification only. CI invokes it through the link-check workflow; it does not validate the deployment-fetched Control Plane API, LangSmith REST API, or Tool Gateway API.
 
