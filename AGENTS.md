@@ -534,6 +534,8 @@ Capitalize a word when it refers to a **product or brand name**, or to a **named
 
 - LangChain, LangGraph, LangSmith, Deep Agents, Managed Agents, Fleet, Engine
 
+The product is **Engine**. Use "ask" as a verb, not as part of the name. Write "You can ask Engine to analyze a trace" or "Engine analyzes traces", not "Ask Engine analyzes traces". Use **Ask Engine** as a label only when referring to the button.
+
 **Capitalize** named features of a product:
 
 - Agent Registry (a named feature of LangSmith)
