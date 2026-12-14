@@ -1,0 +1,91 @@
+---
+title: API rate limits
+description: Rate limits enforced on LangSmith Cloud API endpoints, expressed as request counts per interval, with per-region and per-identity breakdowns.
+---
+
+LangSmith Cloud enforces rate limits on individual API endpoints to keep the service stable and share capacity fairly. Each limit caps the requests one caller identity, such as an API key or an IP address, can send to an endpoint within an interval.
+
+These per-endpoint limits are separate from the plan-level limits on hourly trace events, hourly ingested data, and monthly traces. For those limits, and for how to handle HTTP 429 responses, see [Rate limits in Usage and billing](/langsmith/usage-and-billing#rate-limits).
+
+## Endpoint limits
+
+The following table lists the limits in the GCP US and GCP EU [regions](/langsmith/cloud-regions). Limits in other regions can differ. For the exact limits that apply to your organization, contact [LangSmith support](https://support.langchain.com).
+
+To read the table:
+
+- Each limit is written as `count / interval`, where `count` is the number of requests allowed within the interval, in seconds. For example, `2000 / 10` means 2000 requests per 10 seconds.
+- When the endpoint column lists no HTTP method, the limit applies to all HTTP methods for that endpoint.
+- When the endpoint column lists a method, such as `POST` or `GET`, the limit applies only to that method.
+
+| Match / Endpoint (method) | Identity key | GCP US limit | GCP EU limit | Category |
+| --- | --- | --- | --- | --- |
+| OPTIONS, `/info`, `*/v1/metadata/submit` | IP | 2000 / 10 | 2000 / 10 | [High throughput](#rate-limit-categories) |
+| `/auth` | `x-api-key` | 2000 / 10 | 2000 / 10 | [High throughput](#rate-limit-categories) |
+| `/auth` | `x-user-id` + IP | 2000 / 10 | 2000 / 10 | [High throughput](#rate-limit-categories) |
+| `/v1/beacon` | IP | 2000 / 10 | 2000 / 10 | [High throughput](#rate-limit-categories) |
+| `/repos` | `x-api-key` | 100 / 60 | 100 / 60 | [Repository](#rate-limit-categories) |
+| `/repos` | `x-user-id` + IP | 100 / 60 | 100 / 60 | [Repository](#rate-limit-categories) |
+| `POST /runs/batch` | `x-api-key` | 2000 / 10 | 2000 / 10 | [High throughput](#rate-limit-categories) |
+| `POST /otel/v1/traces` | `x-api-key` | 2000 / 10 | 2000 / 10 | [Run ingest](#rate-limit-categories) |
+| `POST` containing `/charts` | `x-api-key` | 750 / 600 | 750 / 600 | [Charts](#rate-limit-categories) |
+| `POST` containing `/charts` | `x-user-id` + IP | 750 / 600 | 750 / 600 | [Charts](#rate-limit-categories) |
+| `POST /runs/multipart` | `x-api-key` | 6000 / 10 | 6000 / 10 | [Multipart ingest](#rate-limit-categories) |
+| `POST /runs/query` | `x-api-key` | 15 / 10 | 15 / 10 | [Run query (API)](#rate-limit-categories) |
+| `POST /runs/query` | `x-user-id` + IP | 300 / 10 | 300 / 10 | [Run query (User)](#rate-limit-categories) |
+| `/generate` | `x-api-key` | 30 / 3600 | 30 / 3600 | [Generation](#rate-limit-categories) |
+| `/generate` | `x-user-id` + IP | 30 / 3600 | 30 / 3600 | [Generation](#rate-limit-categories) |
+| `/commits` | `x-api-key` | 10000 / 60 | 2000 / 60 | [Commits](#rate-limit-categories) |
+| `/commits` | `x-user-id` + IP | 10000 / 60 | 2000 / 60 | [Commits](#rate-limit-categories) |
+| `DELETE /sessions` or `*/trigger` | `x-api-key` | 10 / 60 | 10 / 60 | [Deletion](#rate-limit-categories) |
+| `DELETE /sessions` or `*/trigger` | `x-user-id` + IP | 30 / 60 | 30 / 60 | [Deletion](#rate-limit-categories) |
+| `POST /runs` (single run ingest) | `x-api-key` | 2000 / 10 | 2000 / 10 | [Run ingest](#rate-limit-categories) |
+| `PATCH` containing `/runs` | `x-api-key` | 2000 / 10 | 2000 / 10 | [Run ingest](#rate-limit-categories) |
+| `POST /feedback` | `x-api-key` | 2000 / 10 | 2000 / 10 | [High throughput](#rate-limit-categories) |
+| `GET /runs/{uuid}` or `/api/v1/runs/{uuid}` | `x-api-key` | 30 / 60 | 30 / 60 | [Run lookup](#rate-limit-categories) |
+| `GET` containing `/examples` | `x-api-key` | 5000 / 60 | 5000 / 60 | [Examples](#rate-limit-categories) |
+| Any request with `x-api-key` | `x-api-key` | 1000 / 10 | 1000 / 10 | [Default (API key)](#rate-limit-categories) |
+| Any request with `x-user-id` | `x-user-id` + IP | 1000 / 10 | 1000 / 10 | [Default (User)](#rate-limit-categories) |
+| `/public/download` | IP | 5000 / 60 | 5000 / 60 | [Public download](#rate-limit-categories) |
+| `/runs/stats` | `x-api-key` | 1 / 10 | 20 / 10 | [Stats](#rate-limit-categories) |
+| All other IPs (catch-all) | IP | 100 / 60 | 100 / 60 | [Public (catch-all)](#rate-limit-categories) |
+
+## Rate limit categories
+
+Each row in the [endpoint limits](#endpoint-limits) table belongs to one of the following categories, which group endpoints by the kind of operation they serve.
+
+| Category | Covers |
+| --- | --- |
+| High throughput | General high-volume endpoints for core operations, such as authentication, metadata, and feedback. |
+| Repository | Repository and prompt management operations. |
+| Run ingest | Individual trace and run ingestion endpoints for observability. |
+| Charts | Chart generation and visualization endpoints. |
+| Multipart ingest | Bulk run ingestion through multipart upload for high-volume tracing. |
+| Run query (API) | Run queries authenticated with an API key. Limits are stricter for complex queries. |
+| Run query (User) | Run queries authenticated as a user. Limits are higher for interactive use. |
+| Generation | AI-powered code and content generation endpoints, limited to prevent abuse. |
+| Commits | Prompt versioning and commit operations. |
+| Deletion | Session deletion and workflow trigger operations. |
+| Run lookup | Retrieval of specific runs by UUID. |
+| Examples | Retrieval of dataset examples for few-shot prompting. |
+| Default (API key) | Fallback limit for authenticated API requests that match no specific pattern. |
+| Default (User) | Fallback limit for authenticated user requests that match no specific pattern. |
+| Public download | High-volume public download endpoints for shared resources. |
+| Stats | Run statistics and analytics endpoints. Limits differ by region. |
+| Public (catch-all) | Default limit for unauthenticated public access. |
+
+## See also
+
+- [Rate limits in Usage and billing](/langsmith/usage-and-billing#rate-limits): Plan-level trace limits and how to handle HTTP 429 responses.
+- [Usage limits](/langsmith/usage-and-billing#usage-limits): Monthly trace caps that your organization configures.
+- [Regions](/langsmith/cloud-regions): LangSmith Cloud regions and their API URLs.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/cloud-rate-limits.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
