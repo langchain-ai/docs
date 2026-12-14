@@ -720,11 +720,15 @@ deleted only when two independent checks agree that nothing uses it:
 - **Reference walk**: Starting from `src/docs.json` and the files Mintlify loads
   by convention, the script follows page links, snippet imports, asset paths,
   and code-sample snippet names. A `src/` path that a file outside `src/` names
-  also counts as used.
+  also counts as used. A quoted file name in a code sample, such as
+  `"audio.wav"`, counts as a use of the file with that name below the sample's
+  directory, because samples often build fixture paths at runtime.
 - **Mention search**: The script searches every other file in the repository
   for the candidate's repository path, site path, and published URL as plain
-  text. Any mention keeps the file and lists it under "Kept because another
-  file mentions it".
+  text. For a code sample, it also searches for the sample's snippet code, so a
+  hand-written snippet that copies the code keeps the sample. A kept sample
+  keeps the snippets it generates. Any match keeps the file and lists it under
+  "Kept because another file mentions it".
 
 ```bash
 make check-orphans   # report only
