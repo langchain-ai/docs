@@ -1,8 +1,8 @@
 # :remove-start:
 import os
 
-if not os.environ.get("OPENAI_API_KEY"):
-    print("[trace-deep-agents] Skipping (OPENAI_API_KEY required).")
+if not os.environ.get("ANTHROPIC_API_KEY"):
+    print("[trace-deep-agents] Skipping (ANTHROPIC_API_KEY required).")
     raise SystemExit(0)
 # :remove-end:
 
@@ -60,7 +60,7 @@ def yearly_balance_schedule(
 
 agent = create_deep_agent(
     # KEEP MODEL
-    model="openai:gpt-6.1-sol",
+    model="anthropic:claude-sonnet-4-6",
     tools=[compute_compound_interest, yearly_balance_schedule],
     system_prompt=(
         "You are a careful assistant. "
