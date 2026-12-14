@@ -266,14 +266,13 @@ agent = create_deep_agent(
 PY_GATEWAY_TAB = """import os
 
 from langchain_openai import ChatOpenAI
+from deepagents import create_deep_agent
 
 gateway_model = ChatOpenAI(
     model="anthropic/claude-sonnet-5",
     base_url="https://ai-gateway.vercel.sh/v1",
     api_key=os.environ["AI_GATEWAY_API_KEY"],
 )
-
-from deepagents import create_deep_agent
 
 agent = create_deep_agent(
     model=gateway_model,
@@ -290,6 +289,7 @@ const agent = createDeepAgent({
 """
 
 TS_GATEWAY_TAB = """import { ChatOpenAI } from "@langchain/openai";
+import { createDeepAgent } from "deepagents";
 
 const gatewayModel = new ChatOpenAI({
   model: "anthropic/claude-sonnet-5",
@@ -298,8 +298,6 @@ const gatewayModel = new ChatOpenAI({
     baseURL: "https://ai-gateway.vercel.sh/v1",
   },
 });
-
-import { createDeepAgent } from "deepagents";
 
 const agent = createDeepAgent({
   model: gatewayModel,
@@ -316,6 +314,62 @@ def test_gateway_tab_passes_a_model_object_python() -> None:
 def test_gateway_tab_passes_a_model_object_typescript() -> None:
     """The TypeScript tab builds the same model with `ChatOpenAI`."""
     assert _tab(_expand(TS_GATEWAY_SAMPLE, "ts"), GATEWAY_TAB) == TS_GATEWAY_TAB
+
+
+def test_gateway_tab_builds_the_model_after_multiline_imports_python() -> None:
+    """A parenthesized import with a trailing comment stays whole above the model."""
+    sample = (
+        "from deepagents import create_deep_agent\n"
+        "from langchain.agents.middleware import (\n"
+        "    TodoListMiddleware,\n"
+        ")  # [!code highlight]\n"
+        "\n"
+        "# Build the agent.\n"
+        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
+    )
+    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
+    assert tab is not None
+    assert tab.index(")  # [!code highlight]\n") < tab.index(
+        "gateway_model = ChatOpenAI("
+    )
+    assert tab.endswith(
+        ")\n\n# Build the agent.\nagent = create_deep_agent(model=gateway_model)\n"
+    )
+    compile(tab, "tab", "exec")
+
+
+def test_gateway_tab_builds_the_model_after_multiline_imports_typescript() -> None:
+    """A multi-line import with a trailing comment stays whole above the model."""
+    sample = (
+        'import { createDeepAgent } from "deepagents";\n'
+        "import {\n"
+        "  todoListMiddleware,\n"
+        '} from "langchain"; // [!code highlight]\n'
+        "\n"
+        'const agent = createDeepAgent({ model: "anthropic:claude-sonnet-5" });\n'
+    )
+    tab = _tab(_expand(sample, "ts"), GATEWAY_TAB)
+    assert tab is not None
+    assert tab.index('} from "langchain"; // [!code highlight]\n') < tab.index(
+        "const gatewayModel"
+    )
+    assert tab.endswith(
+        "});\n\nconst agent = createDeepAgent({ model: gatewayModel });\n"
+    )
+
+
+def test_gateway_tab_does_not_repeat_an_import_the_sample_has() -> None:
+    """A sample that already imports `os` keeps its one import."""
+    sample = (
+        "import os\n"
+        "from deepagents import create_deep_agent\n"
+        "\n"
+        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
+    )
+    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
+    assert tab is not None
+    assert tab.count("import os\n") == 1
+    assert tab.startswith("from langchain_openai import ChatOpenAI\nimport os\n")
 
 
 def test_gateway_tab_leaves_the_string_tabs_alone() -> None:

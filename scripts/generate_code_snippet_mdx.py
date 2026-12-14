@@ -72,20 +72,21 @@ DEEPAGENTS_TS_MODEL_KWARG_RE = re.compile(r'\bmodel\s*(?::|=)\s*"([^"]+)"')
 class ModelObject:
     """A model a tab builds itself, for a provider with no `provider:model` string.
 
-    `setup` is the code that defines `variable`. It leads the tab.
+    `imports` joins the snippet's opening imports, and `setup` defines
+    `variable` after them.
     """
 
     variable: str
+    imports: str
     setup: str
 
 
 VERCEL_AI_GATEWAY_PY = ModelObject(
     variable="gateway_model",
-    setup="""import os
+    imports="""import os
 
-from langchain_openai import ChatOpenAI
-
-gateway_model = ChatOpenAI(
+from langchain_openai import ChatOpenAI""",
+    setup="""gateway_model = ChatOpenAI(
     model="anthropic/claude-sonnet-5",
     base_url="https://ai-gateway.vercel.sh/v1",
     api_key=os.environ["AI_GATEWAY_API_KEY"],
@@ -94,9 +95,8 @@ gateway_model = ChatOpenAI(
 
 VERCEL_AI_GATEWAY_TS = ModelObject(
     variable="gatewayModel",
-    setup="""import { ChatOpenAI } from "@langchain/openai";
-
-const gatewayModel = new ChatOpenAI({
+    imports='import { ChatOpenAI } from "@langchain/openai";',
+    setup="""const gatewayModel = new ChatOpenAI({
   model: "anthropic/claude-sonnet-5",
   apiKey: process.env.AI_GATEWAY_API_KEY,
   configuration: {
@@ -156,6 +156,19 @@ CALLEE_NAME_RE = re.compile(r"(\w+)\s*$")
 # earlier step on the same page. Readers combine those steps into one script,
 # where a second `const` or a second import of the same name does not compile.
 TS_ASSIGNMENT_RE = re.compile(r"^(\w+)\s*=(?![=>])", re.MULTILINE)
+
+
+# One whole top-level import statement. A Python import continued with a
+# backslash does not match, so the setup never lands inside one.
+IMPORT_STATEMENT_RE = {
+    "python": re.compile(
+        r"(?:from [\w.]+ import|import) (?:\([^)]*\)|[^\n(\\]*)[ \t]*(?:#[^\n]*)?\n"
+    ),
+    "ts": re.compile(
+        r"""import (?:type )?(?:[\w*{}\s,$]+from\s+)?["'][^"'\n]+["'];?[^\n]*\n"""
+    ),
+}
+BLANK_OR_COMMENT_LINE_RE = re.compile(r"[ \t]*(?:(?:#|//)[^\n]*)?\n")
 
 
 def _enclosing_callee(text: str, pos: int) -> str:
@@ -220,20 +233,44 @@ def _continues_an_earlier_step(content: str) -> bool:
     )
 
 
+def _opening_imports_end(content: str, language: str) -> int:
+    """Return where the snippet's opening run of imports ends, or 0 without one."""
+    end = position = 0
+    while True:
+        if statement := IMPORT_STATEMENT_RE[language].match(content, position):
+            end = position = statement.end()
+        elif skipped := BLANK_OR_COMMENT_LINE_RE.match(content, position):
+            position = skipped.end()
+        else:
+            return end
+
+
 def _use_model_object(
     content: str,
     model_id_spans: list[tuple[int, int]],
     model: ModelObject,
     language: str,
 ) -> str:
-    """Pass `model` wherever the snippet had a model string, after setting it up."""
+    """Pass `model` wherever the snippet had a model string, after setting it up.
+
+    The setup follows the snippet's opening imports, so imports stay on top.
+    """
     code = content
     for start, end in reversed(model_id_spans):
         # The span covers the ID only; the quotes around it go too.
         code = _replace_span(code, start - 1, end + 1, model.variable)
     if language == "ts" and _continues_an_earlier_step(content):
         return code
-    return f"{model.setup}\n\n{code}"
+    # Model strings never sit in an import, so the offset holds for `code` too.
+    imports_end = _opening_imports_end(content, language)
+    own_imports, rest = code[:imports_end], code[imports_end:]
+    # Keep the blank lines the snippet had after its imports, and add one if none.
+    gap = "" if rest.startswith("\n") else "\n"
+    own_lines = own_imports.split("\n")
+    added = "\n".join(
+        line for line in model.imports.split("\n") if not line or line not in own_lines
+    ).strip()
+    return f"{added}\n{own_imports}\n{model.setup}\n{gap}{rest}"
 
 
 def _strip_codegroup_markers(content: str) -> tuple[str | None, str | None, str]:
