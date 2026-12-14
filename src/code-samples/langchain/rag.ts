@@ -107,30 +107,25 @@ const systemPrompt =
 let agent: any = createAgent({ model, tools, systemPrompt });
 // :snippet-end:
 
+// :remove-start:
+let finalState: any;
+// :remove-end:
+
 // :snippet-start: rag-run-agent-js
 const inputMessage = `What is the standard method for Task Decomposition?
 Once you get the answer, look up common extensions of that method.`;
 
 const agentInputs = { messages: [{ role: "user", content: inputMessage }] };
 
-const stream = await agent.streamEvents(agentInputs, { version: "v3" });
-await Promise.all([
-  (async () => {
-    for await (const message of stream.messages) {
-      for await (const token of message.text) {
-        process.stdout.write(token);
-      }
-    }
-  })(),
-  (async () => {
-    for await (const call of stream.toolCalls) {
-      console.log(`\nTool call: ${call.name}(${JSON.stringify(call.input)})`);
-      console.log(`Tool result: ${await call.output}`);
-    }
-  })(),
-]);
-
-let finalState = await stream.output;
+for await (const step of await agent.stream(agentInputs, {
+  streamMode: "values",
+})) {
+  const message = step.messages.at(-1);
+  console.log(`${message.type}: ${message.text}`);
+  // :remove-start:
+  finalState = step;
+  // :remove-end:
+}
 // :snippet-end:
 
 // :snippet-start: rag-create-chain-js
@@ -160,14 +155,15 @@ const chainInputs = {
   messages: [{ role: "user", content: chainInputMessage }],
 };
 
-const chainStream = await agent.streamEvents(chainInputs, { version: "v3" });
-for await (const message of chainStream.messages) {
-  for await (const token of message.text) {
-    process.stdout.write(token);
-  }
+for await (const step of await agent.stream(chainInputs, {
+  streamMode: "values",
+})) {
+  const message = step.messages.at(-1);
+  console.log(`${message.type}: ${message.text}`);
+  // :remove-start:
+  finalState = step;
+  // :remove-end:
 }
-
-finalState = await chainStream.output;
 // :snippet-end:
 
 // :snippet-start: rag-return-source-documents-js

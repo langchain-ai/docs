@@ -162,9 +162,8 @@ Support by model:
         title="Stream"
     >
         ```python
-        stream = model.stream_events(messages, version="v3")
-        for token in stream.text:
-            print(token, end="", flush=True)
+        for chunk in model.stream(messages):
+            print(chunk.text, end="")
         ```
 
         ```text
@@ -174,12 +173,14 @@ Support by model:
         To aggregate the full message from the stream:
 
         ```python
-        stream = model.stream_events(messages, version="v3")
-        full_message = stream.output
+        full = None
+        for chunk in model.stream(messages):
+            full = chunk if full is None else full + chunk
+        full
         ```
 
         ```python
-        AIMessage(content="J'aime la programmation.", id="run-b34faef0-882f-4869-a19c-ed2b856e6361")
+        AIMessageChunk(content="J'aime la programmation.", id="run-b34faef0-882f-4869-a19c-ed2b856e6361")
         ```
     </Accordion>
     <Accordion
@@ -189,9 +190,8 @@ Support by model:
         ai_msg = await model.ainvoke(messages)
 
         # stream
-        stream = await model.astream_events(messages, version="v3")
-        async for token in stream.text:
-            print(token, end="", flush=True)
+        async for chunk in model.astream(messages):
+            print(chunk.text, end="")
 
         # batch
         await model.abatch([messages])
@@ -839,14 +839,14 @@ Certain Claude models support an [effort](https://platform.claude.com/docs/en/bu
 <Info>
     **Model support**
 
-    Effort is generally available on Claude Opus 4.6 and Claude Opus 4.5. The `max` effort level is only supported on Claude Opus 4.6. The `xhigh` effort level is supported on Claude Opus 4.7. Anthropic may add or adjust model support over time—use the [Claude effort documentation](https://platform.claude.com/docs/en/build-with-claude/effort) as the source of truth.
+    Effort is generally available on Claude Opus 5.5, Claude Opus 4.6, and Claude Opus 4.5. Claude Opus 5.5 supports all five levels. Among earlier models, the `max` effort level is supported on Claude Opus 4.6 and the `xhigh` effort level on Claude Opus 4.7. Anthropic may add or adjust model support over time—use the [Claude effort documentation](https://platform.claude.com/docs/en/build-with-claude/effort) as the source of truth.
 </Info>
 
 ```python
 from langchain_anthropic import ChatAnthropic
 
 model = ChatAnthropic(
-    model="claude-opus-4-5-20251101",
+    model="claude-opus-5-5",
     effort="medium",  # Options: "max", "xhigh", "high", "medium", "low" [!code highlight]
 )
 
@@ -854,7 +854,7 @@ response = model.invoke("Analyze the trade-offs between microservices and monoli
 ```
 
 <Note>
-    Setting `effort` to `"high"` produces exactly the same behavior as omitting the parameter altogether.
+    Omitting `effort` uses the model's default level. Claude Opus 5.5 defaults to `"medium"`, and Claude Opus 4.6 and Claude Opus 4.5 default to `"high"`.
 </Note>
 
 `effort` is an alias for the standard [`reasoning_effort`](/oss/langchain/models#reasoning) parameter, at both construction and call time. If both are set, `effort` wins.
@@ -1085,13 +1085,12 @@ def retrieval_tool(query: str) -> list[dict]:
         "role": "user",
         "content": "How do I request vacation days?",
     }
-    stream = await agent.astream_events(
+    async for step in agent.astream(
         {"messages": [input_message]},
         config,
-        version="v3",
-    )
-    async for snapshot in stream.values:
-        snapshot["messages"][-1].pretty_print()
+        stream_mode="values",
+    ):
+        step["messages"][-1].pretty_print()
     ```
 </Accordion>
 
@@ -1178,7 +1177,7 @@ Pass `cache_control` as an invocation parameter to automatically cache all conte
 from langchain_anthropic import ChatAnthropic
 import requests
 
-model = ChatAnthropic(model="claude-sonnet-4-5")
+model = ChatAnthropic(model="claude-sonnet-5-5")
 
 # Pull LangChain readme
 get_response = requests.get(
@@ -1236,7 +1235,7 @@ import requests
 from langchain_anthropic import ChatAnthropic
 
 
-model = ChatAnthropic(model="claude-sonnet-4-5")
+model = ChatAnthropic(model="claude-sonnet-5-5")
 
 # Pull LangChain readme
 get_response = requests.get(
@@ -1825,7 +1824,7 @@ def weather_tool(location: str) -> str:
     return "Sunny and 75 degrees F."
 
 agent = create_agent(
-    model="anthropic:claude-sonnet-4-5",
+    model="anthropic:claude-sonnet-5-5",
     tools=[weather_tool],
     response_format=ProviderStrategy(Weather),  # [!code highlight]
 )
@@ -3178,9 +3177,10 @@ Message chunks containing token usage will be included during streaming by
 default:
 
 ```python
-stream = model.stream_events(messages, version="v3")
-full_message = stream.output
-full_message.usage_metadata
+full = None
+for chunk in model.stream(messages):
+    full = chunk if full is None else full + chunk
+full.usage_metadata
 ```
 
 ```python

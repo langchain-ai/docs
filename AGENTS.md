@@ -65,6 +65,45 @@ that apply to every task; a skill holds the procedure that only some tasks need,
 so skills link back here rather than restating these rules. See
 [`.agents/skills/README.md`](.agents/skills/README.md) for how to add one.
 
+Always follow `docs-team-voice` when writing prose, and run `docs-review` on
+your changes before committing.
+
+## Before you change a page
+
+### Do not guess
+
+Make a change only when the target page and the exact content are clear from
+the request, the existing docs, or the product source. When a request has more
+than one reasonable reading, or needs a product, legal, or launch decision, ask
+instead of implementing.
+
+### Read existing content first
+
+Before adding content, read the target page and its siblings in the same
+`src/docs.json` group.
+
+- Place new content where it fits the page's existing flow. Do not append it to
+  the end by default.
+- If the topic already exists elsewhere, extend that section or link to it. Do
+  not write a second copy. See `docs-restructure`.
+- Match the page's existing conventions for headings, callouts, and pointer
+  phrasing.
+
+### Fix the whole docs set, not one page
+
+A change is not done when the requested page is correct. Grep `src/` for the
+feature name and for every term, default, limit, or version the change touches.
+Then fix each page that now contradicts the change, links to a renamed anchor,
+or imports a changed snippet. Include those fixes in the same PR and list them
+in the PR description.
+
+### Keep private details out
+
+This repository and its CI logs are public. Do not write private source paths,
+code, flag names, or unreleased feature names into docs, commits, or PR text.
+See [Private evidence](.agents/skills/verify-against-source/SKILL.md#private-evidence)
+in `verify-against-source`.
+
 ## Project structure
 
 This project uses Mintlify for documentation. Key files: `src/docs.json` (navigation + site config), MDX files with YAML frontmatter for page metadata. When making multi-file docs changes, always update `src/docs.json` navigation and any redirect mappings. Custom CSS lives in `src/style.css`.
@@ -114,7 +153,7 @@ Product and menu names in `docs.json` do not match source directory names. Menu 
 
 Three menu items: No-code agents, Build, Deploy.
 
-The site home page (`src/index.mdx`) is not a menu item. The logo links to `/`. Deep Agents Code (`src/oss/deepagents/code/`) is also not a menu item; those pages remain at `/oss/deepagents/code/...`.
+The site home page (`src/index.mdx`) is not a menu item. The logo links to `/`. Deep Agents Code (`src/oss/deepagents/code/`) is also not a menu item; its pages stay at `/oss/deepagents/code/...` and are listed in a hidden Build tab (see below).
 
 #### Build
 
@@ -123,30 +162,31 @@ Two language dropdowns (Python, TypeScript) with the same 10 tabs each. Most con
 | Tab | Source | Groups |
 |-----|--------|--------|
 | Overview | `src/build-overview.mdx` | Single page |
-| Managed Deep Agents | `src/langsmith/managed-deep-agents*.mdx` | Get started, Agent definition (Channels), Build and deploy |
+| Managed Agents | `src/langsmith/managed-agents*.mdx`, `src/langsmith/build-an-agent.mdx` | Get started (Studio primary, then code), Agent capabilities (Channels), Build and deploy, Templates |
 | Deep Agents | `src/oss/deepagents/` | Get started, Deployment (Going to production), Execution environment, Context management, Delegation, Steering, Frontend (Patterns), Protocols |
 | LangChain | `src/oss/langchain/` | Get started, Core components, Middleware, Frontend (Patterns → Generative UI, Integrations), Advanced usage (Multi-agent), Agent development (Test), Production |
 | LangGraph | `src/oss/langgraph/` | Get started, Capabilities, Patterns, Build with the Graph API, Deployment, Frontend, Advanced (Build with the Functional API) |
 | OpenWiki | `src/oss/openwiki/` | Modes, Integrations, Search and link, Visualize, CLI reference, Customize, Providers, Automate updates, Changelog |
 | Integrations | `src/oss/python/integrations/` or `src/oss/javascript/integrations/` | Python: Popular Providers, Integrations by component. TypeScript: Popular Providers (OpenAI, Anthropic, Google, AWS, Microsoft), General integrations, RAG integrations |
-| Learn | `src/oss/` (various) | Tutorials (Managed Deep Agents, Deep Agents, LangChain, Multi-agent, LangGraph), Conceptual overviews, Additional resources. TypeScript adds LangChain Academy |
+| Learn | `src/oss/` (various) | Tutorials (Managed Agents, Deep Agents, LangChain, Multi-agent, LangGraph), Conceptual overviews, Additional resources. TypeScript adds LangChain Academy |
 | Reference | `src/oss/reference/` | Reference, Releases (Releases, Migration guides), Policies; short entry pages linking to reference.langchain.com |
 | Contribute | `src/oss/contributing/` | Contribute (Integrations) |
 
 Two Build tabs are not language-versioned in the usual way:
 
-- **Managed Deep Agents** lives in `src/langsmith/`, not `src/oss/`. Files named `managed-deep-agents*.mdx` emit only language-prefixed routes (`/langsmith/python/...` and `/langsmith/javascript/...`). The unversioned `/langsmith/managed-deep-agents*` URLs redirect to the Python routes via `docs.json`.
+- **Managed Agents** lives in `src/langsmith/`, not `src/oss/`. Files named `managed-agents*.mdx` emit only language-prefixed routes (`/langsmith/python/...` and `/langsmith/javascript/...`). The unversioned `/langsmith/managed-agents*` URLs redirect to the Python routes via `docs.json`. The Studio entry page (`build-an-agent.mdx`) is unversioned at `/langsmith/build-an-agent` and is listed in both language Get started groups. Present Studio as the primary build path unless a capability is code-only.
 - **OpenWiki** ships one set of pages at `/oss/openwiki/...` with no language split. Conditional fences resolve against the Python branch.
 
 #### Deploy
 
-Six tabs, all files flat in `src/langsmith/`:
+Seven tabs, all files flat in `src/langsmith/`:
 
 | Tab | Groups |
 |-----|--------|
 | Get started | Deployment components, Develop & test, Frameworks and platforms (Full-stack web apps), Reference (Agent Server API, Control Plane API, Related) |
 | Agent Server | Develop your application (Set up dependencies, Persistence), Capabilities (Assistants, Runs, Double-texting), How to build, Auth & access control (Custom auth tutorial), Server customization (Replace built-in backends, Extend the HTTP server, Headers and logging) |
 | Deploy to Cloud | Deployment guide, Reference |
+| Deploy to BYOC | Configure |
 | Deploy to Self-hosted | Configure, Reference |
 | Prompt & Context Hub | Prompts (Create and manage prompts, Connect to models), Context Hub, Tutorials |
 | Sandboxes | No groups |
@@ -157,11 +197,11 @@ The Get started tab's Reference group holds two OpenAPI-generated sections. See 
 
 | Menu item | Source | Groups |
 |-----------|--------|--------|
-| No-code agents | `src/langsmith/build-an-agent.mdx` (Studio tab), `src/langsmith/fleet/` (Fleet tab) | Studio: single page. Fleet: Get started, Configure, Tools and automation, Advanced, Additional resources |
+| No-code agents | `src/langsmith/fleet/` (Fleet tab) | Fleet: Get started, Configure, Tools and automation, Advanced, Additional resources |
 
-"No-code agents" holds two tabs: Studio, for building agents in Studio, and Fleet. The Fleet source directory and URLs still use `fleet`. The Studio build page also appears in the Agent Registry group through the `build-an-agent-link.mdx` stub, which points at `/langsmith/build-an-agent` with `url:` frontmatter.
+"No-code agents" holds Fleet only. Studio build docs live under Build → Managed Agents. The Fleet source directory and URLs still use `fleet`. The Studio build page also appears in the Agent Registry group through the `build-an-agent-link.mdx` stub, which points at `/langsmith/build-an-agent` with `url:` frontmatter.
 
-"Deep Agents Code" ships one set of pages at `/oss/deepagents/code/...` with no language split, even though it sits under `src/oss/deepagents/`. Conditional fences resolve against the Python branch. It is not listed in the product menus.
+"Deep Agents Code" ships one set of pages at `/oss/deepagents/code/...` with no language split, even though it sits under `src/oss/deepagents/`. Conditional fences resolve against the Python branch. It is not shown in the product menus: its pages are listed in a `"Deep Agents Code"` tab with `"hidden": true` and `"searchable": true` in both Build dropdowns, which keeps them out of the rendered navigation but in site search, the sitemap, and `llms.txt`. Add new Deep Agents Code pages to that tab in both dropdowns.
 
 ### AGENT IMPROVEMENT
 
@@ -210,7 +250,7 @@ Six tabs, all files flat in `src/langsmith/`:
 |-----|--------|
 | Overview | Hosting, Agent Registry |
 | Account | Billing & usage |
-| Cloud | Reference |
+| Cloud | Network, Reference |
 | BYOC | No groups |
 | Self-hosted | Get started by cloud provider, Deploy with Terraform (AWS, GCP, Azure), Install an instance (Additional features → Enable Sandboxes), Configure an instance, Connect external services, Platform auth & access control, SmithDB, Manage an instance, Self-hosted observability, Hybrid, Scripts, Reference |
 | Govern | Organization (Workspace setup), Users & access control, Tools, Auditing, Data & compliance, Additional resources (FAQ) |
@@ -231,17 +271,17 @@ Because nav names and directories diverge, use this to go from a file to its pla
 |--------|---------------|
 | `src/index.mdx` | Site home (`/`; not in product menus) |
 | `src/oss/deepagents/` (except `code/`) | Build → Deep Agents |
-| `src/oss/deepagents/code/` | Unlisted (`/oss/deepagents/code/...`; not in product menus) |
+| `src/oss/deepagents/code/` | Build → hidden Deep Agents Code tab (`/oss/deepagents/code/...`; not shown in product menus) |
 | `src/oss/langchain/` | Build → LangChain |
 | `src/oss/langgraph/` | Build → LangGraph |
 | `src/oss/openwiki/` | Build → OpenWiki |
 | `src/oss/{python,javascript}/integrations/` | Build → Integrations |
 | `src/oss/reference/` | Build → Reference |
 | `src/oss/contributing/` | Build → Contribute |
-| `src/langsmith/managed-deep-agents*.mdx` | Build → Managed Deep Agents |
+| `src/langsmith/managed-agents*.mdx` | Build → Managed Agents |
 | `src/langsmith/tool-gateway*.mdx` | Agent Governance → Tool Gateway |
 | `src/langsmith/fleet/` | Agent Runtime → No-code agents → Fleet |
-| `src/langsmith/build-an-agent.mdx` | Agent Runtime → No-code agents → Studio |
+| `src/langsmith/build-an-agent.mdx` | Build → Managed Agents (Get started) |
 | `src/langsmith/agent-registry.mdx`, `agent-environments.mdx`, `navigate-agents.mdx`, `create-an-agent.mdx`, `build-an-agent-link.mdx` (stub for `build-an-agent.mdx`), `deploy-to-agent-environment.mdx` | Agent Governance → LangSmith setup → Overview → Agent Registry |
 | `src/langsmith/*.mdx` (everything else) | Test, Deploy, Monitor, or LangSmith setup, depending on subject |
 
@@ -492,7 +532,7 @@ Capitalize a word when it refers to a **product or brand name**, or to a **named
 
 **Capitalize** product and brand names:
 
-- LangChain, LangGraph, LangSmith, Deep Agents, Fleet, Engine
+- LangChain, LangGraph, LangSmith, Deep Agents, Managed Agents, Fleet, Engine
 
 **Capitalize** named features of a product:
 
@@ -594,11 +634,11 @@ Notes:
 
 ### Refresh the MDA OAuth catalog
 
-The OAuth service table on `/langsmith/managed-deep-agents-connections` is generated by
+The OAuth service table on `/langsmith/managed-agents-connections` is generated by
 `scripts/refresh_mda_oauth_catalog.py`. The catalog is compiled into the `mda` binary, so the
 script reads it from the installed CLI and writes
 `src/snippets/langsmith/mda-oauth-catalog.mdx` (imported by
-`src/langsmith/managed-deep-agents-connections.mdx`).
+`src/langsmith/managed-agents-connections.mdx`).
 
 ```bash
 uv tool upgrade --pre managed-deepagents   # output reflects the locally installed version
@@ -615,7 +655,7 @@ Notes:
 
 ### Update the egress IP inventory
 
-The LangSmith and LangSmith Agent Server egress IP tables on `/langsmith/cloud` and
+The LangSmith and LangSmith Agent Server egress IP tables on `/langsmith/cloud-ip-allowlist` and
 `/langsmith/cloud-platform-features` are generated from
 `src/langsmith/egress-ip-addresses.json` by `scripts/generate_egress_ip_tables.py`. The JSON is
 also published as-is at `/langsmith/egress-ip-addresses.json` for customers to poll.
@@ -670,6 +710,48 @@ uv run python scripts/check_integration_repos.py --write --evidence /tmp/evidenc
 The weekly workflow `.github/workflows/check-integration-repos.yml` runs this with
 `--write` and opens or updates a standing **draft** PR on `chore/dead-integration-repos`.
 
+### Clean up orphaned files
+
+`scripts/check_orphaned_files.py` finds files under `src/` that nothing uses:
+images, videos, diagram sources, snippets, and code samples. Pages are out of
+scope, because removing a page needs a redirect and a judgment call. A file is
+deleted only when two independent checks agree that nothing uses it:
+
+- **Reference walk**: Starting from `src/docs.json` and the files Mintlify loads
+  by convention, the script follows page links, snippet imports, asset paths,
+  and code-sample snippet names. A `src/` path that a file outside `src/` names
+  also counts as used.
+- **Mention search**: The script searches every other file in the repository
+  for the candidate's repository path, site path, and published URL as plain
+  text. Any mention keeps the file and lists it under "Kept because another
+  file mentions it".
+
+```bash
+make check-orphans   # report only
+make clean-orphans   # delete what both checks agree on, then report what remains
+```
+
+Notes:
+
+- `make clean-orphans` never deletes a file with uncommitted changes, an
+  untracked file, or a file that either one uses. It also removes the
+  `src/code-samples/trace-links.json` entries for deleted code samples.
+- `make broken-links-with-anchors` does not catch every wrong deletion: it
+  misses video sources, snippet imports, and files that only a `.jsx` component
+  uses. The mention search covers those cases, so keep it.
+- To keep a file that nothing in the repository references, such as one an
+  outside site loads by URL, add a glob and a reason to
+  `scripts/data/orphan_exceptions.txt`.
+- "Unused code-sample snippets" lists snippet blocks no page imports in a
+  code sample that is otherwise in use. Remove the block's `:snippet-start:` and
+  `:snippet-end:` lines, run `make code-snippets`, then delete the stale MDX
+  file.
+
+The workflow `.github/workflows/check-orphaned-files.yml` runs `make clean-orphans`
+on manual dispatch and posts the report to the job summary. With `dry_run` off on
+`main`, it rebuilds `chore/orphaned-files-cleanup` from `main` and opens or
+updates a PR for review.
+
 ## Pre-commit linting
 
 Always run `make lint_prose` (Vale) before handing off or committing doc changes. CI blocks on it. Common offenders: em-dashes with surrounding spaces (` — ` → `—`, enforced by `LangChain.DashesSpaces`), terminology, style.
@@ -678,16 +760,30 @@ Scope to changed files for speed: `make lint_prose FILES="src/path/to/file.mdx"`
 
 The Vale version is pinned once, in `.mise.toml`. The `Makefile`, `scripts/install-vale.sh`, and the `lint-prose` workflow all read it from there, so local runs use the same engine as CI. Bump it only in `.mise.toml`. Do not hardcode a version in any of the three call sites.
 
-Also run `make broken-links-with-anchors` when adding or renaming links, pages, or nav entries.
+Also run the checks that match your change. CI runs the same ones.
+
+- `make broken-links-with-anchors`: when links, pages, anchors, or nav entries change.
+- `make test-code-samples`: when files under `src/code-samples/` change.
+- `make check-openapi`: when an OpenAPI spec changes.
+- `make check-cross-refs`: when `@[ClassName]` API links or `pipeline/preprocessors/link_map.py` change.
+- `uv run python scripts/check_removed_pages_redirects.py`: when a page moves or is deleted.
+- `make build`: confirms the pipeline still builds.
+
+After pushing, check the PR's CI and fix failures your change caused. If a failure also happens on `main`, note it in the PR description and do not block on it.
 
 ## Changelog / Release notes
 
 When extracting data from PRs or changelogs, use the "Release Note:" section in PR bodies, not PR titles. Always verify the data source format before processing.
 
+Do not add or rewrite changelog entries unless the request asks for one. Changelogs are written by automation or by the team that ships the release, so an entry added alongside a feature page duplicates or contradicts theirs. A docs PR for a new feature does not need a changelog entry. Fixing a link or anchor inside a changelog after a page rename is fine.
+
 ## Pull requests
 
+- Branch from the latest `main`
+- To change an open PR, push to its branch instead of opening a second PR. See `docs-edit`.
+- Reference the Linear issue with `Closes DOC-N` or `Refs DOC-N` when one exists
 - Explain the "why" of changes
-- Highlight areas needing careful review
+- Highlight areas needing careful review, including pages fixed outside the original scope
 - Disclose AI agent involvement as one plain sentence in the description, for example "Prepared with Claude Code."
 - Do not add a `🤖 Generated with [Claude Code]` badge or similar to PR descriptions or commit messages, and do not add a `Co-Authored-By` trailer for an AI agent to commits. This aligns with the `langster-safety` skill. The `check-pr-ai-attribution` workflow fails a PR whose description contains either one, and a ruleset on `main` blocks the Claude trailer.
 

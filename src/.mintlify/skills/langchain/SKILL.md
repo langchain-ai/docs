@@ -2,7 +2,7 @@
 name: langchain
 description: Build agents with a prebuilt architecture and integrations for any model or tool. Use when creating tool-calling agents, switching model providers, or adding structured output.
 license: MIT
-compatibility: Python 3.10+, Node.js 22+
+compatibility: Python 3.11+, Node.js 22+
 metadata:
   author: langchain-ai
   version: "1.0"
@@ -24,7 +24,7 @@ Use LangChain when you need to:
 ## When NOT to use
 
 - For complex multi-step workflows with custom control flow, use [LangGraph](https://docs.langchain.com/oss/langgraph/overview) instead
-- For a batteries-included agent with planning, subagents, and context management, use [Deep Agents](https://docs.langchain.com/oss/deepagents/overview) instead
+- For a batteries-included agent with planning, subagents, and context management, use [Deep Agents](https://docs.langchain.com/oss/python/deepagents/overview) instead
 - LangChain provides the **core building blocks**; LangGraph adds orchestration; Deep Agents adds high-level capabilities on top
 
 ## Install

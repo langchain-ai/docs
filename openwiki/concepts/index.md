@@ -1,4 +1,4 @@
 # Files
 
-- [Documentation Preprocessing](preprocessing.md) - Build-time Markdown and MDX transformations resolve scoped API references, attribute LangSmith CTAs, render language branches, and rewrite language-aware routes before Mintlify consumes the output. Covers ordering, validation, failure behavior, and focused regression checks.
-- [Versioning and Navigation](versioning.md) - Explains how source ownership, lifecycle navigation, and the documentation builder map authored files to public Python, JavaScript, and unversioned routes. Covers redirects, preprocessing, page-existence validation, and safe verification.
+- [Preprocessing and Generated Content](preprocessing.md) - Build-time processing turns source Markdown, language fences, links, snippets, code samples, and assets into deterministic language-aware documentation artifacts. Explains transformation order, generated-file boundaries, validation, failure behavior, and the commands that materialize output.
+- [Route and Versioning Model](versioning.md) - Explains how authored source, navigation, language-specific builds, unversioned products, and redirects combine to produce public documentation routes. Covers link rewriting, validation, and safe change workflows.

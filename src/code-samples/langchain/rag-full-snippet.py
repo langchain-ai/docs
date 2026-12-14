@@ -66,19 +66,14 @@ def build_rag_agent():
 # :snippet-start: rag-full-snippet-agent-run-py
 def run_rag_agent(agent_instance):
     query = "What is task decomposition?"
-    stream = agent_instance.stream_events(
+    for step in agent_instance.stream(
         {"messages": [{"role": "user", "content": query}]},
-        version="v3",
-    )
-    for kind, item in stream.interleave("messages", "tool_calls"):
-        if kind == "messages":
-            for token in item.text:
-                print(token, end="", flush=True)
-        elif kind == "tool_calls":
-            print(f"\nTool call: {item.tool_name}({item.input})")
-            print(f"Tool result: {item.output}")
+        stream_mode="values",
+        version="v2",
+    ):
+        step["data"]["messages"][-1].pretty_print()
 
-    return stream.output
+    return step["data"]
 
 
 # :snippet-end:
@@ -150,15 +145,14 @@ def build_rag_chain():
 # :snippet-start: rag-full-snippet-chain-run-py
 def run_rag_chain(agent_instance):
     query = "What is task decomposition?"
-    stream = agent_instance.stream_events(
+    for step in agent_instance.stream(
         {"messages": [{"role": "user", "content": query}]},
-        version="v3",
-    )
-    for message in stream.messages:
-        for token in message.text:
-            print(token, end="", flush=True)
+        stream_mode="values",
+        version="v2",
+    ):
+        step["data"]["messages"][-1].pretty_print()
 
-    return stream.output
+    return step["data"]
 
 
 # :snippet-end:

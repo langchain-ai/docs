@@ -5,7 +5,7 @@ description: Managed Deep Agent workflow that researches eligible product releas
 tags: [documentation, releases, managed-deep-agents, automation, linear, github]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-16T08:15:17.266Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-192dd6007b37a6bb76dc7586
     resource: repo://.github/workflows/sync-linear-issue-from-pr.yml
@@ -29,6 +29,8 @@ sources:
     resource: repo://docs-release-watch/skills/ship-docs-update/SKILL.md
   - id: openwiki-source-ded8a20999ec9d794fa86ab9
     resource: repo://docs-release-watch/tests/test_evidence.py
+  - id: openwiki-source-3a97dba0bbed7c037769844b
+    resource: repo://docs-release-watch/tools/docs_checkout.py
   - id: openwiki-source-e156e784c871fd69445c469b
     resource: repo://docs-release-watch/tools/docs_edit.py
   - id: openwiki-source-c7d8544c9a3ccf7d999db067
@@ -45,14 +47,14 @@ sources:
     resource: repo://docs-release-watch/tools/source.py
   - id: openwiki-source-eab62bc712c4650a5ee3e7d3
     resource: repo://scripts/sync_linear_issue_from_pr.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-16T08:15:17.266Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
 # Documentation Release Watch
 
 `docs-release-watch` is a Managed Deep Agent that turns verified documentation gaps in selected product releases into reviewable handoffs. It covers OpenWiki, Deep Agents Python, Deep Agents Code, and Deep Agents JS. It does **not** merge or publish documentation: delivery is one Linear issue and one draft PR per feature for human review.
 
-The workflow separates read-only release research from write-capable shipping. The remote issue and PR operations are not transactional, so an issue can remain without a PR when PR creation fails. The recovery path retries once from fresh documentation content, then records the failure on the open issue.
+The workflow separates read-only release research from write-capable shipping. Remote issue and PR operations are not transactional, so an issue can remain without a PR when PR creation fails. Recovery retries once from fresh documentation content, then records the failure on the open issue.
 
 ## Coverage and eligibility
 
@@ -96,7 +98,7 @@ flowchart TD
 
 Research loads the matching product skill, compares the eligible tag with the previous same-prefix tag where possible, filters changed files to the registered source prefixes, and confirms a candidate in tagged source. It calls `check_docs_coverage` with candidate symbols and concrete docs paths before setting `needs_docs: true`; current docs are read when coverage is missing or wording may be wrong. Release notes and durable memory are leads, not source evidence. A claim not supported by the diff and tagged source is skipped.
 
-If the report has no qualifying feature, the agent reports the outcome and creates neither issue nor PR. For each qualifying feature, phase 2 reads the docs repository `AGENTS.md` and every target file in the same run. Product skills also govern navigation and language-fence choices, such as changing `src/docs.json` for a new page and avoiding the other language fence. Shipping may use only a `needs_docs` feature from that report.
+If the report has no qualifying feature, the agent reports the outcome and creates neither issue nor PR. For each qualifying feature, phase 2 synchronizes a sandbox checkout of `langchain-ai/docs` to `origin/main`, reads the docs repository `AGENTS.md` and every target file in the same run, and edits only the required sections. Product skills govern navigation and language-fence choices, such as changing `src/docs.json` for a new page and avoiding the other language fence. Shipping may use only a `needs_docs` feature from that report.
 
 ## One-feature handoff and write safeguards
 
@@ -110,6 +112,8 @@ Both `create_linear_issue` and `create_draft_docs_pr` require non-empty `evidenc
 A Linear issue is created in the resolved team and assigned to the authenticated Linear viewer unless `LINEAR_ASSIGNEE_ID` names an active override. Its description receives product metadata, optional release metadata, and source attribution. HTTP, GraphQL, team, assignee, and creation failures are surfaced rather than silently treated as success.
 
 ### Edit preparation and draft creation
+
+The checkout tool clones the docs repository when needed; on later runs it fetches `origin/main`, hard-resets the checkout to `FETCH_HEAD`, and removes untracked files. It validates docs-relative paths, rejects traversal and `docs-release-watch/`, and lets the PR tool read `old_content` from `HEAD` and `new_content` from the working tree rather than passing whole pages through model arguments.
 
 The PR tool normalizes line endings and rejects missing or no-op file edits and paths under `docs-release-watch/`. For each target, it fetches the requested base branch (default `main`). New files require empty `old_content`; existing files require the exact previous content. When the supplied base is stale, it replays changed hunks only if each anchor is unique; ambiguous or missing hunks fail. Successful responses identify rebased paths.
 

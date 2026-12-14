@@ -1,11 +1,8 @@
 ---
 type: build integration
-title: NPM Snippet Components
-description: How committed snippets, generated code-sample MDX, local components, and allowlisted @langchain/docs-sandbox artifacts enter the documentation build. Covers ownership, language routing, overwrite precedence, failure behavior, and safe refreshes.
+title: NPM Snippet Overlay
+description: How the documentation package, the code-samples package, generated MDX, local components, and the npm overlay cooperate to produce reusable snippets. Covers prerequisites, ownership, language routing, precedence, refresh behavior, and failure modes.
 tags: [npm, snippets, jsx, documentation-build, mdx]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
 sources:
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
@@ -21,20 +18,19 @@ sources:
     resource: repo://pipeline/core/watcher.py
   - id: openwiki-source-560bf24db9566b97ee19e383
     resource: repo://scripts/generate_code_snippet_mdx.py
-  - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
-    resource: repo://src/docs.json
-  - id: openwiki-source-13bb4a68b3327e33785edf79
-    resource: repo://src/oss/langchain/frontend/branching-chat.mdx
-  - id: openwiki-source-1d8e4cd1c107f61094b773fd
-    resource: repo://src/oss/langchain/frontend/integrations/copilotkit.mdx
-  - id: openwiki-source-24e5f74f0f40e9bfd381871f
-    resource: repo://tests/unit_tests/test_builder.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+  - id: openwiki-source-2d6fb565fec243c560da8729
+    resource: repo://src/code-samples/package-lock.json
+  - id: openwiki-source-e0401fc6d5f2a13d30455bd9
+    resource: repo://src/code-samples/package.json
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-07T08:08:02.485Z
 ---
 
 ## Overview
 
-The repository has distinct ownership and lifecycle rules for reusable snippet content:
+Reusable examples have separate source-of-truth and lifecycle rules:
 
 | Kind | Source of truth | Build treatment | Language behavior |
 | --- | --- | --- | --- |
@@ -43,27 +39,36 @@ The repository has distinct ownership and lifecycle rules for reusable snippet c
 | Authored MDX snippet | A committed `.md` or `.mdx` file in `src/snippets/` | Preprocessed into a default and two language-specific copies | Imports are rewritten for Python or JavaScript pages |
 | Generated code-sample snippet | Generated `.mdx` under `src/snippets/code-samples/` from `src/code-samples/` | Thereafter handled as snippet MDX | Follows the MDX-snippet path, not the component path |
 
-The committed source files are the changeable inputs. `node_modules/` is the installed package state, and `build/` is disposable generated output. Component files are copied assets, not Markdown passed through `preprocess_markdown()`. MDX imports the public `/snippets/...` output path rather than importing the package directly.
+The committed source files are the changeable inputs. `node_modules/` and `src/code-samples/node_modules/` are installed dependency state; `build/`, `src/code-samples-generated/`, and generated code-sample MDX are disposable outputs. Component files are copied assets, not Markdown passed through `preprocess_markdown()`. MDX imports the public `/snippets/...` output path rather than importing the package directly.
+
+## Two npm installations, two responsibilities
+
+The repository root `package.json` is the documentation build's private manifest. It declares `@langchain/docs-sandbox` as `^0.0.24`; the root lockfile resolves `0.0.24` and records peer dependencies React `^18 || ^19` and Zod `^4.3.6`. `make build` runs root `npm install` before `PYTHONPATH="$(CURDIR)" uv run pipeline build`, so this installation supplies the package used by the overlay.
+
+`src/code-samples/package.json` is a separate ES-module package for executable samples. Its dependencies include the provider SDKs and LangChain packages used by those samples, and its lockfile pins the corresponding dependency graph. `make test-code-samples` conditionally runs `(cd src/code-samples && npm install --silent)` before invoking `scripts/test_code_samples.py`; `make code-snippets` only extracts and renders snippets and does not install this package. Keep these installs distinct: installing the code-samples package does not provide `@langchain/docs-sandbox`, and installing the root package does not install sample dependencies.
 
 ## Full-build flow and precedence
 
-`make build` runs `npm install` before `PYTHONPATH=$(CURDIR) uv run pipeline build`. The build command constructs a `DocumentationBuilder` for `src` and `build`, then calls `build_all()`. A full build removes any existing `build/`, creates Python and JavaScript routed documentation plus unversioned documentation families, copies shared files, and finally overlays the allowlisted npm artifacts. It does not generate `llms.txt` indexes.
+The build command constructs a `DocumentationBuilder` for `src` and `build`, then calls `build_all()`. A full build removes any existing `build/`, creates Python and JavaScript routed documentation plus unversioned documentation families, copies shared files, and finally overlays the allowlisted npm artifacts. It does not generate `llms.txt` indexes.
 
 ```mermaid
 flowchart TD
-    Install["npm install"] --> Package["Installed package dist"]
+    Install["root npm install"] --> Package["docs-sandbox dist"]
     Source["Committed src files"] --> Shared["Copy shared files"]
     Shared --> Overlay["Copy allowlisted npm artifacts"]
     Package --> Overlay
     Overlay --> Output["Disposable build tree"]
     Output --> Site["Documentation site"]
+    Samples["src/code-samples"] --> Extract["Extract marked regions"]
+    Extract --> Render["Render generated MDX"]
+    Render --> Source
 ```
 
-This diagram shows the full-build ordering: the npm overlay runs after shared-file copying, so a package artifact replaces a source-tree fallback at the same generated path.
+This diagram shows the two related paths: the code-sample generator creates source-tree MDX before the ordinary builder processes snippets, while the package overlay runs after shared-file copying and can replace a source-tree fallback.
 
-The builder treats `.jsx` and `.tsx` as direct-copy component extensions. Because paths containing `snippets` are shared, a local file such as `src/snippets/event-selection-graph.jsx` becomes `build/snippets/event-selection-graph.jsx` without an allowlist entry. This is the committed local-component path.
+The builder treats `.jsx` and `.tsx` as direct-copy component extensions. Because paths containing `snippets` are shared, a local file such as `src/snippets/event-selection-graph.jsx` becomes `build/snippets/event-selection-graph.jsx` without an allowlist entry.
 
-The npm integration is intentionally narrower. `package.json` declares `@langchain/docs-sandbox` as `^0.0.24`; the lockfile resolves `0.0.24`, with peer dependencies React `^18 || ^19` and Zod `^4.3.6`. `_copy_npm_snippets()` reads `node_modules/@langchain/docs-sandbox/dist/` and copies only these class-level mappings:
+The npm integration is intentionally narrower. `_copy_npm_snippets()` reads `node_modules/@langchain/docs-sandbox/dist/` and copies only these class-level mappings:
 
 | Package `dist/` artifact | Generated location | Consumer |
 | --- | --- | --- |
@@ -75,7 +80,7 @@ Publishing another file in the package does not expose it automatically. To add 
 
 ## Page consumption and component contracts
 
-Pages consume the emitted public paths:
+Pages consume emitted public paths:
 
 ```jsx
 import { PatternEmbed } from "/snippets/pattern-embed.jsx"
@@ -89,7 +94,7 @@ import { ExampleEmbed } from "/snippets/example-embed.jsx"
 <ExampleEmbed example="copilotkit" minHeight={700} />
 ```
 
-These patterns are represented in `branching-chat.mdx` and `integrations/copilotkit.mdx`. The identifiers and props are contracts of the installed component implementation, so verify supported values when upgrading the package. The root-level `ChatLangChainEmbed.js` has a separate consumption route: `src/docs.json` loads `/ChatLangChainEmbed.js` with `defer`, while the overlay supplies the generated root script.
+These patterns are represented in `branching-chat.mdx` and `integrations/copilotkit.mdx`. The identifiers and props are contracts of the installed component implementation, so verify supported values when upgrading the package. The root-level `ChatLangChainEmbed.js` has a separate route: `src/docs.json` loads `/ChatLangChainEmbed.js` with `defer`, while the overlay supplies the generated root script.
 
 ## Language routing: MDX versus components
 
@@ -99,7 +104,7 @@ Snippet Markdown is emitted in three forms: a Python-default copy at the origina
 
 ## Generated code samples are not npm components
 
-`make code-snippets` extracts marked regions from executable files under `src/code-samples/`, writes intermediates under `src/code-samples-generated/`, and renders MDX into `src/snippets/code-samples/`. The renderer documents that output directory, and the generated files then follow the ordinary language-aware MDX path. Change executable samples in `src/code-samples/`, not generated MDX; see [Code Sample Lifecycle](/openwiki/workflows/code-sample-lifecycle.md).
+`make code-snippets` creates `src/code-samples-generated/`, extracts marked regions from executable files under `src/code-samples/`, and renders the extracted files as MDX in `src/snippets/code-samples/`. The generated MDX then follows the ordinary language-aware snippet path; it is not a JSX or TSX npm component. Change executable samples in `src/code-samples/`, not generated MDX. `make update-code-sample-traces` additionally runs the samples with tracing and regenerates the snippets. See [Code Sample Lifecycle](/openwiki/workflows/code-sample-lifecycle.md).
 
 ## Failure and refresh behavior
 
@@ -109,18 +114,18 @@ The npm overlay is best-effort:
 - If an allowlisted artifact is absent, it warns and continues with the remaining mappings.
 - Therefore, a successful pipeline invocation does not prove that every package-provided component exists in `build/`.
 
-The development watcher rebuilds changed source paths through `build_file()`. It does not call `build_all()` and therefore does not rerun `_copy_npm_snippets()`. After installing or upgrading the package, or changing an allowlist, run a full build:
+The development watcher rebuilds changed source paths through `build_file()`. It does not call `build_all()` and therefore does not rerun `_copy_npm_snippets()`. After installing or upgrading the root package, or changing an allowlist, run a full build:
 
 ```bash
 make build
 ```
 
-For a missing package component, inspect the installed `dist/` filename, run the full build, and check the mapped output path and importing route. For a local component, check its source-relative `build/snippets/` path. Do not edit `node_modules/` or `build/`; installation and a full build replace those states.
+After changing executable samples, use `make code-snippets` to refresh generated MDX; use `make test-code-samples` first when validating sample behavior. For a missing package component, inspect the installed `dist/` filename, run the full build, and check the mapped output path and importing route. Do not edit `node_modules/`, `src/code-samples-generated/`, generated MDX, or `build/`; regeneration and installation replace those states.
 
 ## Tests and safe changes
 
 Focused builder tests verify that a local TSX snippet is copied and that language rewriting changes Markdown imports while preserving JSX imports and already language-scoped Markdown imports. There is currently no direct unit test for `_copy_npm_snippets()`.
 
-When changing npm artifacts, add coverage for the mapping output, overwrite precedence over a source-tree fallback, and both missing-directory and missing-artifact warnings. Keep this separate from MDX import-rewrite tests: the latter protect the intentional boundary between language-versioned Markdown snippets and shared JSX/TSX components.
+When changing npm artifacts, add coverage for the mapping output, overwrite precedence over a source-tree fallback, and both missing-directory and missing-artifact warnings. Keep this separate from MDX import-rewrite tests: the latter protect the intentional boundary between language-versioned Markdown snippets and shared JSX/TSX components. For code-sample changes, the operational check is `make test-code-samples`; the generated-output check is `make code-snippets`.
 
 For broader context, see [Build System Architecture](/openwiki/architecture/build-system.md), [Mintlify](/openwiki/integrations/mintlify.md), and [CLI Tools](/openwiki/operations/cli-tools.md).

@@ -175,18 +175,39 @@ jobs:
             echo '```'
           } > "$RUNNER_TEMP/pr-body.md"
 
+          # Dismiss approvals before pushing to an open PR: an approval covers the
+          # commit it was given on, and auto-merge would otherwise count it for
+          # this push. Robin re-reviews the new head and approves it again if it
+          # still passes its rule.
+          dismiss_approvals() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$1/reviews" \
+              --jq '.[] | select(.state == "APPROVED") | .id' |
+              while read -r review_id; do
+                gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$1/reviews/$review_id/dismissals" \
+                  -f event=DISMISS -f message="New commits pushed after this approval." >/dev/null
+              done
+          }
           git config --global user.name "github-actions[bot]"
           git config --global user.email "$BOT_EMAIL"
           git checkout -B "$BRANCH"
           git add -A -- "${STATE[@]}"
           git commit -m "docs(langsmith): weekly changelog for ${WEEK}"
-          git push --force origin "$BRANCH"
           # A rerun on the same day force-pushes the same branch, which already has a PR.
-          EXISTING="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          # --head matches the branch name in forks too; only take this repo's own PR.
+          EXISTING="$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')"
+          if [ -n "$EXISTING" ] && \
+            [ "$(gh pr view "$EXISTING" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
+            gh pr merge "$EXISTING" --disable-auto
+          fi
+          if [ -n "$EXISTING" ]; then
+            dismiss_approvals "$EXISTING"
+          fi
+          git push --force origin "$BRANCH"
           if [ -n "$EXISTING" ]; then
             gh pr edit "$EXISTING" --body-file "$RUNNER_TEMP/pr-body.md"
           else
             gh pr create --base main --head "$BRANCH" \
               --title "docs(langsmith): weekly changelog for ${WEEK}" \
               --body-file "$RUNNER_TEMP/pr-body.md"
+            gh pr merge "$BRANCH" --auto --squash
           fi

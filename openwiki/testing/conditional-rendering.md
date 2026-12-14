@@ -1,11 +1,11 @@
 ---
 type: testing guide
-title: Conditional Rendering Tests
+title: Conditional MDX Rendering Checks
 description: Test how validated :::python and :::js preprocessing produces Python and JavaScript content, route-specific pages, and language-scoped snippets. Use focused fence tests for structural failures and builder tests for emitted artifacts.
 tags: [testing, conditional-rendering, markdown-preprocessing, language-versioning]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-11-23T08:07:24.438Z
+    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
@@ -17,14 +17,18 @@ sources:
     resource: repo://pipeline/preprocessors/markdown_preprocessor.py
   - id: openwiki-source-3ae8d89866d72418f1bdab6b
     resource: repo://pipeline/preprocessors/utm_links.py
+  - id: openwiki-source-52856a28e771bf896fcb8ff8
+    resource: repo://scripts/check_code_blocks.py
   - id: openwiki-source-24e5f74f0f40e9bfd381871f
     resource: repo://tests/unit_tests/test_builder.py
+  - id: openwiki-source-d4d52ce6e86cae527552339b
+    resource: repo://tests/unit_tests/test_check_code_blocks.py
   - id: openwiki-source-f260e53bc2ed7f10cc38d28f
     resource: repo://tests/unit_tests/test_conditional_fences.py
-generated: { by: "openwiki/0.4.3", at: "2026-11-23T08:07:24.438Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
 ---
 
-# Conditional Rendering Tests
+# Conditional MDX Rendering Checks
 
 Conditional rendering lets one Markdown or MDX source produce Python and JavaScript variants. The test contract has two levels: the preprocessor validates conditional-fence structure and selects branch content; the builder applies that preprocessor while producing language-specific pages and snippets. Test both targets and assert both inclusion and exclusion—finding the selected text alone does not detect leakage from the other branch.
 
@@ -94,6 +98,22 @@ Escaped markers do not match the validator's unescaped line patterns and are not
 The renderer is not a structural Markdown parser. Its substitution matches a complete, non-escaped `:::<word>` opening plus a later eligible non-escaped close, preserves only matching `python` or `js` content, and removes a nonmatching supported block without normalizing blank lines. A complete block with a different word label is returned unchanged by the rendering replacement, but it must still satisfy the structural validator.
 
 Do not rely on regular Markdown code fences to shield conditional-looking text: fence state exists in the autolink and CTA scanners, whereas validation and conditional selection scan the whole input without that state. Escape markers in a code sample if they must remain inert. Nested conditional blocks are invalid input, rather than a first-close rendering convention; validation rejects the second opening before regex rendering begins.
+
+## Language-fenced code checks
+
+Conditional fences and ordinary code fences solve different problems. The conditional renderer chooses Markdown content; `scripts/check_code_blocks.py` checks the syntax of inline Python, JavaScript, and TypeScript code fences without executing them. It extracts backtick or tilde fences from changed `.mdx` files under `src/`, reports the source line of failures, and compares each block with the merge base so unchanged legacy examples do not fail a pull request. Python is parsed with `ast`; JavaScript and TypeScript are parsed with the TypeScript compiler. Placeholders, common install lines, and selected `...` elisions are normalized or retried deliberately, so those documentation conventions do not hide an unrelated syntax error.
+
+This checker does not validate `:::python`/`:::js` structure or decide which branch is emitted. Use it alongside the conditional-fence tests: a conditional fixture catches selection, escaping, malformed structure, and leakage, while the code-block checker catches malformed code inside the ordinary language fences carried by the source. JavaScript and TypeScript checks require the `typescript` package on `NODE_PATH`; the checker exits nonzero and prints a file/line diagnostic when a block still cannot parse.
+
+```bash
+uv run python scripts/check_code_blocks.py
+```
+
+For the focused unit coverage of extraction, line reporting, accepted documentation conventions, and Python/TypeScript syntax failures, run:
+
+```bash
+make test TEST_FILE=tests/unit_tests/test_check_code_blocks.py
+```
 
 ## Route-specific pages and generated artifacts
 
