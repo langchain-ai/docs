@@ -313,6 +313,60 @@
       { context: { userId: "user_123" } },
     );
     ```
+
+    ```ts Vercel AI Gateway
+    import * as z from "zod";
+    import { createAgent, tool, type ToolRuntime } from "langchain";
+    import { PostgresStore } from "@langchain/langgraph-checkpoint-postgres/store";
+    import { ChatOpenAI } from "@langchain/openai";
+    
+    const gatewayModel = new ChatOpenAI({
+      model: "anthropic/claude-sonnet-5",
+      apiKey: process.env.AI_GATEWAY_API_KEY,
+      configuration: {
+        baseURL: "https://ai-gateway.vercel.sh/v1",
+      },
+    });
+    
+    const DB_URI =
+      process.env.POSTGRES_URI ??
+      "postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable";
+    const store = PostgresStore.fromConnString(DB_URI);
+    await store.setup();
+    
+    const contextSchema = z.object({ userId: z.string() });
+    
+    await store.put(["users"], "user_123", {
+      name: "John Smith",
+      language: "English",
+    });
+    
+    const getUserInfo = tool(
+      async (_, runtime: ToolRuntime<unknown, z.infer<typeof contextSchema>>) => {
+        const userId = runtime.context.userId;
+        if (!userId) throw new Error("userId is required");
+        const userInfo = await runtime.store.get(["users"], userId);
+        return userInfo?.value ? JSON.stringify(userInfo.value) : "Unknown user";
+      },
+      {
+        name: "getUserInfo",
+        description: "Look up user info by userId from the store.",
+        schema: z.object({}),
+      },
+    );
+    
+    const agent = createAgent({
+      model: gatewayModel,
+      tools: [getUserInfo],
+      contextSchema,
+      store,
+    });
+    
+    await agent.invoke(
+      { messages: [{ role: "user", content: "look up user information" }] },
+      { context: { userId: "user_123" } },
+    );
+    ```
 </CodeGroup>
 
 <Card title="View example trace" icon="chart-line" href="https://smith.langchain.com/public/cd6f5d14-3c7e-4359-892b-facf5876e035/r" arrow horizontal>
