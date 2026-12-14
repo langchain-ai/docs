@@ -1,16 +1,22 @@
 ---
 type: operational maintenance guide
-title: Version Claim Maintenance
+title: Version Claims and Evidence
 description: Identify, validate, and refresh package and upstream-mirrored version requirements in authored documentation. Explains registry routing, automated numeric replacement, human review of surrounding requirements, exceptions, CI gates, and focused tests.
 tags: [version-claims, documentation, maintenance, ci, package-registries]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-21617d8a6b2b570989a7c900
     resource: repo://.github/workflows/check-version-claims.yml
   - id: openwiki-source-0976291f8216a4c7151f20a7
     resource: repo://.github/workflows/refresh-external-versions.yml
+  - id: openwiki-source-d282f31d82e34c26a1df41a1
+    resource: repo://docs-release-watch/instructions.md
+  - id: openwiki-source-6d70aabf6818feb460142a35
+    resource: repo://docs-release-watch/skills/release-research/SKILL.md
+  - id: openwiki-source-2b522af6f26794f2e71ccb4e
+    resource: repo://docs-release-watch/tools/products.py
   - id: openwiki-source-6b3ad04031a04803eb901844
     resource: repo://scripts/check_external_versions.py
   - id: openwiki-source-99b53585619b83f258314f8b
@@ -25,10 +31,10 @@ sources:
     resource: repo://tests/unit_tests/test_check_external_versions.py
   - id: openwiki-source-607673c5c40214b511f9e0a7
     resource: repo://tests/unit_tests/test_check_version_claims.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
-# Version Claim Maintenance
+# Version Claims and Evidence
 
 Version claims in authored documentation have two different owners and two different maintenance paths:
 
@@ -36,6 +42,12 @@ Version claims in authored documentation have two different owners and two diffe
 - **Mirrored requirements** restate a requirement owned by another project, such as the Codex CLI version required by a plugin. These are registered in `scripts/data/external_versions.yaml` and refreshed from the upstream GitHub source. The refresh can replace captured version digits, but a person must verify the surrounding requirement.
 
 The distinction prevents an updater from silently converting “the feature needs version X” into “use the latest version.”
+
+## Keep release evidence separate from version validation
+
+The release-watch tooling is a discovery and documentation workflow, not a substitute for source verification. `scripts/products.py`-style product configuration in `docs-release-watch/tools/products.py` separates feature documentation (`update_kind: "docs"`) from changelog maintenance, identifies the relevant repository and docs paths, and scopes shared release feeds with tag prefixes. For a feature-docs release, the runbook considers only the configured age window, then uses the release diff and tagged product source to confirm a user-facing API, flag, command, default, or behavior before proposing a docs change. Release notes and memory are leads rather than evidence; unsupported symbols, defaults, versions, and release behavior must be omitted.
+
+This boundary matters when a release introduces a version requirement: a tagged source can prove that the requirement or behavior exists, while the package checker can prove only that a literal `>=` or `==` release was published. Neither tool chooses the feature floor. Human review must connect the documented minimum to the feature evidence and check the final page wording.
 
 ## Choose the right maintenance path
 
@@ -157,3 +169,6 @@ After a parser or registry change, run the smallest relevant suite and then chec
 - [Adding Documentation Pages](/openwiki/operations/adding-pages.md)
 - [LangSmith OpenAPI Refresh](/openwiki/workflows/langsmith-openapi-refresh.md)
 - [Versioned Content](/openwiki/workflows/versioned-content.md)
+- [Agent Skills](/openwiki/operations/agent-skills.md)
+- [Release Watch](/openwiki/workflows/release-watch.md)
+- [Testing Overview](/openwiki/testing/test-overview.md)

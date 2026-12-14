@@ -3,14 +3,17 @@ type: contributor routing guide
 title: Repository Wiki Quickstart
 description: Route documentation, navigation, build, integration, sample, CI, and OpenWiki changes to their durable owner and smallest meaningful verification. Use this entry point before editing authored source or generated output.
 tags: [quickstart, documentation, routing, validation, automation]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-4d9cccca7700db7220ec055e
     resource: repo://.github/workflows/_test.yml
+  - id: openwiki-source-cd8ce4cab6d5813e24c657a0
+    resource: repo://.github/workflows/check-orphaned-files.yml
   - id: openwiki-source-164e2da859b5277df81c7d94
     resource: repo://.github/workflows/ci.yml
+  - id: openwiki-source-6d4b4e707b8d60b6ccfa3425
+    resource: repo://.github/workflows/openwiki-update.yml
+  - id: openwiki-source-ab1fde575d4a62f46a1ec45c
+    resource: repo://.robin/auto-approve-rules/openwiki-update.md
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
   - id: openwiki-source-012f2c78e3b1446dfc35803f
@@ -21,7 +24,10 @@ sources:
     resource: repo://pyproject.toml
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-14T08:08:11.236Z
 ---
 
 # Repository Wiki Quickstart
@@ -39,6 +45,7 @@ Use this page as the routing entry point. Find the durable owner first, edit aut
 | OpenAPI or endpoint reference | committed specification or refresh workflow | [Reference docs](/openwiki/integrations/reference-docs.md) and [Mintlify](/openwiki/integrations/mintlify.md) | `make check-openapi` for the committed Agent Server input |
 | Runnable sample or displayed snippet | `src/code-samples/` (derived trees are outputs) | [Code sample lifecycle](/openwiki/workflows/code-sample-lifecycle.md) and [NPM snippet overlay](/openwiki/integrations/npm-snippets.md) | execute the sample, then `make code-snippets` |
 | Workflow, CI gate, preview, scheduled writer, or secret-bearing integration | `.github/workflows/`, invoked command, and focused tests | [GitHub Actions](/openwiki/integrations/github-actions.md) | reproduce the invoked local target where possible; preserve credential boundaries |
+| Unused source-file cleanup | `scripts/check_orphaned_files.py`, `src/`, and exceptions data | [CLI tools](/openwiki/operations/cli-tools.md) and [GitHub Actions](/openwiki/integrations/github-actions.md) | `make check-orphans`; use `make clean-orphans` only after reviewing its deletions |
 | Release coverage or evidence-driven handoff | `docs-release-watch/`, product skill, schedule, and guarded tools | [Release watch](/openwiki/workflows/release-watch.md) and [LangSmith agent documentation](/openwiki/workflows/langsmith-agent-documentation.md) | release-watch evidence tests |
 | Local install, build, watch, or preview | `Makefile`, `pipeline`, and source content | [Local development](/openwiki/workflows/local-development.md) and [CLI tools](/openwiki/operations/cli-tools.md) | `make build` or `make dev` |
 | OpenWiki page or claim | `openwiki/` page and cited repository evidence | [Source map](/openwiki/architecture/source-map.md) | verify cited paths and submit the complete Claim set |
@@ -78,14 +85,15 @@ Task-specific procedures live in `.agents/skills/`; `make skills` links them int
 - **OpenAPI:** use `make check-openapi`; it validates the built Agent Server specification, not every deployment-generated API page.
 - **Samples and snippets:** run `make test-code-samples FILES="src/code-samples/..."`, then `make code-snippets`. Credentialed CI may provide services unavailable locally.
 - **Generated files:** regenerate from the owning input and review the diff. CI rejects provider-overview drift except for documented automation bypasses.
+- **Orphan candidates:** start with `make check-orphans`, which reports unused non-page files. `make clean-orphans` applies the safe deletions; inspect the report and retain externally linked files through `scripts/data/orphan_exceptions.txt` when needed.
 
-Core CI runs on pushes to `main`, pull requests, and manual dispatch. It invokes reusable test, lint, and documentation-link jobs and separately checks conflict markers, source cross-references, integration URL schemes, and generated provider-overview drift. [Testing overview](/openwiki/testing/test-overview.md) maps checks to failure boundaries; [GitHub Actions](/openwiki/integrations/github-actions.md) explains triggers, secrets, previews, and scheduled writers.
+Core CI runs on pushes to `main`, pull requests, and manual dispatch. It invokes reusable test, lint, and documentation-link jobs and separately checks conflict markers, source cross-references, integration URL schemes, and generated provider-overview drift. The separate orphan-cleanup workflow is manual-only, defaults to a dry run, uploads its report, and can force-update a standing cleanup PR only after a non-dry-run on `main` finds changes. [Testing overview](/openwiki/testing/test-overview.md) maps checks to failure boundaries; [GitHub Actions](/openwiki/integrations/github-actions.md) explains triggers, secrets, previews, scheduled writers, and cleanup boundaries.
 
 For the normal local loop, use `make install`, `make build`, and `make dev`; `make dev` builds, watches `src/`, and serves `build/` through Mintlify. The Python `docs` CLI is declared as `docs = "pipeline.cli:main"`; Make's site checks invoke the separate Mintlify `mint` CLI. A full build is safer after navigation, deletion, shared-file, package, or cross-file changes because incremental watching has narrower output coverage.
 
 ## OpenWiki maintenance
 
-Keep this page as a routing map: link to durable owner pages instead of copying their procedures. When ownership, navigation, workflows, commands, or the planned wiki hierarchy changes, refresh the map and verify every link and cited path. The OpenWiki update workflow runs manually or weekly on Monday, executes `openwiki code --update --print` with full history, and proposes changes through the `openwiki/update` pull request; it does not make generated updates an excuse to edit source artifacts directly.
+Keep this page as a routing map: link to durable owner pages instead of copying their procedures. When ownership, navigation, workflows, commands, or the planned wiki hierarchy changes, refresh the map and verify every link and cited path. The OpenWiki update workflow runs weekly on Monday or by manual dispatch, checks out full history, executes `openwiki code --update --print`, and proposes changes through the `openwiki/update` pull request. Robin may auto-approve only when the author, branch, changed-file scope, completion state, and secret scan all match the rule; otherwise require human review. OpenWiki pages are an evidence index for agents, not published docs, and generated state under `openwiki/.claims/` is not a review surface beyond secret checks.
 
 ## Continue by domain
 

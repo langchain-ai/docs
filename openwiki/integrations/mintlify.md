@@ -3,6 +3,9 @@ type: integration
 title: Mintlify Integration
 description: Mintlify renders the generated documentation tree and creates deployment-time artifacts for docs.langchain.com. This page maps authored configuration, pipeline output, navigation and redirects, validation, OpenAPI routes, previews, and deployed-site checks.
 tags: [mintlify, documentation, navigation, openapi, deployment]
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
@@ -37,9 +40,6 @@ sources:
   - id: openwiki-source-38d325b9c51f3c8dfd528917
     resource: repo://tests/unit_tests/test_filter_mint_broken_links.py
 generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
 ---
 
 # Mintlify Integration

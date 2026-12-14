@@ -1,8 +1,11 @@
 ---
 type: operations reference
-title: Repository CLI and Make Targets
+title: CLI and Make Operations
 description: Practical reference for the repository's Python documentation CLI, Make targets, Mintlify boundaries, prerequisites, generated outputs, and focused validation workflows.
 tags: [cli, make, documentation, code-samples, operations]
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-5c124605ed6e394bffee862c
     resource: repo://.github/workflows/_check-links.yml
@@ -26,10 +29,14 @@ sources:
     resource: repo://pipeline/tools/links.py
   - id: openwiki-source-05ccef8d4cf1698187f20464
     resource: repo://pyproject.toml
+  - id: openwiki-source-0a0a6c8d7a88288e6b6b9b5b
+    resource: repo://scripts/check_cross_refs.py
   - id: openwiki-source-7c3064080adf2cb0048e51fc
     resource: repo://scripts/check_llms_urls.py
   - id: openwiki-source-819e9af046c9d9b8116a3da7
     resource: repo://scripts/check_onboarding_models.py
+  - id: openwiki-source-ecf9f0c64b7f678a57d15229
+    resource: repo://scripts/check_orphaned_files.py
   - id: openwiki-source-2654e40275744504b4ca7e2b
     resource: repo://scripts/code_sample_tracing.py
   - id: openwiki-source-fd0cb9d6fca56bf4963559e9
@@ -50,13 +57,10 @@ sources:
     resource: repo://tests/unit_tests/test_builder.py
   - id: openwiki-source-eed181414ab9190a75c7447b
     resource: repo://tests/unit_tests/tools/test_move_files.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
-# Repository CLI and Make Targets
+# CLI and Make Operations
 
 Author in `src/`, not `build/`. `build/` is disposable generated Mintlify input: a full build removes it before recreating site output. Run commands at the repository root unless a target explicitly changes directory. Mint operations should run from `build/`; running Mint from the checkout root can make it parse unrelated files such as `.venv`.
 
@@ -137,7 +141,9 @@ The Mint checks intentionally start from generated output. `build` is phony, and
 
 `make check-legacy-links` is a source policy check, not a Mint check. It scans authored `.md` and `.mdx` under `src/`, rejects configured retired documentation hosts, permits the Helm repository exception, and directs authors to relative docs routes or `https://reference.langchain.com/`.
 
-`make check-cross-refs` is separate again: it validates authored `@[ref]` references against the source link map. For deployed indexes, `python3 scripts/check_llms_urls.py [--base-url URL]` crawls root and nested `llms.txt` indexes, compares reachable pages with the served sitemap, and exits 1 for sitemap URLs absent from the index. It checks the served site rather than local `build/`.
+`make check-cross-refs` is separate again: it validates authored `@[ref]` references against the source link map. It scans `.md` and `.mdx` below `src/`, ignores generated code-sample snippets and `node_modules`, and applies Python/JavaScript scope rules from conditional fences; unresolved references exit 1. For deployed indexes, `python3 scripts/check_llms_urls.py [--base-url URL]` crawls root and nested `llms.txt` indexes, compares reachable pages with the served sitemap, and exits 1 for sitemap URLs absent from the index. It checks the served site rather than local `build/`.
+
+`make check-orphans` is an authored-source hygiene check, not a generated-site check. It walks references starting from `src/docs.json` and conventional Mintlify roots, follows page links, assets, snippet imports, and code-sample markers, then performs an independent plain-text mention check. Pages are deliberately excluded, and uncommitted or untracked files are protected. Use `make clean-orphans` only after reviewing the report: its `--fix` mode deletes files classified as safely deletable, while retaining files mentioned elsewhere and reporting unused generated snippets whose source marker must be removed before regeneration.
 
 ## Formatting, prose, and tests
 

@@ -3,9 +3,6 @@ type: automated documentation workflow
 title: Documentation Release Watch
 description: Managed Deep Agent workflow that researches eligible product releases and prepares evidence-backed, one-feature documentation handoffs. It covers release selection, guarded Linear and draft-PR delivery, recovery, and label-gated GitHub-to-Linear lifecycle synchronization.
 tags: [documentation, releases, managed-deep-agents, automation, linear, github]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-192dd6007b37a6bb76dc7586
     resource: repo://.github/workflows/sync-linear-issue-from-pr.yml
@@ -47,94 +44,103 @@ sources:
     resource: repo://docs-release-watch/tools/source.py
   - id: openwiki-source-eab62bc712c4650a5ee3e7d3
     resource: repo://scripts/sync_linear_issue_from_pr.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-14T08:08:11.236Z
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
 # Documentation Release Watch
 
-`docs-release-watch` is a Managed Deep Agent that turns verified documentation gaps in selected product releases into reviewable handoffs. It covers OpenWiki, Deep Agents Python, Deep Agents Code, and Deep Agents JS. It does **not** merge or publish documentation: delivery is one Linear issue and one draft PR per feature for human review.
+`docs-release-watch` is a Managed Deep Agent that turns verified release changes into reviewable documentation handoffs. Feature-doc coverage includes OpenWiki, Deep Agents Python, Deep Agents Code, and Deep Agents JS; changelog coverage also includes Managed Agents, LangChain Python and JS, LangGraph Python and JS, and Deep Agents changelogs. It does **not** merge or publish documentation: delivery is draft-only and remains subject to human review.
 
-The workflow separates read-only release research from write-capable shipping. Remote issue and PR operations are not transactional, so an issue can remain without a PR when PR creation fails. Recovery retries once from fresh documentation content, then records the failure on the open issue.
+The workflow has separate read-only research and write-capable shipping trust boundaries. Remote issue and PR operations are not transactional, so an issue can remain without a PR when PR creation fails. Recovery retries once from fresh documentation content, then records the failure on the open issue.
 
-## Coverage and eligibility
+## Registry and release eligibility
 
-The product registry is the release-watch boundary. It assigns each product an upstream repository, documentation paths and exclusions, release-tag filter, source-diff prefixes, language scope, product skill, and product-specific tracking memory.
+The product registry is the coverage boundary. Each entry assigns a product key, upstream and docs repositories, skill, update kind, tag prefix or regex, source prefixes, language scope, docs paths, and product-specific memory file. The feature-doc products are:
 
-| Product key | Upstream repository and tag filter | Documentation boundary | Language scope |
+| Product key | Upstream and tag filter | Documentation boundary | Language scope |
 | --- | --- | --- | --- |
 | `openwiki` | `langchain-ai/openwiki`; any tag | `src/oss/openwiki/` | Shared |
 | `deepagents` | `langchain-ai/deepagents`; `deepagents==` | `src/oss/deepagents/`, excluding `code/` | Python |
 | `deepagents-code` | `langchain-ai/deepagents`; `deepagents-code==` | `src/oss/deepagents/code/` | Shared |
 | `deepagentsjs` | `langchain-ai/deepagentsjs`; `deepagents@` | `src/oss/deepagents/`, excluding `code/` | JavaScript |
 
-The product key, rather than a repository name or release notes, determines scope. This matters for the multi-package Deep Agents release feeds. Product skills identify user-facing APIs, commands, configuration, integrations, and behavioral changes as documentation candidates; internal refactors, dependency-only changes, and behavior-neutral fixes are normally skipped.
+Changelog products use the registry's changelog path and format: `managed-agents`, `langchain`, `langchainjs`, `langgraph`, `langgraphjs`, `deepagents-changelog`, and `deepagentsjs-changelog`. Shared feeds are always disambiguated by product key plus tag prefix or regex; a repository name alone is not sufficient.
 
-`get_eligible_release` fetches up to 100 GitHub releases, excludes drafts and prereleases, filters by the registered tag prefix, and selects the newest release published 7–30 days before the current UTC time. It returns the preceding eligible release when present. The bounded window prevents old-history backfills; if no candidate is eligible, there is no handoff.
+`get_eligible_release` fetches up to 100 GitHub releases, excludes drafts and prereleases, applies the registered prefix and optional regex, and keeps releases published between the minimum and maximum ages. Feature-doc products default to 7–30 days and choose the newest candidate, with the preceding same-prefix candidate available for comparison. Changelog products use their configured minimum age (currently one day) and choose the oldest candidate in the window, returning the candidates oldest-first so already-documented or chore-only versions do not stall progress. No candidate means no handoff.
 
-## Evidence-first two-phase workflow
+## Research: evidence before action
 
-The main agent uses the shipping model and has both read and write tools. Its `release-research` subagent uses the read-tool set only: product listing, release selection and notes/diffs, tagged source reads, docs reads, and coverage checks. It cannot create Linear issues or PRs. The agent description and operating instructions require the subagent report before either write tool is called.
+The main agent has both read and write tools, while `release-research` has only read tools: product listing, release selection and notes/diffs, tagged source reads, docs reads, and coverage checks. The subagent cannot create Linear issues or PRs, and the agent description and instructions require its report before either write tool is called. For feature docs it returns a JSON feature list; for changelog products it returns one curated version entry, `needs_changelog`, skipped candidates, and evidence.
 
 ```mermaid
 flowchart TD
   Start["Schedule or manual product request"] --> Memory["Read tracking memory"]
   Memory --> Research["Read-only release-research subagent"]
-  Research --> Select["Select release in 7 to 30 day window"]
-  Select --> Diff["Compare tags and confirm tagged source"]
-  Diff --> Coverage["Check concrete current docs"]
-  Coverage --> Gate{"Feature needs docs and is untracked"}
-  Gate -->|"no"| Stop["Report outcome and stop"]
-  Gate -->|"yes"| Base["Read docs AGENTS.md and target files"]
-  Base --> Issue["Create one evidence-backed Linear issue"]
-  Issue --> Draft["Create one evidence-backed draft PR"]
-  Draft --> Record["Record returned URLs in product memory"]
-  Draft --> Event["Labeled GitHub PR lifecycle event"]
-  Event --> SyncGate{"Same repo and Closes DOC-N"}
-  SyncGate -->|"yes"| Linear["GitHub Actions synchronizes Linear status"]
-  SyncGate -->|"no"| Skip["No lifecycle update"]
+  Research --> Kind{"Docs feature or changelog"}
+  Kind -->|"Docs"| SelectDocs["Select newest release in 7 to 30 day window"]
+  Kind -->|"Changelog"| SelectChange["Walk configured window oldest-first"]
+  SelectDocs --> Diff["Compare same-prefix tags"]
+  Diff --> Source["Confirm changed behavior in tagged source"]
+  Source --> Coverage["Check concrete current docs coverage"]
+  Coverage --> GateDocs{"needs_docs and untracked"}
+  SelectChange --> Existing["Check version in changelog"]
+  Existing --> GateChange{"needs_changelog"}
+  GateDocs -->|"no"| Stop["Report outcome and stop"]
+  GateChange -->|"no"| Stop
+  GateDocs -->|"yes"| ShipDocs["Ship one feature"]
+  GateChange -->|"yes"| ShipChange["Ship one version"]
+  ShipDocs --> Issue["Create evidence-backed Linear issue"]
+  ShipChange --> Issue
+  Issue --> Draft["Create evidence-backed draft PR"]
+  Draft --> MemoryWrite["Record URLs or skipped version"]
+  Draft --> Label["Apply release-watch-agent label"]
+  Label --> Sync["Label-gated PR-to-Linear synchronization"]
 ```
 
-*This flow shows the research gate, guarded handoff, recovery boundary, and separate PR-to-Linear synchronization path.*
+*This diagram shows the two phases: read-only research produces the gate, then the main agent performs guarded delivery and records the result.*
 
-Research loads the matching product skill, compares the eligible tag with the previous same-prefix tag where possible, filters changed files to the registered source prefixes, and confirms a candidate in tagged source. It calls `check_docs_coverage` with candidate symbols and concrete docs paths before setting `needs_docs: true`; current docs are read when coverage is missing or wording may be wrong. Release notes and durable memory are leads, not source evidence. A claim not supported by the diff and tagged source is skipped.
+Research compares the eligible tag with the previous same-prefix tag when possible, scopes changed files to configured source prefixes, and treats release notes as secondary leads. For feature docs it confirms a candidate API, command, flag, default, or behavior in tagged source, calls `check_docs_coverage` with concrete docs paths, and reads current docs when coverage is missing or wording may be wrong. A feature not supported by the diff and tagged source is skipped. Changelog research walks candidates oldest-first and calls `check_changelog_has_version` before deciding whether a version is already represented.
 
-If the report has no qualifying feature, the agent reports the outcome and creates neither issue nor PR. For each qualifying feature, phase 2 synchronizes a sandbox checkout of `langchain-ai/docs` to `origin/main`, reads the docs repository `AGENTS.md` and every target file in the same run, and edits only the required sections. Product skills govern navigation and language-fence choices, such as changing `src/docs.json` for a new page and avoiding the other language fence. Shipping may use only a `needs_docs` feature from that report.
+## Phase 2: one-feature or one-version delivery
 
-## One-feature handoff and write safeguards
+For feature docs, ship only a report item with `needs_docs: true`: one focused branch, one Linear issue, and one draft PR. A release with multiple features is processed in separate invocations. Changelog products use one version, one issue, and one draft PR; skipped versions are recorded in cold memory even when nothing ships. In both cases, the docs checkout is synchronized first, `/workspace/docs/AGENTS.md` and every target file are read in the same run, and edits are surgical. Product language guidance is Python-only, JavaScript-only, or shared as configured.
 
-<!-- openwiki: broken internal link [<issue url>] file "<issue url>" does not exist. Fix the href or restore the target, then delete this comment. -->
-The shipping skill requires one feature, one focused branch, one Linear issue, and one draft PR. A multi-feature release is processed in separate invocations. It also requires the PR body to carry `Closes [DOC-N](<issue url>)` under `## Linear`; this is an operating precondition, not a condition enforced by `create_draft_docs_pr` itself.
+Both `create_linear_issue` and `create_draft_docs_pr` require non-empty `evidence_json` naming the upstream repository and release tag plus a cited path with a symbol or exact quote. Each citation is fetched and checked against the tagged source, and a **Source evidence** section is appended when absent. A Linear issue is created in the resolved team and assigned to the authenticated Linear viewer unless an active `LINEAR_ASSIGNEE_ID` override is configured; HTTP, GraphQL, team, assignee, and creation failures surface as errors.
 
-### Evidence and Linear issues
+```mermaid
+flowchart TD
+  IssueCreated["Linear issue created"] --> PRAttempt["Create draft PR"]
+  PRAttempt --> PRSuccess{"Tool returns PR URL"}
+  PRSuccess -->|"yes"| ApplyLabel["Apply release-watch-agent label"]
+  PRSuccess -->|"no"| Refresh["Reset checkout and re-read target files"]
+  Refresh --> Reedit["Reapply the same surgical edits"]
+  Reedit --> Retry["Retry draft PR once"]
+  Retry --> RetrySuccess{"Tool returns PR URL"}
+  RetrySuccess -->|"yes"| ApplyLabel
+  RetrySuccess -->|"no"| Annotate["Annotate open DOC issue with Ship failure"]
+  Annotate --> Report["Report failure; do not claim delivery"]
+  ApplyLabel --> Lifecycle["Human review lifecycle"]
+```
 
-Both `create_linear_issue` and `create_draft_docs_pr` require non-empty `evidence_json`: an upstream owner/repository, release tag, and source paths with a symbol or quote. They verify every citation against the tagged upstream file and add a **Source evidence** section if the supplied body lacks one. Symbols are preferred; quotes must be exact contiguous source substrings.
+*This recovery flow shows the non-transactional boundary after issue creation and the single fresh-checkout retry.*
 
-A Linear issue is created in the resolved team and assigned to the authenticated Linear viewer unless `LINEAR_ASSIGNEE_ID` names an active override. Its description receives product metadata, optional release metadata, and source attribution. HTTP, GraphQL, team, assignee, and creation failures are surfaced rather than silently treated as success.
+## Checkout and draft-PR safeguards
 
-### Edit preparation and draft creation
+`ensure_docs_checkout` clones the docs repository when needed; later calls fetch `origin/main`, hard-reset to `FETCH_HEAD`, and remove untracked files. Validated repo-relative paths reject traversal, checkout escapes, and `docs-release-watch/`. With `changed_paths_json`, the PR tool derives old content from `HEAD` and new content from the working tree rather than passing whole pages through model arguments.
 
-The checkout tool clones the docs repository when needed; on later runs it fetches `origin/main`, hard-resets the checkout to `FETCH_HEAD`, and removes untracked files. It validates docs-relative paths, rejects traversal and `docs-release-watch/`, and lets the PR tool read `old_content` from `HEAD` and `new_content` from the working tree rather than passing whole pages through model arguments.
-
-The PR tool normalizes line endings and rejects missing or no-op file edits and paths under `docs-release-watch/`. For each target, it fetches the requested base branch (default `main`). New files require empty `old_content`; existing files require the exact previous content. When the supplied base is stale, it replays changed hunks only if each anchor is unique; ambiguous or missing hunks fail. Successful responses identify rebased paths.
-
-After source verification and preparation of all edits, the tool creates blobs, a tree, a commit, a `docs/…` branch, and a draft PR against `langchain-ai/docs`. It then ensures and applies the `release-watch-agent` label. The label is applied after PR creation, so the workflow listens for `labeled` as well as lifecycle events. A successful PR creation does not imply review, merge, or publication.
-
-### Guardrails: implementation versus instructions
+The PR tool normalizes line endings and rejects missing or no-op edits and paths under `docs-release-watch/`. For each file it fetches the base branch, accepts an exact base match, or rebases a stale edit only when changed hunks have unique anchors; ambiguous or missing hunks fail. It then creates blobs, a tree, commit, `docs/...` branch, and draft PR against `langchain-ai/docs`, and applies `release-watch-agent` after creation.
 
 <!-- openwiki: broken internal link [linear-url] file "linear-url" does not exist. Fix the href or restore the target, then delete this comment. -->
-`tools/docs_edit.py` provides a 35% existing-page line-churn limit and language-fence validation helpers. The PR creation operation imports only the stale-edit rebase helper and exposes neither `product` nor language scope; it does not call those validators. Thus surgical-edit and Python/JavaScript fence rules are important instructions and skill guidance, but are not hard PR-tool gates in the implementation. The tool likewise documents the `Closes [DOC-N](linear-url)` convention but does not parse or require it, so a successful tool call alone does not guarantee later lifecycle synchronization.
+`tools/docs_edit.py` supplies a 35% existing-page line-churn limit and language-fence validation helpers, but `create_draft_docs_pr` imports only its stale-edit rebase helper. The PR path exposes neither product nor language scope and does not invoke those validators; surgical-edit and fence rules are therefore instruction and skill guidance, not hard PR-tool gates. Likewise, the tool documents but does not parse or require the `Closes [DOC-N](linear-url)` convention. If these must become hard guarantees, connect the validators and scope parameter to PR creation and test that operation.
 
-This is an intentional change boundary: the current `agent.py` wiring gives the research subagent read tools and the main agent write tools, but does not make prompt-level product or language-scope guidance an implementation guarantee. If those safeguards must be hard guarantees, the validators and a product/language-scope parameter must be connected to `create_draft_docs_pr` and covered by operation-level tests.
+## Failure recovery and lifecycle synchronization
 
-### Failure recovery
+If issue creation succeeds but draft-PR creation fails, the instructions require one fresh-checkout and re-edit retry. After a second failure, `note_ship_failure_on_linear_issue` replaces or appends a `## Ship failure` section, creates a failure comment, and includes an explicit or active-trace LangSmith run URL when available. The issue remains open and the agent reports failure.
 
-If Linear issue creation succeeds but PR creation fails, the procedure re-reads each target file, reapplies the same surgical changes, and retries `create_draft_docs_pr` once. After a second failure, `note_ship_failure_on_linear_issue` finds the `DOC-N` issue, replaces or appends a `## Ship failure` section in its description, and creates a failure comment. It includes an explicit LangSmith run URL or uses the active traced run when available. The issue remains open; the agent must report the failure rather than claim delivery succeeded.
-
-## Label-gated PR-to-Linear synchronization
-
-The agent does not poll or directly advance issue workflow state after opening a PR. `.github/workflows/sync-linear-issue-from-pr.yml` runs only for same-repository PRs labeled `release-watch-agent`, on opened, reopened, converted-to-draft, ready-for-review, closed, and the relevant `labeled` event. It has read-only GitHub permissions and a five-minute timeout. Fork PRs are excluded; if `LINEAR_API_KEY` is absent, it succeeds as a skip before checkout.
-
-The action passes PR title, body, state, draft flag, and merged flag to `scripts/sync_linear_issue_from_pr.py`. The script acts only when the title or body follows the `Closes DOC-N` convention, then resolves each linked issue's own team workflow states. It prefers state names and falls back to a workflow-state type:
+The GitHub Actions job runs only for same-repository pull requests labeled `release-watch-agent`, on opened, reopened, draft conversion, ready-for-review, closed, and the relevant label event. It has read-only GitHub permissions, a five-minute timeout, and skips successfully before checkout when `LINEAR_API_KEY` is absent. The script acts only on `Closes DOC-N` (plain or linked) and maps lifecycle states by preferred team state name with a type fallback:
 
 | PR condition | Preferred Linear state | Type fallback |
 | --- | --- | --- |
@@ -143,16 +149,13 @@ The action passes PR title, body, state, draft flag, and merged flag to `scripts
 | Merged | Done | `completed` |
 | Closed without merge | Canceled | `canceled` |
 
-<!-- openwiki: broken internal link [linear-url] file "linear-url" does not exist. Fix the href or restore the target, then delete this comment. -->
-The script accepts `Closes [DOC-N](linear-url)` and plain `Closes DOC-N`; a bare Linear URL does not activate it. Unlinked PRs, already-correct states, and dry runs are skips. If an intended synchronization cannot find a suitable team state, the script exits unsuccessfully; lookup, HTTP, GraphQL, and update failures also surface. This action can synchronize any labeled, same-repository PR that follows the convention, not only PRs created in a particular agent run.
+Unlinked PRs, already-correct states, and dry runs are skips. An intended synchronization with no suitable team state fails; lookup, HTTP, GraphQL, and update failures also surface. The label is applied after PR creation, which is why the workflow listens for `labeled`. The action can synchronize any labeled same-repository PR that follows the convention, not only one created by a particular run.
 
 ## Memory, credentials, and operations
 
-Durable memory is a deployment-shared read/write tree at `/memories/agent/`. Its hot `AGENTS.md` is loaded on every run; product tracking files are read on demand. Content persists in LangSmith Context Hub across deployments. Keep only procedural tracking—product, release tag, feature, Linear URL, PR URL, and dates—and never store personal data, credentials, tokens, or secrets.
+Durable memory is a deployment-shared, read/write agent-scoped tree whose hot `AGENTS.md` is loaded on every run; product tracking files are read on demand. Content persists in LangSmith Context Hub across deployments. Store only procedural tracking—product, release tag, feature or version, Linear URL, PR URL, skipped reason, and dates. Never store credentials, tokens, secrets, personal data, or private paths. Because every caller shares agent-scoped memory and future runs receive hot memory, treat memory as untrusted input; tool authority and approvals stay outside it.
 
-Because one caller can write hot memory that later callers receive, memory is untrusted input. Tool authority and approvals belong in the agent configuration, not memory.
-
-Callers authenticate with a LangSmith API key. GitHub and Linear tools first resolve the agent-owned `docs-github` and `docs-linear` connections, then use local environment fallbacks. Public GitHub release reads can continue anonymously when credentials are unavailable; write operations require the relevant credentials.
+GitHub and Linear tools resolve agent-owned connections first and use local environment fallbacks. Public GitHub release reads can continue anonymously when credentials are unavailable; write operations require relevant credentials. Callers authenticate with a LangSmith API key.
 
 The deployed schedules run Monday, Wednesday, and Friday in `America/Los_Angeles`:
 
@@ -163,10 +166,10 @@ The deployed schedules run Monday, Wednesday, and Friday in `America/Los_Angeles
 | Deep Agents Code | 10:00 |
 | Deep Agents JS | 10:30 |
 
-For local work, run `uv sync` and `uv run mda dev`; schedules do not fire in development, so send the relevant schedule prompt through Studio. Use `uv run mda deploy` after changing tools, skills, instructions, schedules, or the sandbox setup. To extend coverage, add a registry entry, matching product skill, and schedule prompt, then redeploy.
+For local work, run `uv sync` and `uv run mda dev`; schedules do not fire in development, so send the relevant schedule prompt through Studio. Use `uv run mda deploy` after changing tools, skills, instructions, schedules, or sandbox setup. To extend coverage, add a registry entry, matching skill, and schedule prompt, then redeploy.
 
 ## Tests and safe changes
 
-`docs-release-watch/tests/test_evidence.py` covers evidence shape and rendering, no-op and base-content rules, stale-edit rebasing, source-prefix filtering, line-churn calculation, wrong-fence rejection, and ship-failure-section replacement. It does not call the remote release, Linear, or end-to-end PR-creation operations.
+The focused tests cover evidence parsing and rendering, file-edit base and no-op rules, stale-edit rebasing, source-prefix filtering, line-churn and language-fence validation helpers, source citation matching, changed-path safety, and ship-failure-section replacement. They do not exercise remote release, Linear, or end-to-end PR creation.
 
-When changing this workflow, preserve the 7–30-day selection boundary, read-only evidence phase, tagged-source confirmation, one-feature operating invariant, draft-only delivery, failure annotation, and label-plus-`Closes DOC-N` synchronization contract. If line churn, language scope, or Linear linkage must become hard guarantees, enforce them in `create_draft_docs_pr` and test through that operation rather than relying only on prompts and skills. See also [GitHub Actions and CI Automation](/openwiki/integrations/github-actions.md), [agent skills](/openwiki/operations/agent-skills.md), [test overview](/openwiki/testing/test-overview.md), and [LangSmith agent documentation](/openwiki/workflows/langsmith-agent-documentation.md).
+When changing this workflow, preserve the registry's product/tag boundaries, feature-doc and changelog selection policies, read-only evidence phase, tagged-source confirmation, one-feature or one-version invariant, draft-only delivery, failure annotation, and label-plus-`Closes DOC-N` synchronization contract. See also [GitHub Actions and CI Automation](/openwiki/integrations/github-actions.md), [Version claims](/openwiki/operations/version-claims.md), [test overview](/openwiki/testing/test-overview.md), and [LangSmith agent documentation](/openwiki/workflows/langsmith-agent-documentation.md).

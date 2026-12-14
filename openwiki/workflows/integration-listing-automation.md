@@ -3,9 +3,14 @@ type: documentation metadata workflow
 title: Integration Listing Automation
 description: How integration metadata becomes hosted or external listings, generated download tables, and the Python provider overview. Covers URL safety, ownership boundaries, scheduled refreshes, and CI validation.
 tags: [integrations, documentation, metadata, automation, validation]
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-8bdd8b6031ea08044f515d8c
     resource: repo://.agents/skills/submit-integration/SKILL.md
+  - id: openwiki-source-1307a98427393d045f958ba3
+    resource: repo://.github/CODEOWNERS
   - id: openwiki-source-15f52622e952fff72e776b91
     resource: repo://.github/ISSUE_TEMPLATE/06-integration-submission.yml
   - id: openwiki-source-1bf310cf2d4f8606635de732
@@ -44,10 +49,7 @@ sources:
     resource: repo://src/oss/contributing/publish-langchain.mdx
   - id: openwiki-source-7be0fdefc402d868b9f2fdca
     resource: repo://tests/unit_tests/test_refresh_integration_downloads.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
 # Integration Listing Automation
@@ -58,6 +60,8 @@ Integration discovery is assembled from distinct owned inputs rather than edited
 - The **Python provider overview** is generated from `packages.yml`, with the authored Python provider-card catalog participating in link resolution.
 
 Generated snippets and `src/oss/python/integrations/providers/overview.mdx` are outputs. Change the owning metadata or generator, then regenerate; do not preserve a hand-edited generated result.
+
+Ownership is also enforced by `.github/CODEOWNERS`: `@npentrel` owns the integration directories, `packages.yml`, and external-listing YAML, while the repository-wide default owner covers the scripts and workflow machinery. Treat that file as the review-routing source of truth when a change crosses these boundaries.
 
 ## Submission boundary: issue form to reviewed PR
 
@@ -97,6 +101,8 @@ After parsing, the workflow adds `integration-automation`, comments that process
 Deep Agents runs with the repository skill, a bounded shell allow-list, no memory, a fixed working directory, and a maximum turn/timeout budget. The workflow does not mint the GitHub App token until after the agent finishes, so the agent cannot use that PR-creation credential. If a blocker file exists or the agent fails, the workflow comments on the issue and creates no PR. A successful run with no diff also reports no changes rather than opening an empty PR.
 
 The final handoff uses a short-lived App token and creates branch `integration/issue-<number>` with a review checklist, source issue, and author mention. The issue receives the PR link, and the PR receives an author ping. This is a reviewed handoff: the agent edits the working tree, while the workflow owns publication.
+
+Robin may auto-approve only the narrow external-listing case defined in `.robin/auto-approve-rules/integration-listings.md`: a bot-authored, single-package addition from the issue branch with matching registry metadata, public repository, provider documentation/card links, plain description, and no unresolved findings. Hosted-guide additions, duplicates, suspicious links, or edits/removals of existing entries remain human-review cases. Submission text and linked package documentation are untrusted content even when the PR is eligible for automation.
 
 ## Listing decision and source ownership
 
@@ -251,6 +257,7 @@ The focused tests cover accepted and rejected URL forms, ensure an unsafe URL ca
 ## Related pages
 
 - [Source Directory Map](/openwiki/architecture/source-map.md)
+- [Adding pages](/openwiki/operations/adding-pages.md)
 - [GitHub Actions and CI/CD](/openwiki/integrations/github-actions.md)
 - [Agent skills](/openwiki/operations/agent-skills.md)
 - [Testing overview](/openwiki/testing/test-overview.md)

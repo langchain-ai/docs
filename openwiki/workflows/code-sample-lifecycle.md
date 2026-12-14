@@ -5,7 +5,7 @@ description: Explains how runnable documentation samples are selected, executed,
 tags: [code-samples, documentation, mdx, testing, tracing, ci, langsmith]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-ddbddbe474c8dc57119458d7
     resource: repo://.agents/skills/docs-code-samples/SKILL.md
@@ -41,7 +41,7 @@ sources:
     resource: repo://tests/unit_tests/test_generate_code_snippet_mdx.py
   - id: openwiki-source-b631fb59f417cefbd356f03e
     resource: repo://tests/unit_tests/test_test_code_samples.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
 ## Source of truth and lifecycle
@@ -87,7 +87,7 @@ make test-code-samples FILES="src/code-samples/langsmith/observability-quickstar
 
 With no `FILES`, the runner recursively selects Python, TypeScript, Java, Kotlin, Go, and shell files, excluding `__pycache__` and `node_modules`. Python runs through `uv run python`; TypeScript uses `npx tsx` from `src/code-samples/`; Go uses the shared `go.mod`; shell runs with `bash`; and Java/Kotlin use JBang with Java 21. Each invocation defaults to 1,200 seconds and can be changed with `CODE_SAMPLE_TIMEOUT_SECONDS`. CI provisions PostgreSQL, Python 3.13, Node 22, Java/JBang, and Go.
 
-Before the runner starts, `make test-code-samples` and the trace-refresh target run `npm install --silent` in `src/code-samples/` when `package.json` exists. The package manifest and committed `package-lock.json` therefore define the Node dependency boundary—including `tsx` and the TypeScript LangChain, LangGraph, Deep Agents, LangSmith, and provider packages—while Python dependencies come from `uv sync` in CI. Update the manifest and lockfile together when a sample adds or changes a Node dependency.
+Before the runner starts, `make test-code-samples` and the trace-refresh target run `npm install --silent` in `src/code-samples/` when `package.json` exists. The package manifest and committed `package-lock.json` define the Node dependency boundary—including `tsx` and the TypeScript LangChain, LangGraph, Deep Agents, LangSmith, and provider packages—while Python dependencies come from `uv sync` in CI. Update the manifest and lockfile together when a sample adds or changes a Node dependency; the runner does not install dependencies from generated snippets.
 
 The CI matrix has independent `oss` and `langsmith` legs. OSS covers `langchain`, `langgraph`, and `deepagents`; LangSmith covers `langsmith`. Each leg checks that every top-level product directory is covered, so a new product must be added to a matrix path set rather than silently omitted.
 

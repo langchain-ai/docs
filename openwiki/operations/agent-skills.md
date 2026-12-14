@@ -3,9 +3,6 @@ type: operations guide
 title: Agent Skills and Instruction Layers
 description: Maps the repository-wide agent contract, mirrored editor guidance, canonical and symlinked skill discovery, skill validation, and the documentation follow-up required for tooling changes.
 tags: [agents, skills, documentation, authoring, validation]
-verified:
-  - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
 sources:
   - id: openwiki-source-18732c72f962c06354cb62db
     resource: repo://.agents/skills/add-docs-page/SKILL.md
@@ -41,7 +38,10 @@ sources:
     resource: repo://Makefile
   - id: openwiki-source-1695beda93a0ca504f038424
     resource: repo://tests/unit_tests/test_skills.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
+verified:
+  - by: openwiki/0.4.3
+    at: 2026-12-14T08:08:11.236Z
 ---
 
 # Agent Skills and Instruction Layers
@@ -165,6 +165,8 @@ make test TEST_FILE=tests/unit_tests/test_skills.py
 
 The structural tests validate frontmatter and referenced paths, then require exact catalog agreement between the canonical tree, `.agents/skills/README.md`, and the `AGENTS.md` Skills table. A skill addition or rename changes the skill file, catalog, and root table as one coherent change.
 
+A skill change has two separate maintenance paths. Update the canonical skill and its catalogs when the procedure changes. Update `AGENTS.md` and its required editor mirrors when a universal rule changes. Do not put a conditional procedure into the root contract, and do not treat a mirror as an independent policy source.
+
 ## Document tooling changes
 
 Adding or changing a tracked script, GitHub Actions workflow, Make target, PR check, scheduled job, agent, skill, MCP server, or git hook requires the `docs-tooling-notion` procedure before pull-request handoff, whether or not the request mentions documentation.
@@ -196,6 +198,7 @@ This sequence shows how prose quality and product truth remain separate review p
 ## See also
 
 - [Adding and Moving Documentation Pages](/openwiki/operations/adding-pages.md)
+- [GitHub Actions integration](/openwiki/integrations/github-actions.md)
 - [OpenWiki quickstart](/openwiki/quickstart.md)
 - [Local development](/openwiki/workflows/local-development.md)
 - [Release watch](/openwiki/workflows/release-watch.md)

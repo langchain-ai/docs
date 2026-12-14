@@ -1,11 +1,11 @@
 ---
 type: testing guide
-title: Conditional MDX Rendering Checks
-description: Test how validated :::python and :::js preprocessing produces Python and JavaScript content, route-specific pages, and language-scoped snippets. Use focused fence tests for structural failures and builder tests for emitted artifacts.
+title: Conditional Rendering Tests
+description: Verify that :::python and :::js fences validate, select the correct branch, and produce language-scoped pages and snippets. Use deterministic preprocessor tests for fence behavior and generated-build tests for routes, imports, and artifacts.
 tags: [testing, conditional-rendering, markdown-preprocessing, language-versioning]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-012f2c78e3b1446dfc35803f
     resource: repo://Makefile
@@ -25,10 +25,10 @@ sources:
     resource: repo://tests/unit_tests/test_check_code_blocks.py
   - id: openwiki-source-f260e53bc2ed7f10cc38d28f
     resource: repo://tests/unit_tests/test_conditional_fences.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
-# Conditional MDX Rendering Checks
+# Conditional Rendering Tests
 
 Conditional rendering lets one Markdown or MDX source produce Python and JavaScript variants. The test contract has two levels: the preprocessor validates conditional-fence structure and selects branch content; the builder applies that preprocessor while producing language-specific pages and snippets. Test both targets and assert both inclusion and exclusion—finding the selected text alone does not detect leakage from the other branch.
 
@@ -153,7 +153,7 @@ Run the builder suite when output selection interacts with snippets, routes, or 
 make test TEST_FILE=tests/unit_tests/test_builder.py
 ```
 
-`make test` uses pytest with network sockets disabled except Unix sockets. For an end-to-end documentation artifact check, `make build` installs Node dependencies and invokes `pipeline build` through `PYTHONPATH=$(CURDIR) uv run pipeline build`.
+`make test` uses pytest with network sockets disabled except Unix sockets. The validator and renderer assertions above are deterministic unit-level checks: they exercise strings in memory and do not require a generated build. The builder assertions are different: they require `build_all()` to generate language-specific pages and snippets so tests can inspect actual routes, imports, and files. For an end-to-end artifact check, `make build` installs Node dependencies and invokes `pipeline build` through `PYTHONPATH=$(CURDIR) uv run pipeline build`.
 
 1. Render the same balanced fixture for `python` and `js`; assert shared content, retained matching content, absent nonmatching content, and removed fences.
 2. Pin every malformed case introduced by a syntax change: nested open, stray close, and never-closed block. Assert the diagnostic's relevant line information.
@@ -164,6 +164,6 @@ make test TEST_FILE=tests/unit_tests/test_builder.py
 ## See also
 
 - [Markdown preprocessing pipeline](/openwiki/concepts/preprocessing.md)
-- [Language versioning strategy](/openwiki/concepts/versioning.md)
+- [Versioned content workflow](/openwiki/workflows/versioned-content.md)
 - [Builder tests](/openwiki/testing/builder-tests.md)
 - [Testing overview](/openwiki/testing/test-overview.md)

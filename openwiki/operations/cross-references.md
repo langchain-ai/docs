@@ -1,11 +1,11 @@
 ---
 type: operations guide
-title: Cross-References and Link Safety
+title: Cross-References and Link Maintenance
 description: Author scoped API cross-references safely, keep language-prefixed routes and redirects correct when pages move, and run separate source-map, anchor, and generated-site link checks.
-tags: [documentation, cross-references, link-safety, validation]
+tags: [documentation, cross-references, link-maintenance, validation]
 verified:
   - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+    at: 2026-12-14T08:08:11.236Z
 sources:
   - id: openwiki-source-18732c72f962c06354cb62db
     resource: repo://.agents/skills/add-docs-page/SKILL.md
@@ -35,10 +35,10 @@ sources:
     resource: repo://src/oss/langchain/mcp/tools.mdx
   - id: openwiki-source-2ecfcd33b729fccd843ab705
     resource: repo://tests/unit_tests/test_handle_auto_links.py
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 ---
 
-# Cross-References and Link Safety
+# Cross-References and Link Maintenance
 
 This page covers two related but separate link systems:
 
@@ -127,13 +127,15 @@ The API map is not a documentation-route registry. A guide page, redirect, ancho
 
 ## Move pages without breaking routes
 
-The docs mover rewrites links when a source page moves. It scans Markdown links and MDX `href` routes, and also updates route strings in `src/docs.json` while excluding redirect `source` values. Use a dry run first:
+`docs mv` scans Markdown, MDX, and notebook Markdown cells under `src`. It updates relative links that point to the moved file, recalculates relative links inside the moved document, and rewrites recognized site-absolute routes. Use a dry run first:
 
 ```bash
 uv run docs mv src/langsmith/old-name.mdx src/langsmith/new-name.mdx --dry-run
 ```
 
-The mover preserves the URL form: an unversioned link remains unversioned and an explicit `/oss/python/...` link remains explicit. It leaves ambiguous or unavailable forms unchanged and logs a warning, for example when an unversioned language-specific link could also reach another language's page, or when a JavaScript route has no equivalent after moving a page into `oss/python/`. Read every `Left ... links unchanged` warning and repair those links manually.
+For site routes, the mover models every form that reaches the source: shared OSS pages have unversioned, `/oss/python/...`, and `/oss/javascript/...` forms; language-specific OSS pages have their language form plus an unversioned form; Managed Agents pages have unversioned and language-prefixed forms; Deep Agents Code and OpenWiki remain unversioned. It preserves the form at the destination. Exact route matching retains anchors, query-independent route syntax, link titles, and trailing slashes.
+
+The mover leaves ambiguous forms unchanged—for example, an unversioned language-specific link that also reaches a counterpart in another language—or a form with no equivalent destination, such as a JavaScript route when a page moves into `oss/python/`. It logs a warning; read every `Left ... links unchanged` message and repair those links manually. `docs mv` also updates navigation values and redirect destinations in `src/docs.json`, but intentionally leaves redirect `source` values unchanged.
 
 The mover does not create a redirect. For a moved, renamed, or deleted published page, add a redirect to the `redirects` array in `src/docs.json`:
 
@@ -149,7 +151,7 @@ The builder creates ordinary OSS pages under both `build/oss/python/...` and `bu
 
 Heading text determines its generated slug. Rewording a heading can silently break inbound `#anchor` links, including links in `src/docs.json`; changing only capitalization is safe because slugs are lowercased. Before editing a heading, search for its old anchor across `src/`. If the landing spot must survive a heading change, update inbound links or use an explicit `id` on a supported `<Step>` or `<Accordion>` component.
 
-Snippet links have another boundary: the build rewrites snippet imports and `/oss/` links to language-prefixed standalone snippet paths. Mint checks snippets as standalone files even though those links resolve after the snippet is inlined into a page. `scripts/filter_mint_broken_links.py` removes these known snippet reports, deploy-time OpenAPI paths, and—when `--check-anchors` is enabled—verified imported-snippet anchor false positives. Do not use the filter to hide a new route or anchor failure.
+Snippet links have another boundary: the build rewrites snippet imports and `/oss/` links to language-prefixed standalone snippet paths. Mint checks snippets as standalone files even though those links resolve after the snippet is inlined into a page. `scripts/filter_mint_broken_links.py` removes known snippet reports and deploy-time OpenAPI paths; when `--check-anchors` is enabled it also removes verified imported-snippet anchor false positives. Do not use the filter to hide a new route or anchor failure.
 
 ## Validate source references
 
@@ -186,12 +188,12 @@ CI installs the test dependency group and runs `make check-cross-refs` as a dedi
 After changing resolver, map, scope, route-rewrite, or validator behavior, run:
 
 ```bash
-uv run pytest tests/unit_tests/test_handle_auto_links.py tests/unit_tests/test_check_cross_refs.py -vv
+uv run pytest tests/unit_tests/test_handle_auto_links.py tests/unit_tests/test_check_cross_refs.py tests/unit_tests/tools/test_move_files.py -vv
 make check-cross-refs
 make broken-links-with-anchors
 ```
 
-The focused tests cover replacement, titled and backticked forms, escapes, code-fence protection, conditional-looking content inside code, unclosed fences, path-derived scopes, shared-OSS all-scope requirements, multiple references on one line, and exclusions.
+The focused tests cover replacement, titled and backticked forms, escapes, code-fence protection, conditional-looking content inside code, unclosed fences, path-derived scopes, shared-OSS all-scope requirements, multiple references on one line, exclusions, route forms, ambiguous destinations, anchors, `docs.json`, notebooks, dry runs, and actual moves.
 
 | Symptom | Action |
 | --- | --- |

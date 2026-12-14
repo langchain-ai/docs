@@ -38,14 +38,16 @@ sources:
     resource: repo://scripts/generate_code_snippet_mdx.py
   - id: openwiki-source-63d8ba810a7c0181c548a307
     resource: repo://scripts/refresh_integration_downloads.py
+  - id: openwiki-source-4676455906eb0588a9444974
+    resource: repo://src/code-samples/trace-links.json
   - id: openwiki-source-a9a8730b7e43a5ad2d0af4f1
     resource: repo://src/docs.json
   - id: openwiki-source-25202de657334ecb6b8e69ec
     resource: repo://src/langsmith/agent-server-openapi.json
-generated: { by: "openwiki/0.4.3", at: "2026-12-07T08:08:02.485Z" }
+generated: { by: "openwiki/0.4.3", at: "2026-12-14T08:08:11.236Z" }
 verified:
   - by: openwiki/0.4.3
-    at: 2026-12-07T08:08:02.485Z
+    at: 2026-12-14T08:08:11.236Z
 ---
 
 This repository owns the authored source and build pipeline for `docs.langchain.com`, hosted by Mintlify. It does **not** build `reference.langchain.com`: that API reference site is generated and deployed outside this repository. The safe-change rule is to identify the durable owner first: `src/`, configuration, metadata, and committed inputs are sources; `build/` and explicitly generated documentation are outputs or publication views.
@@ -64,6 +66,8 @@ flowchart TD
     Build --> Mintlify["Mintlify deployment to docs.langchain.com"]
     ExternalRef["External reference generation service"] -.-> Reference["reference.langchain.com"]
 ```
+
+Caption: Durable source and navigation inputs flow through local preprocessing into disposable Mintlify output, while API reference remains an external deployment boundary.
 
 This flow distinguishes the local deployment artifact from the separately owned API-reference site. The builder deletes and recreates `build/`, creates versioned Python and JavaScript OSS routes, emits unversioned Deep Agents Code and OpenWiki content, builds LangSmith and Managed Deep Agents variants, and copies shared files plus npm snippet components. The root `pyproject.toml` provides the `docs` console entrypoint (`pipeline.cli:main`), requires Python 3.13 or newer, and defines the repository's runtime and test dependency groups.
 
@@ -119,13 +123,15 @@ flowchart TD
     PlatformSpec["langsmith-platform-openapi.json"] --> MintAPI["Mintlify deployment endpoint pages"]
 ```
 
+Caption: Committed registries and specifications feed generators or deployment checks; generated tables, snippets, and endpoint pages are views rather than primary inputs.
+
 This flow shows which committed files are generated views and which inputs must be changed instead. It also separates the locally checked Agent Server specification from the platform OpenAPI input that is refreshed by automation and consumed by Mintlify.
 
 ### Runnable examples and snippets
 
 `src/code-samples/` is the executable owner. `make test-code-samples` runs samples; `make code-snippets` extracts marked regions to the ignored `src/code-samples-generated/` intermediate and renders committed MDX under `src/snippets/code-samples/`. The extractor supports Python, TypeScript, Java, Kotlin, Go, and shell markers, including removal markers and code-group metadata, and fails on unclosed markers rather than emitting a partial example. Edit and test the program, regenerate the display snippets, and commit the rendered MDX—not the intermediate.
 
-The sample harness is operationally separate from rendering. It supports `FILES`, `CODE_SAMPLE_PATHS`, four workers by default, opt-in `CODE_SAMPLE_TRACING=1`, bounded timeouts and rate-limit retries, and ordered serial chains for samples sharing datasets, experiments, or hub prompts. Trace collection is locked so parallel samples do not clobber the shared manifest.
+The sample harness is operationally separate from rendering. It supports `FILES`, `CODE_SAMPLE_PATHS`, four workers by default, opt-in `CODE_SAMPLE_TRACING=1`, bounded timeouts and rate-limit retries, and ordered serial chains for samples sharing datasets, experiments, or hub prompts. Trace collection is locked so parallel samples do not clobber the shared manifest. `src/code-samples/trace-links.json` is the committed public trace-link manifest: the tracing run updates it, and `make update-code-sample-traces` regenerates snippet MDX so eligible single-snippet examples expose their trace links. Multi-snippet source files are recorded as skipped until they are split, so the manifest is not a generated build artifact or a substitute for the executable samples.
 
 ### Egress inventory and public JSON
 
