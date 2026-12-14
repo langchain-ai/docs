@@ -1,8 +1,9 @@
-"""Build a custom SQL agent with LangGraph."""
+"""Code sample: langgraph-sql-agent-hitl-assemble-py."""
 
 # :remove-start:
 import os
 import pathlib
+
 import requests
 
 url = "https://storage.googleapis.com/benchmarks-artifacts/chinook/Chinook.db"
@@ -23,10 +24,8 @@ if os.environ.get("OPENAI_API_KEY"):
     from langchain.chat_models import init_chat_model
 
     model = init_chat_model("openai:gpt-6.1-sol")
-# :remove-end:
-
-# :snippet-start: langgraph-sql-agent-tools-py
 import sqlite3
+
 from langchain.tools import tool
 
 # Below are minimal tools for demonstration purposes.
@@ -53,7 +52,8 @@ def sql_db_list_tables() -> str:
 def sql_db_schema(table_names: str) -> str:
     """Input to this tool is a comma-separated list of tables, output is the schema and sample rows for those tables.
     Be sure that the tables actually exist by calling sql_db_list_tables first!
-    Example Input: table1, table2, table3"""
+    Example Input: table1, table2, table3
+    """
     con = sqlite3.connect("Chinook.db")
     try:
         cursor = con.cursor()
@@ -103,7 +103,8 @@ def sql_db_query(query: str) -> str:
     """Input to this tool is a detailed and correct SQL query, output is a result from the database.
     If the query is not correct, an error message will be returned.
     If an error is returned, rewrite the query, check the query, and try again.
-    If you encounter an issue with Unknown column 'xxxx' in 'field list', use sql_db_schema to query the correct table fields."""
+    If you encounter an issue with Unknown column 'xxxx' in 'field list', use sql_db_schema to query the correct table fields.
+    """
     con = sqlite3.connect("Chinook.db")
     try:
         cursor = con.cursor()
@@ -122,9 +123,6 @@ tools = [sql_db_list_tables, sql_db_schema, sql_db_query]
 # which is reused later to wrap the query tool for human review.
 for t in tools:
     print(f"{t.name}: {t.description}\n")
-# :snippet-end:
-
-# :snippet-start: langgraph-sql-agent-define-steps-py
 from typing import Literal
 
 from langchain.messages import AIMessage
@@ -230,16 +228,12 @@ def check_query(state: MessagesState):
     response.id = state["messages"][-1].id
 
     return {"messages": [response]}
-# :snippet-end:
-
-# :snippet-start: langgraph-sql-agent-assemble-agent-py
 def should_continue(state: MessagesState) -> Literal[END, "check_query"]:
     messages = state["messages"]
     last_message = messages[-1]
     if not last_message.tool_calls:
         return END
-    else:
-        return "check_query"
+    return "check_query"
 
 
 builder = StateGraph(MessagesState)
@@ -262,18 +256,11 @@ builder.add_edge("check_query", "run_query")
 builder.add_edge("run_query", "generate_query")
 
 agent = builder.compile()
-# :snippet-end:
-
-# :snippet-start: langgraph-sql-agent-visualize-graph-py
 import pathlib
 
 pathlib.Path("graph.png").write_bytes(agent.get_graph().draw_mermaid_png())
-# :snippet-end:
-
-# :snippet-start: langgraph-sql-agent-hitl-interrupt-py
 from langchain.tools import tool
 from langgraph.types import interrupt
-from langchain_core.runnables import RunnableConfig
 
 
 @tool(
@@ -307,9 +294,6 @@ def run_query_tool_with_interrupt(config: RunnableConfig, **tool_input):
 
 # Redefine the tool node to use the interrupt version
 run_query_node = ToolNode([run_query_tool_with_interrupt], name="run_query")  # [!code highlight]
-# :snippet-end:
-
-# :remove-start:
 if __name__ == "__main__":
     assert local_path.exists()
     assert local_path.stat().st_size > 0
@@ -349,11 +333,8 @@ if __name__ == "__main__":
     assert isinstance(png, bytes) and len(png) > 0
 
     if model is not None:
-        import json
 
-        from langgraph.types import Command
 
-        # :snippet-start: langgraph-sql-agent-stream-agent-py
         question = "Which genre on average has the longest tracks?"
 
         for step in agent.stream(
@@ -362,78 +343,41 @@ if __name__ == "__main__":
             version="v2",
         ):
             step["data"]["messages"][-1].pretty_print()
-        # :snippet-end:
+# :remove-end:
 
-        # :snippet-start: langgraph-sql-agent-hitl-assemble-py
-        from langgraph.checkpoint.memory import InMemorySaver
+# :snippet-start: langgraph-sql-agent-hitl-assemble-py
+from langgraph.checkpoint.memory import InMemorySaver
 
-        def should_continue(state: MessagesState) -> Literal[END, "run_query"]:
-            messages = state["messages"]
-            last_message = messages[-1]
-            if not last_message.tool_calls:
-                return END
-            else:
-                return "run_query"
 
-        builder = StateGraph(MessagesState)
-        builder.add_node(list_tables)
-        builder.add_node(call_get_schema)
-        builder.add_node(get_schema_node, "get_schema")
-        builder.add_node(generate_query)
-        builder.add_node(run_query_node, "run_query")
+def should_continue(state: MessagesState) -> Literal[END, "run_query"]:
+    messages = state["messages"]
+    last_message = messages[-1]
+    if not last_message.tool_calls:
+        return END
+    return "run_query"
 
-        builder.add_edge(START, "list_tables")
-        builder.add_edge("list_tables", "call_get_schema")
-        builder.add_edge("call_get_schema", "get_schema")
-        builder.add_edge("get_schema", "generate_query")
-        builder.add_conditional_edges(
-            "generate_query",
-            should_continue,
-        )
-        builder.add_edge("run_query", "generate_query")
+builder = StateGraph(MessagesState)
+builder.add_node(list_tables)
+builder.add_node(call_get_schema)
+builder.add_node(get_schema_node, "get_schema")
+builder.add_node(generate_query)
+builder.add_node(run_query_node, "run_query")
 
-        checkpointer = InMemorySaver()  # [!code highlight]
-        agent = builder.compile(checkpointer=checkpointer)  # [!code highlight]
-        # :snippet-end:
+builder.add_edge(START, "list_tables")
+builder.add_edge("list_tables", "call_get_schema")
+builder.add_edge("call_get_schema", "get_schema")
+builder.add_edge("get_schema", "generate_query")
+builder.add_conditional_edges(
+    "generate_query",
+    should_continue,
+)
+builder.add_edge("run_query", "generate_query")
 
-        config = {"configurable": {"thread_id": "1"}}
+checkpointer = InMemorySaver()  # [!code highlight]
+agent = builder.compile(checkpointer=checkpointer)  # [!code highlight]
+# :snippet-end:
 
-        # :snippet-start: langgraph-sql-agent-hitl-stream-py
-        question = "Which genre on average has the longest tracks?"
-
-        for step in agent.stream(
-            {"messages": [{"role": "user", "content": question}]},
-            config,
-            stream_mode="values",
-            version="v2",
-        ):
-            if step["interrupts"]:
-                action = step["interrupts"][0]
-                print("INTERRUPTED:")
-                for request in action.value:
-                    print(json.dumps(request, indent=2))
-            else:
-                step["data"]["messages"][-1].pretty_print()
-        # :snippet-end:
-
-        # :snippet-start: langgraph-sql-agent-hitl-resume-py
-        from langgraph.types import Command
-
-        for step in agent.stream(
-            Command(resume={"type": "accept"}),
-            # Command(resume={"type": "edit", "args": {"query": "..."}}),
-            config,
-            stream_mode="values",
-            version="v2",
-        ):
-            if step["interrupts"]:
-                action = step["interrupts"][0]
-                print("INTERRUPTED:")
-                for request in action.value:
-                    print(json.dumps(request, indent=2))
-            else:
-                step["data"]["messages"][-1].pretty_print()
-        # :snippet-end:
-
-    print("✓ langgraph-sql-agent")
+# :remove-start:
+if __name__ == "__main__":
+    print("✓ langgraph-sql-agent-hitl-assemble-py")
 # :remove-end:

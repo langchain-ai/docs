@@ -5,6 +5,7 @@ sidebarTitle: Deep Agents
 
 import ResolveAgentEnvironmentRequirements from '/snippets/langsmith/resolve-agent-environment-requirements.mdx';
 import AgentTracingPrerequisite from '/snippets/langsmith/agent-tracing-prerequisite.mdx';
+import TraceDeepAgentsPy from '/snippets/code-samples/trace-deep-agents-py.mdx';
 
 [`deepagents`](/oss/deepagents/overview) is an open-source agent framework built on top of LangGraph, designed for complex, multi-step tasks that require planning, tool usage, and sub-agent delegation. Deep Agents supports native LangSmith tracing.
 
@@ -52,99 +53,24 @@ export LANGSMITH_API_KEY=<your-langsmith-api-key>
 export LANGSMITH_TRACING=true
 export LANGSMITH_AGENT_ID="<your-agent-id>"
 export LANGSMITH_AGENT_ENVIRONMENT="local"
+export ANTHROPIC_API_KEY=<your-anthropic-api-key>
 ```
+
+The example below uses an Anthropic model. `deepagents` already depends on `langchain-anthropic`, so no extra install is required.
 
 ## Create a trace
 
 Once tracing is enabled via environment variables, Deep Agents will automatically emit traces to LangSmith. For example:
 
-```python
-from typing import Dict, Any, List
-
-from deepagents import create_deep_agent
-
-
-def compute_compound_interest(
-    principal: float,
-    annual_rate: float,
-    years: int,
-    compounds_per_year: int,
-) -> Dict[str, Any]:
-    """Compute compound interest and return ending balance and interest earned."""
-    r = annual_rate
-    n = compounds_per_year
-    t = years
-    amount = principal * (1 + r / n) ** (n * t)
-    interest = amount - principal
-    return {
-        "principal": principal,
-        "annual_rate": annual_rate,
-        "years": years,
-        "compounds_per_year": n,
-        "ending_balance": round(amount, 2),
-        "interest_earned": round(interest, 2),
-    }
-
-
-def yearly_balance_schedule(
-    principal: float,
-    annual_rate: float,
-    years: int,
-    compounds_per_year: int,
-) -> List[Dict[str, Any]]:
-    """Return a year-by-year balance schedule for the investment."""
-    r = annual_rate
-    n = compounds_per_year
-    schedule: List[Dict[str, Any]] = []
-
-    for year in range(1, years + 1):
-        amount = principal * (1 + r / n) ** (n * year)
-        schedule.append(
-            {
-                "year": year,
-                "ending_balance": round(amount, 2),
-                "interest_earned": round(amount - principal, 2),
-            }
-        )
-
-    return schedule
-
-
-agent = create_deep_agent(
-    model="google_genai:gemini-4-hydrogen",
-    tools=[compute_compound_interest, yearly_balance_schedule],
-    system_prompt=(
-        "You are a careful assistant. "
-        "Use tools for calculations and structured outputs. "
-        "Return a concise final answer."
-    ),
-)
-
-result = agent.invoke(
-    {
-        "messages": [
-            {
-                "role": "user",
-                "content": (
-                    "I have $2,500 invested at 6% annual interest compounded monthly for 5 years.\n"
-                    "1) Compute the ending balance and total interest earned.\n"
-                    "2) Generate a year-by-year ending balance schedule.\n"
-                    "Then summarize the key takeaways in 3 bullets.\n\n"
-                    "Use compounds_per_year=12."
-                ),
-            }
-        ]
-    }
-)
-
-print(result)
-```
+<TraceDeepAgentsPy />
 
 ## Viewing traces
 
-### Details View
+In [LangSmith](https://smith.langchain.com), select your agent, go to **Tracing**, and select the environment. Click the run in the table to open the side panel. For more information, see [View traces](/langsmith/view-traces).
 
-Click on the trace, and toggle to the **Details** view on the top right. Your trace tree in the [LangSmith UI](https://smith.langchain.com) will look like [this](https://smith.langchain.com/public/ec82be64-b158-425e-a959-924be16b8588/r), with the following structure:
+### Details view
+
+At the top of the side panel, switch to **Details** (or press `D`) to inspect the run tree. The tree has the following structure:
 
 - Agent run (top level) representing the full Deep Agents invocation.
 - LLM call where the agent analyzes the user request and decides which tools to use.
@@ -157,11 +83,11 @@ Click on the trace, and toggle to the **Details** view on the top right. Your tr
     - Returns a year-by-year breakdown of ending balances and interest earned.
 - Final LLM response that summarizes the results for the user.
 
-The resulting trace contains multiple nested spans, which allows you to follow the agent’s planning, calculation steps, and interpretation flow in the LangSmith UI.
+The nested spans let you follow planning, calculation steps, and interpretation in the run tree.
 
 ### Trajectory view
 
-The **Trajectory** view in the LangSmith UI shows a simplified conversation history between the user and the agent. This view pulls messages from the top-level trace, (including the user’s initial request, tool calls and the agent’s final response) and represents them in a chat-like format.
+Switch to **Trajectory** (or press `T`) to see the conversation as user messages, model responses, and tool calls in order.
 
 ### Filter by subagent
 
@@ -294,7 +220,7 @@ def yearly_balance_schedule(
 
 
 agent = create_deep_agent(
-    model="google_genai:gemini-4-hydrogen",
+    model="anthropic:claude-sonnet-4-6",
     tools=[compute_compound_interest, yearly_balance_schedule],
     system_prompt=(
         "You are a careful assistant. "

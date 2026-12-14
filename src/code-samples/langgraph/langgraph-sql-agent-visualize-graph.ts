@@ -1,6 +1,6 @@
-/** Build a custom SQL agent with LangGraph. */
+/** Code sample: langgraph-sql-agent-visualize-graph-js */
 
-// :snippet-start: langgraph-sql-agent-download-chinook-js
+// :remove-start:
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -25,9 +25,6 @@ async function resolveDbPath() {
   console.log(`File downloaded and saved as ${localPath}`);
   return localPath;
 }
-// :snippet-end:
-
-// :snippet-start: langgraph-sql-agent-explore-database-js
 import sqlite3 from "sqlite3";
 
 const dialect = "sqlite";
@@ -52,18 +49,12 @@ console.log(`Dialect: ${dialect}`);
 console.log(`Available tables: ${tableNames.join(", ")}`);
 const sampleResults = await runQuery("SELECT * FROM Artist LIMIT 5;");
 console.log(`Sample output: ${JSON.stringify(sampleResults)}`);
-// :snippet-end:
-
-// :remove-start:
 import { ChatOpenAI } from "@langchain/openai";
 
 const model = process.env.OPENAI_API_KEY
   ? // GPT-6 models need the Responses API for tool calling in @langchain/openai.
     new ChatOpenAI({ model: "gpt-6.1-sol", useResponsesApi: true })
   : null;
-// :remove-end:
-
-// :snippet-start: langgraph-sql-agent-tools-js
 import { tool } from "langchain";
 import * as z from "zod";
 
@@ -164,9 +155,6 @@ const tools = [listTablesTool, getSchemaTool, queryTool];
 for (const toolItem of tools) {
   console.log(`${toolItem.name}: ${toolItem.description}\n`);
 }
-// :snippet-end:
-
-// :snippet-start: langgraph-sql-agent-define-steps-js
 import {
   AIMessage,
   HumanMessage,
@@ -293,9 +281,6 @@ const checkQuery: GraphNode<typeof MessagesState> = async (state) => {
 
   return { messages: [response] };
 };
-// :snippet-end:
-
-// :snippet-start: langgraph-sql-agent-assemble-agent-js
 import { ConditionalEdgeRouter } from "@langchain/langgraph";
 
 const shouldContinue: ConditionalEdgeRouter<{ InputSchema: typeof MessagesState; Nodes: "check_query" }> = (state) => {
@@ -324,7 +309,7 @@ const builder = new StateGraph(MessagesState)
   .addEdge("run_query", "generate_query");
 
 const agent = builder.compile();
-// :snippet-end:
+// :remove-end:
 
 // :snippet-start: langgraph-sql-agent-visualize-graph-js
 import * as fs from "node:fs/promises";
@@ -336,202 +321,6 @@ const imageBuffer = new Uint8Array(await image.arrayBuffer());
 await fs.writeFile("graph.png", imageBuffer);
 // :snippet-end:
 
-// :snippet-start: langgraph-sql-agent-hitl-interrupt-js
-import { RunnableConfig } from "@langchain/core/runnables";
-import { interrupt } from "@langchain/langgraph";
-
-const queryToolWithInterrupt = tool(
-  async (input, config: RunnableConfig) => {
-    const request = {
-      action: queryTool.name,
-      args: input,
-      description: "Please review the tool call",
-    };
-    const response = interrupt([request]); // [!code highlight]
-    // approve the tool call
-    if (response.type === "accept") {
-      const toolResponse = await queryTool.invoke(input, config);
-      return toolResponse;
-    }
-    // update tool call args
-    else if (response.type === "edit") {
-      const editedInput = response.args.args;
-      const toolResponse = await queryTool.invoke(editedInput, config);
-      return toolResponse;
-    }
-    // respond to the LLM with user feedback
-    else if (response.type === "response") {
-      const userFeedback = response.args;
-      return userFeedback;
-    } else {
-      throw new Error(`Unsupported interrupt response type: ${response.type}`);
-    }
-  },
-  {
-    name: queryTool.name,
-    description: queryTool.description,
-    schema: queryTool.schema,
-  },
-);
-// :snippet-end:
-
-const runQueryNodeWithInterrupt = new ToolNode([queryToolWithInterrupt]);
-
-// :snippet-start: langgraph-sql-agent-hitl-assemble-js
-import { Command, MemorySaver } from "@langchain/langgraph";
-
-const shouldContinueWithHuman: ConditionalEdgeRouter<{ InputSchema: typeof MessagesState; Nodes: "run_query" }> = (state) => {
-  const messages = state.messages;
-  const lastMessage = messages[messages.length - 1];
-  if (!AIMessage.isInstance(lastMessage) || !lastMessage.tool_calls?.length) {
-    return END;
-  } else {
-    return "run_query";
-  }
-};
-
-const builderWithHuman = new StateGraph(MessagesState)
-  .addNode("list_tables", listTables)
-  .addNode("call_get_schema", callGetSchema)
-  .addNode("get_schema", getSchemaNode)
-  .addNode("generate_query", generateQuery)
-  .addNode("run_query", runQueryNodeWithInterrupt)
-  .addEdge(START, "list_tables")
-  .addEdge("list_tables", "call_get_schema")
-  .addEdge("call_get_schema", "get_schema")
-  .addEdge("get_schema", "generate_query")
-  .addConditionalEdges("generate_query", shouldContinueWithHuman)
-  .addEdge("run_query", "generate_query");
-
-const checkpointer = new MemorySaver(); // [!code highlight]
-const agentWithHuman = builderWithHuman.compile({ checkpointer }); // [!code highlight]
-// :snippet-end:
-
 // :remove-start:
-async function main() {
-  const dbPath = await resolveDbPath();
-  const stat = await fs.stat(dbPath);
-  if (stat.size <= 0) {
-    throw new Error("Chinook.db is empty");
-  }
-
-  const tables = await listTablesTool.invoke({});
-  if (!tables.includes("Artist")) {
-    throw new Error(`Expected Artist in tables, got: ${tables}`);
-  }
-
-  const schema = await getSchemaTool.invoke({ table_names: "Artist" });
-  if (!schema.includes("CREATE TABLE")) {
-    throw new Error("Expected CREATE TABLE in schema output");
-  }
-
-  const queryResult = await queryTool.invoke({
-    query: "SELECT COUNT(*) AS count FROM Artist",
-  });
-  if (queryResult.startsWith("Error:")) {
-    throw new Error(`Unexpected query error: ${queryResult}`);
-  }
-
-  const listTablesResult = await listTables({ messages: [] });
-  if (listTablesResult.messages.length !== 3) {
-    throw new Error("Expected three messages from listTables node");
-  }
-
-  const noToolState = {
-    messages: [new AIMessage("done")],
-  };
-  if (shouldContinue(noToolState) !== END) {
-    throw new Error("Expected END when no tool calls are present");
-  }
-
-  const toolCallState = {
-    messages: [
-      new AIMessage({
-        content: "",
-        tool_calls: [
-          {
-            name: "sql_db_query",
-            args: { query: "SELECT 1" },
-            id: "1",
-          },
-        ],
-      }),
-    ],
-  };
-  if (shouldContinue(toolCallState) !== "check_query") {
-    throw new Error("Expected check_query route when tool calls are present");
-  }
-
-  const graph = await agent.getGraphAsync();
-  const png = await graph.drawMermaidPng();
-  const pngBuffer = new Uint8Array(await png.arrayBuffer());
-  if (pngBuffer.length === 0) {
-    throw new Error("Expected non-empty graph PNG");
-  }
-
-  if (model) {
-    // :snippet-start: langgraph-sql-agent-stream-agent-js
-    const question = "Which genre on average has the longest tracks?";
-
-    const stream = await agent.stream(
-      { messages: [{ role: "user", content: question }] },
-      { streamMode: "values" },
-    );
-
-    for await (const step of stream) {
-      if (step.messages && step.messages.length > 0) {
-        const lastMessage = step.messages[step.messages.length - 1];
-        console.log(lastMessage.toFormattedString());
-      }
-    }
-    // :snippet-end:
-
-    const config = { configurable: { thread_id: "1" } };
-
-    // :snippet-start: langgraph-sql-agent-hitl-stream-js
-    const hitlQuestion = "Which genre on average has the longest tracks?";
-
-    const hitlStream = await agentWithHuman.stream(
-      { messages: [{ role: "user", content: hitlQuestion }] },
-      { ...config, streamMode: "values" },
-    );
-
-    for await (const step of hitlStream) {
-      if (step.messages && step.messages.length > 0) {
-        const lastMessage = step.messages[step.messages.length - 1];
-        console.log(lastMessage.toFormattedString());
-      }
-    }
-
-    // Check for interrupts
-    const state = await agentWithHuman.getState(config);
-    if (state.next.length > 0) {
-      console.log("\nINTERRUPTED:");
-      console.log(JSON.stringify(state.tasks[0].interrupts[0], null, 2));
-    }
-    // :snippet-end:
-
-    // :snippet-start: langgraph-sql-agent-hitl-resume-js
-    const resumeStream = await agentWithHuman.stream(
-      new Command({ resume: { type: "accept" } }),
-      // new Command({ resume: { type: "edit", args: { query: "..." } } }),
-      { ...config, streamMode: "values" },
-    );
-
-    for await (const step of resumeStream) {
-      if (step.messages && step.messages.length > 0) {
-        const lastMessage = step.messages[step.messages.length - 1];
-        console.log(lastMessage.toFormattedString());
-      }
-    }
-    // :snippet-end:
-  }
-
-  console.log("✓ langgraph-sql-agent");
-}
-
-main().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
-});
+console.log("✓ langgraph-sql-agent-visualize-graph-js");
 // :remove-end:

@@ -1,6 +1,6 @@
-/** Build a SQL agent with LangChain tools. */
+/** Code sample: sql-agent-hitl-middleware-js */
 
-// :snippet-start: sql-agent-download-chinook-js
+// :remove-start:
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -22,9 +22,6 @@ async function resolveDbPath() {
   await fs.writeFile(localPath, buf);
   return localPath;
 }
-// :snippet-end:
-
-// :snippet-start: sql-agent-run-query-js
 import sqlite3 from "sqlite3";
 
 // Below are minimal tools for demonstration purposes.
@@ -46,9 +43,6 @@ async function getSchema() {
   );
   return tables.map((row) => row.sql).join("\n\n");
 }
-// :snippet-end:
-
-// :snippet-start: sql-agent-sanitize-sql-js
 const DENY_RE =
   /\b(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|REPLACE|TRUNCATE)\b/i;
 const HAS_LIMIT_TAIL_RE = /\blimit\b\s+\d+(\s*,\s*\d+)?\s*;?\s*$/i;
@@ -77,9 +71,6 @@ function sanitizeSqlQuery(q) {
   }
   return query;
 }
-// :snippet-end:
-
-// :snippet-start: sql-agent-execute-sql-js
 import { tool } from "langchain";
 import * as z from "zod";
 
@@ -102,9 +93,6 @@ const executeSql = tool(
     }),
   },
 );
-// :snippet-end:
-
-// :snippet-start: sql-agent-system-prompt-js
 import { SystemMessage } from "langchain";
 
 const getSystemPrompt = async () =>
@@ -123,9 +111,6 @@ Rules:
 - If you are not successful after 5 attempts, return a note to the user.
 - Prefer explicit column lists; avoid SELECT *.
 `);
-// :snippet-end:
-
-// :snippet-start: sql-agent-create-agent-js
 import { createAgent } from "langchain";
 
 let agent = createAgent({
@@ -133,9 +118,6 @@ let agent = createAgent({
   tools: [executeSql],
   systemPrompt: await getSystemPrompt(),
 });
-// :snippet-end:
-
-// :snippet-start: sql-agent-run-agent-js
 let question = "Which genre, on average, has the longest tracks?";
 
 for await (const step of await agent.stream(
@@ -145,7 +127,7 @@ for await (const step of await agent.stream(
   const message = step.messages.at(-1);
   console.log(`${message.type}: ${message.text}`);
 }
-// :snippet-end:
+// :remove-end:
 
 // :snippet-start: sql-agent-hitl-middleware-js
 import { humanInTheLoopMiddleware } from "langchain"; // [!code highlight]
@@ -169,105 +151,6 @@ agent = createAgent({
 });
 // :snippet-end:
 
-// :snippet-start: sql-agent-hitl-run-js
-question = "Which genre, on average, has the longest tracks?";
-const config = { configurable: { thread_id: "1" } }; // [!code highlight]
-
-for await (const step of await agent.stream(
-  { messages: [{ role: "user", content: question }] },
-  { ...config, streamMode: "values" }, // [!code highlight]
-)) {
-  if ("__interrupt__" in step) {
-    // [!code highlight]
-    console.log("INTERRUPTED:"); // [!code highlight]
-    for (const interrupt of step.__interrupt__) {
-      // [!code highlight]
-      for (const request of interrupt.value.actionRequests) {
-        // [!code highlight]
-        console.log(request.description); // [!code highlight]
-      }
-    }
-  } else if (step.messages) {
-    const message = step.messages.at(-1);
-    console.log(`${message.type}: ${message.text}`);
-  }
-}
-// :snippet-end:
-
-// :snippet-start: sql-agent-hitl-resume-js
-import { Command } from "@langchain/langgraph"; // [!code highlight]
-
-for await (const step of await agent.stream(
-  new Command({ resume: { decisions: [{ type: "approve" }] } }), // [!code highlight]
-  { ...config, streamMode: "values" },
-)) {
-  if (step.messages) {
-    const message = step.messages.at(-1);
-    console.log(`${message.type}: ${message.text}`);
-  }
-  if ("__interrupt__" in step) {
-    console.log("INTERRUPTED:");
-    for (const interrupt of step.__interrupt__) {
-      for (const request of interrupt.value.actionRequests) {
-        console.log(request.description);
-      }
-    }
-  }
-}
-// :snippet-end:
-
 // :remove-start:
-async function main() {
-  const dbPath = await resolveDbPath();
-  const stat = await fs.stat(dbPath);
-  if (stat.size <= 0) {
-    throw new Error("Chinook.db is empty");
-  }
-
-  const schema = await getSchema();
-  if (!schema.includes("CREATE TABLE")) {
-    throw new Error("Expected CREATE TABLE in schema output");
-  }
-
-  const sanitized = sanitizeSqlQuery("SELECT Name FROM Artist");
-  if (!sanitized.endsWith("LIMIT 5")) {
-    throw new Error(`Expected LIMIT appended, got: ${sanitized}`);
-  }
-
-  try {
-    sanitizeSqlQuery("DELETE FROM Artist");
-    throw new Error("Expected sanitizeSqlQuery to reject DELETE");
-  } catch (e) {
-    if (!(e instanceof Error) || !e.message.includes("SELECT")) {
-      throw e;
-    }
-  }
-
-  const result = await executeSql.invoke({
-    query: "SELECT Name FROM Artist LIMIT 1",
-  });
-  if (!result.includes("Artist") && !result.includes("Name")) {
-    throw new Error(`Unexpected execute_sql result: ${result}`);
-  }
-
-  const prompt = await getSystemPrompt();
-  const text =
-    typeof prompt.content === "string"
-      ? prompt.content
-      : JSON.stringify(prompt.content);
-  if (!text.includes("CREATE TABLE")) {
-    throw new Error("Expected schema in system prompt");
-  }
-
-  if (!agent) {
-    throw new Error("Agent creation failed");
-  }
-
-  console.log("✓ sql-agent");
-}
-
-main().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
-});
+console.log("✓ sql-agent-hitl-middleware-js");
 // :remove-end:
