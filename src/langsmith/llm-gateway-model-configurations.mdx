@@ -14,8 +14,8 @@ import LLMGatewayBetaNote from '/snippets/langsmith/llm-gateway-beta-note.mdx';
 A bring-your-own-key gateway call normally targets a model with a provider-prefixed ID such as `openai/gpt-5.4-mini`. When the model ID is `custom/<name>`, the gateway reads the following from the saved configuration instead:
 
 - **Provider and model**: The gateway sends the configuration's model name upstream, replacing the `custom/<name>` value in the request body.
-- **API key secret**: The gateway authenticates to the provider with the workspace secret named in the configuration.
-- **Connection settings**: The base URL, the OpenAI provider API (Chat Completions or Responses), the Vertex AI project and location, and the **Preferred Bedrock Endpoint** for Amazon Bedrock, where the provider uses them. Only the gateway reads the Bedrock endpoint setting.
+- **Provider credentials**: The gateway reads the secrets named in the configuration from the workspace or organization, depending on the configuration's scope.
+- **Connection settings**: The base URL, the provider API selected for OpenAI or Azure, the Vertex AI project and location, and the **Preferred Bedrock Endpoint** for Amazon Bedrock, where the provider uses them. Only the gateway reads the Bedrock endpoint setting.
 
 The gateway ignores generation parameters saved on the configuration, such as temperature, top P, and max output tokens. Pass these in each API request instead.
 
@@ -26,13 +26,20 @@ Workspace admins create configurations under **Settings** > **Model configuratio
 The gateway can call configurations for these providers:
 
 - **Custom endpoints**: OpenAI-compatible, Anthropic-compatible, and [TypeSafe-compatible](/langsmith/compatible-decision-model-provider) endpoints.
-- **Built-in providers**: Anthropic, Amazon Bedrock, Fireworks, Gemini Enterprise Agent Platform, Google Gemini, OpenAI, TypeSafe, and xAI.
+- **Built-in providers**: Amazon Bedrock, Anthropic, Azure, Databricks, DeepSeek, Fireworks, Gemini Enterprise Agent Platform, Google Gemini, Groq, Mistral, OpenAI, TypeSafe, and xAI.
 
 A configuration for any other provider returns an error. Each custom endpoint type treats its URL differently:
 
 - **OpenAI-compatible**: the base URL is the API root. The gateway appends the request path, such as `/chat/completions`, without adding `/v1`, so include `/v1` in the base URL if the server expects it.
 - **Anthropic-compatible**: the gateway sends requests to the URL exactly as entered, so enter the full Messages endpoint, such as `https://example.com/v1/messages`. Only Messages requests are supported.
 - **TypeSafe-compatible**: the gateway appends `/v1/systemone` unless you clear **Append /v1/systemone**, in which case it uses the URL exactly as entered.
+
+### Provider-specific requirements
+
+- **Azure**: Use **Azure** for Azure OpenAI and Azure AI Foundry. Specify the HTTPS resource endpoint, deployment name, and API key secret. Set **Provider API** to **Messages** for a Foundry deployment that accepts Anthropic Messages. Use **Chat Completions** or **Responses** for deployments that support those APIs.
+- **Databricks**: Use a token-backed configuration, not OAuth. Under **Databricks API route**, select **Model Serving endpoints** or **AI Gateway (MLflow API)**. Both use the upstream Chat Completions format.
+- **DeepSeek, Groq, and Mistral**: The gateway uses the provider's Chat Completions API with the configuration's API key secret. It ignores a saved base URL for these providers.
+- **Claude on Gemini Enterprise Agent Platform (Vertex AI)**: Use a configuration with Google credentials, the project and location, and the Claude model ID. The gateway calls the upstream Messages API.
 
 ## Call a configuration through the gateway
 
@@ -58,16 +65,16 @@ curl https://<data_plane_host>/gateway/v1/responses \
 
 The gateway looks up the configuration by name in the API key's workspace, including [organization-scoped configurations](/langsmith/model-configurations#organization-scoped-model-configurations), routes the request to the configured provider and endpoint, and returns the response in the [API format](/langsmith/llm-gateway-api-formats) the client used. When a workspace configuration and an organization-scoped configuration share a name, the gateway uses the workspace configuration.
 
-The gateway does not check the [Feature Access](/langsmith/model-configurations#feature-access) table, so an organization-scoped configuration is callable without enabling it in the workspace. It also ignores [OAuth client credentials](/langsmith/model-configurations#oauth-client-credentials) saved on a configuration and authenticates with the configuration's API key secret.
+The gateway does not check the [Feature Access](/langsmith/model-configurations#feature-access) table, so an organization-scoped configuration is callable without enabling it in the workspace. It does not use [OAuth client credentials](/langsmith/model-configurations#oauth-client-credentials) saved on a configuration.
 
 Saved configurations do not appear in the `GET /v1/models` list, so share configuration names with developers directly.
 
 If a [model access policy](/langsmith/llm-gateway-model-access-policies#allow-saved-model-configurations) applies to the request, the policy must allow saved model configurations, or the gateway returns a `403` response.
 
-A saved configuration can also be the primary model or a backup model in a fallback chain. For the steps, including how to give a Playground prompt its own fallback behavior, see [Model fallbacks](/langsmith/llm-gateway-fallbacks).
+A saved configuration can also be the primary model or a backup model in a fallback chain. To give a Playground prompt its own fallback behavior, see [Set fallbacks for a prompt](/langsmith/llm-gateway-fallbacks#set-fallbacks-for-a-prompt).
 
 ## See also
 
 - [Manage model configurations](/langsmith/model-configurations): create, edit, and delete configurations; configure OAuth client credentials; manage organization-scoped configurations.
-- [Model fallbacks](/langsmith/llm-gateway-fallbacks): retry failed requests against backup models and configurations.
+- [Model routing](/langsmith/llm-gateway-fallbacks): retry failed requests against backup models and configurations.
 - [API formats](/langsmith/llm-gateway-api-formats): supported request and response formats, model ID syntax, and translation behavior.
