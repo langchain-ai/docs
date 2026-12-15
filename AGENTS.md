@@ -162,7 +162,7 @@ Two language dropdowns (Python, TypeScript) with the same 10 tabs each. Most con
 | Tab | Source | Groups |
 |-----|--------|--------|
 | Overview | `src/build-overview.mdx` | Single page |
-| Managed Agents | `src/langsmith/managed-agents*.mdx`, `src/langsmith/build-an-agent.mdx` | Get started (Studio primary, then code), Agent capabilities (Channels), Build and deploy, Templates |
+| Managed Agents | `src/langsmith/managed-agents*.mdx`, `src/langsmith/build-an-agent.mdx` | Get started, No-code (Studio), Agent capabilities (Channels), Build and deploy, Templates |
 | Deep Agents | `src/oss/deepagents/` | Get started, Deployment (Going to production), Execution environment, Context management, Delegation, Steering, Frontend (Patterns), Protocols |
 | LangChain | `src/oss/langchain/` | Get started, Core components, Middleware, Frontend (Patterns → Generative UI, Integrations), Advanced usage (Multi-agent), Agent development (Test), Production |
 | LangGraph | `src/oss/langgraph/` | Get started, Capabilities, Patterns, Build with the Graph API, Deployment, Frontend, Advanced (Build with the Functional API) |
@@ -174,7 +174,7 @@ Two language dropdowns (Python, TypeScript) with the same 10 tabs each. Most con
 
 Two Build tabs are not language-versioned in the usual way:
 
-- **Managed Agents** lives in `src/langsmith/`, not `src/oss/`. Files named `managed-agents*.mdx` emit only language-prefixed routes (`/langsmith/python/...` and `/langsmith/javascript/...`). The unversioned `/langsmith/managed-agents*` URLs redirect to the Python routes via `docs.json`. The Studio entry page (`build-an-agent.mdx`) is unversioned at `/langsmith/build-an-agent` and is listed in both language Get started groups. Present Studio as the primary build path unless a capability is code-only.
+- **Managed Agents** lives in `src/langsmith/`, not `src/oss/`. Files named `managed-agents*.mdx` emit only language-prefixed routes (`/langsmith/python/...` and `/langsmith/javascript/...`). The unversioned `/langsmith/managed-agents*` URLs redirect to the Python routes via `docs.json`. The Studio entry page (`build-an-agent.mdx`) is unversioned at `/langsmith/build-an-agent` and is listed in both language No-code groups with Export from Studio.
 - **OpenWiki** ships one set of pages at `/oss/openwiki/...` with no language split. Conditional fences resolve against the Python branch.
 
 #### Deploy
@@ -281,7 +281,7 @@ Because nav names and directories diverge, use this to go from a file to its pla
 | `src/langsmith/managed-agents*.mdx` | Build → Managed Agents |
 | `src/langsmith/tool-gateway*.mdx` | Agent Governance → Tool Gateway |
 | `src/langsmith/fleet/` | Agent Runtime → No-code agents → Fleet |
-| `src/langsmith/build-an-agent.mdx` | Build → Managed Agents (Get started) |
+| `src/langsmith/build-an-agent.mdx` | Build → Managed Agents (No-code) |
 | `src/langsmith/agent-registry.mdx`, `agent-environments.mdx`, `navigate-agents.mdx`, `create-an-agent.mdx`, `build-an-agent-link.mdx` (stub for `build-an-agent.mdx`), `deploy-to-agent-environment.mdx` | Agent Governance → LangSmith setup → Overview → Agent Registry |
 | `src/langsmith/*.mdx` (everything else) | Test, Deploy, Monitor, or LangSmith setup, depending on subject |
 
