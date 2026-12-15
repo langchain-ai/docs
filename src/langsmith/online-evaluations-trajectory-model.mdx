@@ -94,9 +94,9 @@ The request body accepts the following fields:
 
 - **`display_name`**: The evaluator name. Required.
 - **`session_id`**: The `tracer_session_id` of the agent environment whose threads to evaluate. Required.
-- **`questions`**: The questions, keyed by feedback key, in the order to ask them. Required. They take the same fields as [decision model questions](/langsmith/decision-model-evaluator#create-the-evaluator-with-the-api), except that a `choice` question takes at most 16 `options`.
+- **`questions`**: The questions, keyed by feedback key, in the order to ask them. Required, up to 10 questions. They take the same fields as [decision model questions](/langsmith/decision-model-evaluator#create-the-evaluator-with-the-api), except that a `choice` question takes at most 16 `options`. Each question's instructions and answer options are limited to 500 tokens combined. The create request does not validate these limits; an evaluator that exceeds them fails at run time with a 422.
 - **`sampling_rate`**: The fraction of threads to evaluate, from 0 to 1. Defaults to 1.
-- **`filter`**: A filter that limits evaluation to threads whose runs match it. Trajectory evaluators accept the fields described in [Settings and constraints](/langsmith/online-evaluations-multi-turn#settings-and-constraints).
+- **`filter`**: A filter that limits evaluation to threads whose runs match it. Trajectory evaluators accept the fields described in [Settings and constraints](/langsmith/online-evaluations-multi-turn#settings-and-constraints). For the filter syntax, see [Query syntax](/langsmith/filter-traces#query-syntax).
 
 The LangSmith SDKs call the same endpoint with `evaluators.create_trajectory_model()` in Python and `evaluators.createTrajectoryModel()` in TypeScript. They take the same fields as the request body.
 
@@ -117,13 +117,16 @@ To view evidence for a feedback key:
 
 ## Trajectory formats
 
-A trajectory model evaluator reads each thread's trajectory in LangSmith's standard trajectory format, so setting one up involves no format choice. You choose a format when you call raven-1 directly through the [LLM Gateway](/langsmith/llm-gateway-decision-models): the request's `state` field takes the trajectory in the format your agent framework produces. The gateway converts every accepted format to the same internal messages before analysis, so answers and evidence behave the same way across formats. Each evidence span maps back to your original request as the message, item, or step it came from, plus the field path and character offsets of the quoted text.
+A trajectory model evaluator reads each thread's trajectory in LangSmith's standard trajectory format, so setting one up involves no format choice. You choose a format when you call raven-1 directly through the [LLM Gateway](/langsmith/llm-gateway-decision-models): the request's `state` field takes the trajectory in the format your agent framework produces. The gateway converts every accepted format to the same internal message types before analysis. What the judge sees still depends on the format's conversion: a LangSmith `image` block is shown as a bare `[image]` marker, while a Chat Completions image shows its URL. Each evidence span maps back to your original request as the message, item, or step it came from, plus the field path and character offsets of the quoted text.
 
-The following request asks raven-1 about a trajectory in LangSmith's standard trajectory format. Set `LANGSMITH_API_KEY` to your LangSmith API key:
+Direct calls require access to the raven-1 beta for your organization; without it, the gateway returns a 404 that the model is not available. They are served in the GCP US region.
+
+The following request asks raven-1 about a trajectory in LangSmith's standard trajectory format. Set `LANGSMITH_API_KEY` to your LangSmith API key and `LANGSMITH_WORKSPACE_ID` to the ID of your workspace:
 
 ```bash
 curl https://gateway.smith.langchain.com/v1/systemone \
   -H "Authorization: Bearer $LANGSMITH_API_KEY" \
+  -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID" \
   -H "Content-Type: application/json" \
   -d '{
     "state": [
@@ -142,7 +145,9 @@ curl https://gateway.smith.langchain.com/v1/systemone \
   }'
 ```
 
-Answers come back under the same question IDs. Each answer's evidence spans locate the quoted passage in the messages you sent, by message index, field path, and character offsets.
+Answers come back under the same question IDs. Each answer's evidence spans locate the quoted passage in the messages you sent, by message index, field path, and character offsets. Noul answers are clamped between 0.01 and 0.99, and probabilities, confidence, and scores are rounded to two decimals.
+
+Questions in a direct call take a `criteria` field rather than the decision model question fields used when [creating an evaluator](#create-the-evaluator-with-the-api-or-sdks). `criteria` holds `true` and `false` descriptions for noul, an option-to-description map for choice, and a list of levels for score.
 
 ### Accepted formats
 
@@ -150,23 +155,49 @@ Answers come back under the same question IDs. Each answer's evidence spans loca
 
 #### LangSmith standard trajectory format
 
-Send a list of messages, or an object whose `messages` field holds the list (its other fields are ignored). Roles are `human`, `ai`, `system`, and `tool`. Message content is a plain string or typed content blocks, such as `text`, `reasoning`, `tool_call`, and `image`. A tool message carries a `name` and a `tool_call_id` matching the `id` of the `tool_call` block it answers. Fields beyond `role`, `content`, `name`, `id`, and `tool_call_id` are ignored, and the judge never sees your tool schemas.
+Send a list of messages, or an object whose `messages` field holds the list (its other fields are ignored).
+
+Each message takes the following fields:
+
+- **`role`**: `human`, `ai`, `system`, or `tool`.
+- **`content`**: A plain string or typed content blocks, such as `text`, `reasoning`, `tool_call`, and `image`.
+- **`name`**: On a tool message, the tool that produced it.
+- **`id`**: The provider's message ID, when recorded.
+- **`tool_call_id`**: On a tool message, the `id` of the `tool_call` block it answers.
+
+Fields beyond these are ignored, and the judge never sees your tool schemas.
+
+The judge reads only `human`, `ai`, and `tool` messages, dropping `system` messages before analysis. An `image` block is shown to the judge as a bare `[image]` marker; `audio`, `video`, and `file` blocks are dropped.
 
 #### OpenAI Chat Completions
 
-Send a list of messages as in a Chat Completions request's `messages`, or the full request body. Images, audio, and files are shown to the judge as short text placeholders, such as `[image: https://example.com/a.png]`. Base64-encoded media becomes its type and size, such as `[image: image/png, 82 KB base64 omitted]`, never the raw data. A `state` that matches no other format is read as Chat Completions.
+Send a list of messages as in a Chat Completions request's `messages`, or the full request body. A `state` that matches no other format is read as Chat Completions.
+
+Images, audio, and files are shown to the judge as short text placeholders, such as `[image: https://example.com/a.png]`. Base64-encoded media becomes its type and size, such as `[image: image/png, 82 KB base64 omitted]`, never the raw data. The judge does not see `system` and `developer` messages.
+
+If you are starting from LangChain message objects, convert them first with `convert_to_openai_messages`: LangChain's native dump format uses `type` instead of `role` and is rejected.
 
 #### OpenAI Responses
 
-Send an item list or a full request body, including a string `input` (read as one user message) and history from the OpenAI Agents SDK for JavaScript. A reasoning item shows its summary; encrypted reasoning content is not shown. Tool calls and their outputs are shown as tool calls and tool messages, linked by `call_id`. Evidence offsets into a call's JSON `arguments` count characters in the string as sent. Other items, such as `web_search_call`, are shown by their type.
+Send an item list or a full request body, including a string `input` (read as one user message) and history from the OpenAI Agents SDK for JavaScript.
+
+A reasoning item shows its summary; encrypted reasoning content is not shown. Tool calls and their outputs are shown as tool calls and tool messages, linked by `call_id`. Other items, such as `web_search_call` or `input_image`, are shown by their type. Instructions and `system` or `developer` messages are not shown to the judge.
+
+Evidence offsets into a call's JSON `arguments` count characters in the string as sent.
 
 #### Anthropic Messages
 
-Send the `messages` of an Anthropic Messages request. `thinking` blocks are read as reasoning, and each `tool_result` becomes its own tool message rather than starting a new user turn. Images are shown as `image` blocks.
+Send the `messages` of an Anthropic Messages request.
+
+`thinking` blocks are read as reasoning, and each `tool_result` becomes its own tool message rather than starting a new user turn. Images become `image` blocks, shown to the judge as `[image]`. The judge does not see the top-level `system` prompt.
 
 #### ATIF
 
-Send a Harbor [Agent Trajectory Interchange Format](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) (ATIF) export directly as `state`, such as a `trajectory.json`. Each step becomes one message from its reasoning, message, and tool calls, plus one tool message per tool-observation result. A step's `tool_calls: null` means it made no calls. Nested sub-agent trajectories, metrics, and `extra` fields are ignored.
+Send a Harbor [Agent Trajectory Interchange Format](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) (ATIF) export directly as `state`, such as a `trajectory.json`.
+
+Each step becomes one message from its reasoning, message, and tool calls, plus one tool message per tool-observation result. Media is shown by its type. A step's `tool_calls: null` means it made no calls.
+
+Nested sub-agent trajectories, metrics, and `extra` fields are ignored.
 
 ### Detection and rejection
 
@@ -179,6 +210,14 @@ The gateway detects the format from the shape of `state`, in this order:
 1. Anything else is Chat Completions. Plain-text Anthropic or OpenAI Responses conversations land here and analyze the same way.
 
 For raven-1, `state` must be a trajectory. A bare string is rejected with a 422. A trajectory with nothing to analyze, such as reasoning without a summary, is also rejected with a 422. A `state` that mixes formats is rejected with a 422 naming the mismatched block or field, such as a Responses `input_text` part in an Anthropic conversation, instead of silently dropping it. The error message states the acceptance rule and lists what failed.
+
+### Limits
+
+- **Questions**: 1 to 10 per request, and at most 500 tokens per question, including its instructions and criteria. Requests past either limit are rejected with a 422.
+- **Trajectory length**: The judge reads a packed version of the trajectory within a 16,000-token budget. Longer trajectories are cut with `[… N tokens cut …]` and `[… N messages omitted …]` markers, and evidence can cite only the parts that were shown.
+- **Request size**: 40 MB. Larger requests are rejected with a 413.
+- **Model**: An unknown `model` value is rejected with a 422. If the model backend cannot be reached, the gateway returns a 502.
+- **Billing**: The response's `usage.input_tokens` is the billable token count: input tokens beyond 200,000 are billed at one fifth of the full rate. The unadjusted count is in `usage.input_token_details.total_tokens`.
 
 ## See also
 
