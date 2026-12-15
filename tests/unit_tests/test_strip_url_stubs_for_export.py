@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from scripts.strip_url_stubs_for_export import (
     find_url_stub_mdx,
     prune_nav_stub_refs,
-    stub_nav_paths,
     strip_url_stubs,
+    stub_nav_paths,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _write(path: Path, content: str) -> None:
