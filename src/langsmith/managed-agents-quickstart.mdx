@@ -6,14 +6,8 @@ description: Create and deploy your first managed agent, a persistent team agent
 
 import ManagedDeepAgentsPublicBetaNote from '/snippets/langsmith/managed-agents-public-beta-note.mdx';
 import ManagedDeepAgentsPrerequisites from '/snippets/langsmith/managed-agents-prerequisites.mdx';
-import MdaQuickstartSearchToolProviderPy from '/snippets/code-samples/mda-quickstart-search-tool-provider-py.mdx';
-import MdaQuickstartSearchToolProviderJs from '/snippets/code-samples/mda-quickstart-search-tool-provider-js.mdx';
-import MdaQuickstartTavilySearchPy from '/snippets/code-samples/tools/mda-quickstart-tavily-search-py.mdx';
-import MdaQuickstartTavilySearchJs from '/snippets/code-samples/tools/mda-quickstart-tavily-search-js.mdx';
-import MdaQuickstartTavilyAgentPy from '/snippets/code-samples/mda-quickstart-tavily/mda-quickstart-tavily-agent-py.mdx';
-import MdaQuickstartTavilyAgentJs from '/snippets/code-samples/mda-quickstart-tavily/mda-quickstart-tavily-agent-js.mdx';
 
-Create and deploy your first managed agent: a persistent team agent in Slack. Scaffold a project, configure the model and instructions, add memory, a browser, a background subagent, and schedules, test in [LangSmith Studio](/langsmith/studio), and deploy with the [`mda` CLI](/langsmith/managed-agents-cli). LangSmith Managed Agents supplies the [Deep Agents harness](/oss/deepagents/overview) and hosted runtime.
+Create and deploy your first managed agent: a persistent team agent in Slack. Scaffold a project, configure the model and instructions, add memory, a browser, tools, and a background subagent, test in [LangSmith Studio](/langsmith/studio), and deploy with the [`mda` CLI](/langsmith/managed-agents-cli). LangSmith Managed Agents supplies the [Deep Agents harness](/oss/deepagents/overview) and hosted runtime.
 
 After this quickstart, explore [LangSmith Managed Agents patterns](/langsmith/managed-agents-patterns) to add Slack watch mode, memory-backed goals, heartbeats, dreaming, adoptable playbooks, or parallel subagents.
 
@@ -58,11 +52,11 @@ Use that skill for the rest of the workflow when it is available.
 
 ## Step 3: Prerequisites and secrets
 
-Confirm the user has LangSmith access and any required model or search credentials. If a required API key is missing, ask them to set it in the shell or a `.env` file, then wait. Do not invent, hardcode, or commit secrets.
+Confirm the user has LangSmith access and any required model credentials. If a required API key is missing, ask them to set it in the shell or a `.env` file, then wait. Do not invent, hardcode, or commit secrets.
 
 ## Step 4: Scaffold, configure, test, and deploy
 
-Follow the quickstart steps in order: initialize the project with `mda`, configure the model and instructions, add search as shown on the page, test in LangSmith Studio, and deploy with the `mda` CLI. Stop and ask when a dashboard action or credential can only be completed by the user in the LangSmith UI.
+Follow the quickstart steps in order: initialize the project with `mda`, configure the model and instructions, test in LangSmith Studio, and deploy with the `mda` CLI. Stop and ask when a dashboard action or credential can only be completed by the user in the LangSmith UI.
 
 ## Rules
 
@@ -80,7 +74,7 @@ Create a project and open its directory:
 
 :::python
 ```bash
-uvx --from managed-deepagents mda init persistent-agent --channel slack --model openai:gpt-6.1-sol
+uvx --from managed-deepagents mda init persistent-agent
 cd persistent-agent
 ```
 :::
@@ -88,35 +82,63 @@ cd persistent-agent
 :::js
 <CodeGroup>
     ```bash npm
-    npx managed-deepagents init persistent-agent --channel slack --model openai:gpt-6.1-sol
+    npx managed-deepagents init persistent-agent
     cd persistent-agent
     ```
 
     ```bash pnpm
-    pnpm dlx managed-deepagents init persistent-agent --channel slack --model openai:gpt-6.1-sol
+    pnpm dlx managed-deepagents init persistent-agent
     cd persistent-agent
     ```
 
     ```bash bun
-    bunx managed-deepagents init persistent-agent --channel slack --model openai:gpt-6.1-sol
+    bunx managed-deepagents init persistent-agent
     cd persistent-agent
     ```
 </CodeGroup>
 :::
 
-`--model` sets the model the agent runs on, as `provider:model`. To use another provider, pass its model instead, such as `anthropic:claude-sonnet-4-6` or `google_genai:gemini-4-hydrogen`. `--channel slack` adds a [Slack channel](/langsmith/managed-agents-channels-slack) declaration in `channels/`, so the deployed agent answers in Slack without a Slack app manifest or bot tokens. You now have all the scaffolding for your agent.
+You now have all the scaffolding for your agent.
 
   </Step>
 
-  <Step title="Add your keys" id="add-keys">
+  <Step title="Choose your model" id="choose-your-model">
 
-`mda init` created a `.env` file with an empty key line for your model's provider, such as `OPENAI_API_KEY=`, `ANTHROPIC_API_KEY=`, or `GOOGLE_API_KEY=`. Add your provider API key to that line:
+This quickstart runs the agent on Kimi K3 through [LLM Gateway](/langsmith/llm-gateway). Kimi K3 needs no model provider API key: model calls use your workspace's [Gateway Credits](/langsmith/llm-gateway-credits), available on paid plans other than Enterprise.
+
+:::python
+Open `agent.py` and set the model:
+
+```python agent.py
+from managed_deepagents import define_deep_agent
+
+agent = define_deep_agent(
+    name="persistent-agent",
+    model="langsmith:moonshotai/kimi-k3",
+)
+```
+:::
+
+:::js
+Open `agent.ts` and set the model:
+
+```ts agent.ts
+import { defineDeepAgent } from "managed-deepagents";
+
+export const agent = defineDeepAgent({
+  name: "persistent-agent",
+  model: "langsmith:moonshotai/kimi-k3",
+});
+```
+:::
+
+To use another model, set it as `provider:model` instead, such as `anthropic:claude-sonnet-4-6` or `google_genai:gemini-4-hydrogen`, and add your provider API key to `.env`:
 
 ```text .env
-OPENAI_API_KEY=<OPENAI_API_KEY>
+ANTHROPIC_API_KEY=<ANTHROPIC_API_KEY>
 ```
 
-For Microsoft Foundry, set `AZURE_AI_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, and `AZURE_OPENAI_DEPLOYMENT_NAME` instead, and use the Microsoft Foundry tab in [Configure your model and search](#configure-model-and-search). `mda deploy` adds the provider key to the deployment. You can also use any [other chat provider](/oss/integrations/chat/).
+`mda deploy` adds the provider key to the deployment. You can also use any [other chat provider](/oss/integrations/chat/).
 
 <Warning>
 Do not commit the `.env` file into version control. It contains secrets.
@@ -148,7 +170,7 @@ LANGSMITH_API_KEY=<LANGSMITH_API_KEY>
 Open `instructions.md` and describe how the agent should behave:
 
 ```markdown instructions.md
-# Team assistant
+# Persistent Agent
 
 You are a work assistant that a team shares in Slack. Each person's goals,
 memory, and logins are their own.
@@ -156,120 +178,17 @@ memory, and logins are their own.
 - Keep replies short and lead with the answer.
 - Save each person's preferences and decisions in /memories/user/, and check
   there before you ask them something again.
+- Use your Tool Gateway tools for people's apps, such as Gmail, Calendar, or
+  Linear. Use the browser only for what those tools don't cover.
 - Hand research and other long tasks to the researcher subagent so you can
   keep talking, then report what it found.
 - When someone asks for recurring work, such as a morning brief, create a
-  schedule with remind_me.
-- Use the browser for websites your other tools cannot reach, and for web
-  research if you have no search tool.
+  schedule with the schedule tool.
 - Before you send, buy, book, or delete anything, say what you will do and
   wait for a yes.
 ```
 
 When you deploy, Managed Agents syncs these instructions to [LangSmith Context Hub](/langsmith/managed-agents-context-hub), where you can update them without redeploying the agent.
-
-  </Step>
-
-  <Step title="Configure your model and search" id="configure-model-and-search">
-
-`mda init` already set your model. Next, add a web search tool. This step is optional: the browser you add in a later step can also research the web. Google, OpenAI, Anthropic, and Microsoft Foundry offer server-side search without a separate search package or search API key. Keep your model and pass the provider tool dict that matches it:
-
-:::python
-Open `agent.py`:
-
-<MdaQuickstartSearchToolProviderPy />
-:::
-
-:::js
-Open `agent.ts`:
-
-<MdaQuickstartSearchToolProviderJs />
-:::
-
-If your model has no built-in search, skip this step. The agent name is also the default deployment name. For model concepts and provider options, see [Models](/oss/langchain/models).
-
-
-<Accordion title="Using another provider?">
-
-You can use a Tavily search tool instead. Store the key in a [connection](/langsmith/managed-agents-connections) so it lives in your LangSmith workspace rather than the project.
-
-This accordion uses the connection slug `research-tavily`. For `mda dev`, an agent-owned connection reads its value from `MDA_DEV_<SLUG>`. Add a [Tavily API key](https://app.tavily.com) to `.env` as `MDA_DEV_RESEARCH_TAVILY`:
-
-```text .env
-MDA_DEV_RESEARCH_TAVILY=<TAVILY_API_KEY>
-```
-
-Install the Tavily client:
-
-:::python
-```bash
-uv add tavily-python
-```
-:::
-
-:::js
-<CodeGroup>
-    ```bash npm
-    npm install @langchain/tavily
-    ```
-
-    ```bash pnpm
-    pnpm add @langchain/tavily
-    ```
-
-    ```bash bun
-    bun add @langchain/tavily
-    ```
-</CodeGroup>
-:::
-
-Create a custom `internet_search` tool. `connections.get(...)` resolves the key at runtime, so the tool code is the same locally and on the deployment:
-
-:::python
-<MdaQuickstartTavilySearchPy />
-:::
-
-:::js
-<MdaQuickstartTavilySearchJs />
-:::
-
-Import the tool and add it to the agent:
-
-:::python
-<MdaQuickstartTavilyAgentPy />
-:::
-
-:::js
-<MdaQuickstartTavilyAgentJs />
-:::
-
-After you [deploy the agent](#deploy-the-agent), create the agent-owned connection. Agent-owned credentials belong to the deployment, so this command comes after the first successful deploy:
-
-:::python
-```bash
-uv run mda connections create research-tavily --secret-from-env MDA_DEV_RESEARCH_TAVILY
-```
-:::
-
-:::js
-<CodeGroup>
-    ```bash npm
-    npx mda connections create research-tavily --secret-from-env MDA_DEV_RESEARCH_TAVILY
-    ```
-
-    ```bash pnpm
-    pnpm exec mda connections create research-tavily --secret-from-env MDA_DEV_RESEARCH_TAVILY
-    ```
-
-    ```bash bun
-    bunx mda connections create research-tavily --secret-from-env MDA_DEV_RESEARCH_TAVILY
-    ```
-</CodeGroup>
-:::
-
-Rotating this value later takes effect on the next run, with no redeploy. For more authored tools, see [Custom tools](/langsmith/managed-agents-tools). For other create modes and per-caller credentials, see [Manage connections](/langsmith/managed-agents-connections).
-
-</Accordion>
 
   </Step>
 
@@ -315,9 +234,9 @@ export const browser = defineBrowser({ scope: "user", idleTtlSeconds: 600 });
 
   </Step>
 
-  <Step title="Add a background subagent and schedules" id="add-subagent-and-schedules">
+  <Step title="Add tools and a background subagent" id="add-tools-and-subagent">
 
-Create a tool that lets the agent schedule recurring work for the person it is talking to. When someone asks in Slack, the schedule posts each run back to that conversation.
+Create a `schedule` tool that lets the agent schedule recurring work for the person it is talking to. When someone asks in Slack, the schedule posts each run back to that conversation.
 
 :::python
 Create the `tools` package and its schedules module:
@@ -340,7 +259,7 @@ from managed_deepagents import ManagedDeepAgentRuntime
 
 
 @tool
-async def remind_me(
+async def schedule(
     prompt: str, cron: str, runtime: ManagedDeepAgentRuntime, timezone: str = "UTC"
 ) -> str:
     """Run a prompt for the current user on a cron schedule."""
@@ -360,7 +279,7 @@ import { tool } from "langchain";
 import { z } from "zod";
 import type { ManagedDeepAgentRuntime } from "managed-deepagents";
 
-export const remindMe = tool(
+export const schedule = tool(
   async ({ prompt, cron, timezone }, runtime: ManagedDeepAgentRuntime) => {
     const item = await runtime.schedules!.create({
       owner: { type: "user" },
@@ -371,7 +290,7 @@ export const remindMe = tool(
     return `Created schedule ${item.id}.`;
   },
   {
-    name: "remind_me",
+    name: "schedule",
     description: "Run a prompt for the current user on a cron schedule.",
     schema: z.object({
       prompt: z.string(),
@@ -383,23 +302,61 @@ export const remindMe = tool(
 ```
 :::
 
+Then give the agent [Tool Gateway](/langsmith/tool-gateway) tools. The [me kit](/langsmith/tool-gateway-tool-kits#use-the-me-kit) serves every tool each person can use, such as Gmail, GitHub, or Linear, and runs each call with that person's own connected account:
+
+:::python
+```python tools/mcp.py
+from managed_deepagents import define_mcp
+
+mcp = define_mcp(
+    servers={
+        "tool_gateway": {
+            "transport": "http",
+            "url": "https://api.smith.langchain.com/v1/managed-tools/kits/me/mcp?mode=search",
+            "auth": "langsmith",
+        },
+    },
+    throw_on_load_error=False,
+)
+```
+:::
+
+:::js
+```ts tools/mcp.ts
+import { defineMcp } from "managed-deepagents";
+
+export const mcp = defineMcp({
+  servers: {
+    tool_gateway: {
+      transport: "http",
+      url: "https://api.smith.langchain.com/v1/managed-tools/kits/me/mcp?mode=search",
+      auth: "langsmith",
+    },
+  },
+  throwOnLoadError: false,
+});
+```
+:::
+
+Tool Gateway is available on Plus and Enterprise plans. On other plans, the agent starts without these tools, because a load error does not stop it. Outside the GCP US region, use your region's LangSmith API URL in `url`. For saved kits and profiles, see [Use Tool Gateway tools](/langsmith/managed-agents-mcp-connectors#use-tool-gateway-tools).
+
 Then add the tool and an async `researcher` subagent to the agent. An async subagent runs on its own thread while the agent keeps talking, and reports back when it finishes:
 
 :::python
 ```python agent.py
 from managed_deepagents import define_deep_agent
 
-from tools.schedules import remind_me
+from tools.schedules import schedule
 
 agent = define_deep_agent(
     name="persistent-agent",
-    model="openai:gpt-6.1-sol",  # keep the model you chose
-    tools=[{"type": "web_search"}, remind_me],  # keep your search tool, if any, and add remind_me
+    model="langsmith:moonshotai/kimi-k3",  # keep the model you chose
+    tools=[schedule],
     subagents=[
         {
             "name": "researcher",
             "description": "Investigates one question in depth in the background.",
-            "system_prompt": "Answer the question you are given. Research it with your search tool or the browser, and cite your sources.",
+            "system_prompt": "Answer the question you are given. Check sources rather than guessing, and cite them.",
             "async": True,
         },
     ],
@@ -411,17 +368,17 @@ agent = define_deep_agent(
 ```ts agent.ts
 import { defineDeepAgent } from "managed-deepagents";
 
-import { remindMe } from "./tools/schedules";
+import { schedule } from "./tools/schedules";
 
 export const agent = defineDeepAgent({
   name: "persistent-agent",
-  model: "openai:gpt-6.1-sol", // keep the model you chose
-  tools: [{ type: "web_search_preview" }, remindMe], // keep your search tool, if any, and add remindMe
+  model: "langsmith:moonshotai/kimi-k3", // keep the model you chose
+  tools: [schedule],
   subagents: [
     {
       name: "researcher",
       description: "Investigates one question in depth in the background.",
-      systemPrompt: "Answer the question you are given. Research it with your search tool or the browser, and cite your sources.",
+      systemPrompt: "Answer the question you are given. Check sources rather than guessing, and cite them.",
       async: true,
     },
   ],
@@ -429,7 +386,7 @@ export const agent = defineDeepAgent({
 ```
 :::
 
-Replace the generated `agent.py` or `agent.ts` with this definition. If you use another provider, or skipped search, keep your own `model` and search tool. For more options, see [Subagents](/langsmith/managed-agents-subagents) and [Create schedules at runtime](/langsmith/managed-agents-schedules#create-schedules-at-runtime).
+Replace the generated `agent.py` or `agent.ts` with this definition. If you chose another model, keep your own `model`. The agent name is also the default deployment name. For more options, see [Subagents](/langsmith/managed-agents-subagents) and [Create schedules at runtime](/langsmith/managed-agents-schedules#create-schedules-at-runtime).
 
   </Step>
 
@@ -477,11 +434,39 @@ Then start a new thread and send:
 Look into the main announcements from the latest LangChain release in the background, and tell me when you are done.
 ```
 
-The agent should start the `researcher` subagent and keep the conversation open, then reply with three bullet points that cite sources. If the trace shows no search tool call, confirm the provider tool dict matches the model in `agent.py` or `agent.ts`. Without a search tool, the agent uses the browser instead.
-
-If Studio shows **Failed to fetch** or **Connection failed** while `mda dev` is running, the browser is blocking Studio from reaching your machine. In Chrome, allow **Local network access** for LangSmith in the site settings, or restart with `mda dev --tunnel`.
+The agent should start the `researcher` subagent and keep the conversation open, then reply with three bullet points that cite sources.
 
 Tracing results in errors until you register the agent. For details, see [Trace local runs](/langsmith/managed-agents-local-development#trace-local-runs).
+  </Step>
+
+  <Step title="Add Slack (optional)" id="add-slack">
+
+To use the agent in Slack, add a [Slack channel](/langsmith/managed-agents-channels-slack):
+
+:::python
+```bash
+uv run mda channels init slack
+```
+:::
+
+:::js
+<CodeGroup>
+    ```bash npm
+    npx mda channels init slack
+    ```
+
+    ```bash pnpm
+    pnpm exec mda channels init slack
+    ```
+
+    ```bash bun
+    bunx mda channels init slack
+    ```
+</CodeGroup>
+:::
+
+The command adds a Slack channel declaration in `channels/`, so the deployed agent answers in Slack without a Slack app manifest or bot tokens. To skip Slack, go to the next step and chat with the deployed agent in Studio instead.
+
   </Step>
 
   <Step title="Deploy the agent" id="deploy-the-agent">
@@ -512,21 +497,21 @@ uv run mda deploy
 </CodeGroup>
 :::
 
-The project declares a Slack channel, so deploy also connects Slack. If deploy asks how to set up the Slack app, choose the recommended option. Deploy opens Slack in your browser: authorize LangSmith, then install the app. If your Slack workspace requires an admin to approve apps, deploy waits for that approval.
+If you added Slack, deploy also connects it. If deploy asks how to set up the Slack app, choose the recommended option. Deploy opens Slack in your browser: authorize LangSmith, then install the app. If your Slack workspace requires an admin to approve apps, deploy waits for that approval.
 
-Managed Agents packages the project and runs it as a hosted deployment on [LangSmith Agent Server](/langsmith/agent-server). When deployment finishes, the CLI prints the deployment dashboard URL. For deployment options and secrets handling, see [Deploy a Managed Agent](/langsmith/managed-agents-deploy).
+Managed Agents packages the project and runs it as a hosted deployment on [LangSmith Agent Server](/langsmith/agent-server). When deployment finishes, the CLI prints a **Dashboard** link, where you manage the deployment, and a **Chat in Studio** link, where you test the deployed agent. For deployment options and secrets handling, see [Deploy a Managed Agent](/langsmith/managed-agents-deploy).
 
   </Step>
 
-  <Step title="Message the agent in Slack" id="message-the-agent">
+  <Step title="Message the agent" id="message-the-agent">
 
-In Slack, open a direct message with the app and send:
+In Slack, open a direct message with the app and send the following. If you skipped Slack, send it from the **Chat in Studio** link instead:
 
 ```txt wrap
 Every weekday at 9am, send me a short brief on LangChain news.
 ```
 
-The agent should call `remind_me` and confirm the schedule. Each weekday run posts the brief to this conversation. Memory from `mda dev` stays local, so the deployed agent learns your preferences again in Slack. To inspect each run, use [LangSmith observability](/langsmith/observability-quickstart).
+The agent should call the `schedule` tool and confirm the schedule. In Slack, each weekday run posts the brief to this conversation. Memory from `mda dev` stays local, so the deployed agent learns your preferences again. To inspect each run, use [LangSmith observability](/langsmith/observability-quickstart).
 
   </Step>
 </Steps>
