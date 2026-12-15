@@ -534,6 +534,8 @@ Capitalize a word when it refers to a **product or brand name**, or to a **named
 
 - LangChain, LangGraph, LangSmith, Deep Agents, Managed Agents, Fleet, Engine
 
+The product is **Engine**. Use "ask" as a verb, not as part of the name. Write "You can ask Engine to analyze a trace" or "Engine analyzes traces", not "Ask Engine analyzes traces". In the guide title, sidebar entry, and button label **Ask Engine**, "Ask" is a verb.
+
 **Capitalize** named features of a product:
 
 - Agent Registry (a named feature of LangSmith)
@@ -720,11 +722,15 @@ deleted only when two independent checks agree that nothing uses it:
 - **Reference walk**: Starting from `src/docs.json` and the files Mintlify loads
   by convention, the script follows page links, snippet imports, asset paths,
   and code-sample snippet names. A `src/` path that a file outside `src/` names
-  also counts as used.
+  also counts as used. A quoted file name in a code sample, such as
+  `"audio.wav"`, counts as a use of the file with that name below the sample's
+  directory, because samples often build fixture paths at runtime.
 - **Mention search**: The script searches every other file in the repository
   for the candidate's repository path, site path, and published URL as plain
-  text. Any mention keeps the file and lists it under "Kept because another
-  file mentions it".
+  text. For a code sample, it also searches for the sample's snippet code, so a
+  hand-written snippet that copies the code keeps the sample. A kept sample
+  keeps the snippets it generates. Any match keeps the file and lists it under
+  "Kept because another file mentions it".
 
 ```bash
 make check-orphans   # report only
@@ -786,16 +792,3 @@ Do not add or rewrite changelog entries unless the request asks for one. Changel
 - Highlight areas needing careful review, including pages fixed outside the original scope
 - Disclose AI agent involvement as one plain sentence in the description, for example "Prepared with Claude Code."
 - Do not add a `🤖 Generated with [Claude Code]` badge or similar to PR descriptions or commit messages, and do not add a `Co-Authored-By` trailer for an AI agent to commits. This aligns with the `langster-safety` skill. The `check-pr-ai-attribution` workflow fails a PR whose description contains either one, and a ruleset on `main` blocks the Claude trailer.
-
-<!-- OPENWIKI:START -->
-
-## OpenWiki
-
-This repository has a generated `openwiki/` evidence index. It is optional just-in-time context, not required startup reading.
-
-- Treat source code and tests as authoritative. A brief's unknowns and review items are verification gaps, not automatic requirements.
-- Prefer the narrowest quiet validation that proves the changed behavior. Preserve complete failure output.
-
-The scheduled OpenWiki GitHub Actions workflow refreshes the repository wiki. Do not hand-edit generated OpenWiki pages unless explicitly asked; prefer updating source code/docs and letting OpenWiki regenerate.
-
-<!-- OPENWIKI:END -->

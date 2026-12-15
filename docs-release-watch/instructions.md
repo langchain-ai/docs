@@ -154,7 +154,9 @@ summary across products.
   is empty.
 - Changelog products: omit `min_age_days` so the tool applies
   `changelog_min_age_days` from the registry. Still cap at `max_age_days`.
-  Walk `candidates_in_window` oldest-first. Triage each undocumented candidate;
+  When `changelog_skip_patch_releases` is true, `get_eligible_release` only
+  returns major/minor `X.Y.0` tags (patch releases never appear). Walk
+  `candidates_in_window` oldest-first. Triage each undocumented candidate;
   record chore-only / not-worth-documenting tags as skipped in memory and keep
   walking. Ship at most one shippable version per run.
 - Skip work that memory shows is already tracked for that release and feature
