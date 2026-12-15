@@ -18,7 +18,7 @@ Mission Control runs in one of three modes:
 | Mode | What it does |
 |------|--------------|
 | [Install](#install-langsmith-with-the-guided-install) (default for the plugin) | Walks you through installing LangSmith: a license key, cluster checks, a short set of questions, and a deploy. It watches the deploy until LangSmith is healthy. After the install, it also handles license changes, upgrades, and rollbacks. |
-| [Manage existing LangSmith](#manage-existing-langsmith) | For a LangSmith that is already installed, with Helm or any other way. Upgrade it, change its license key, deploy configuration changes, and read its health, diagnostics, and deploy history. |
+| [Manage existing LangSmith](#manage-existing-langsmith) | For a LangSmith that is already installed, with Helm or any other way. Read its health, diagnostics, and deploy history. Once you [turn on deploy permissions](#turn-on-deploy-permissions), also upgrade it, change its license key, and deploy configuration changes. |
 | [Observability](#watch-langsmith-in-observability-mode) | A read-only console for an existing Helm install of LangSmith: health, diagnostics, preflight checks, alerts, and insights. It has no write access to your cluster. |
 
 You choose the mode when you install Mission Control: `--mode install`, `--mode manage`, or `--mode observability` with the plugin, or `config.mode` with Helm. The Helm paths leave `config.mode` empty, which behaves like Manage existing LangSmith. The mode is set at install time, not by a button in the console. To change it, reinstall Mission Control: [uninstall it](#uninstall-mission-control), then install it again with the new mode.
@@ -106,12 +106,13 @@ A cluster runs one Mission Control, because it creates a cluster-wide ClusterRol
 | `--no-open` | Print the address instead of opening a browser. |
 | `--timeout` | How long to wait for Mission Control to be ready (default 5 minutes). |
 | `--dry-run` | Show what would happen and change nothing. |
+| `--upgrade` | Update an existing Mission Control install, the same as `kubectl langsmith upgrade`. |
 | `-y`, `--yes` | Don't ask for confirmation. |
 | `--kubeconfig`, `--context` | Which cluster to use. |
 
 ## Install with Helm
 
-Both Helm methods install the same chart. The published `values.yaml` starts Mission Control in its default mode, which is the same console as [Manage existing LangSmith](#manage-existing-langsmith). To get the guided install instead, set `config.mode: install` in `values.yaml`, or use the [kubectl plugin](#install-with-the-kubectl-plugin).
+Both Helm methods install the same chart. The published `values.yaml` starts Mission Control in its default mode, which is the same console as [Manage existing LangSmith](#manage-existing-langsmith). Its deploy permissions are off (`config.features.deploy: false`), so set that to `true` if you want the console to upgrade LangSmith or change its license key. To get the guided install instead, set `config.mode: install` in `values.yaml`, or use the [kubectl plugin](#install-with-the-kubectl-plugin).
 
 The public install assets for the Helm paths are:
 
@@ -219,7 +220,7 @@ Common edits:
 | `namespace` | Install Mission Control somewhere other than `langsmith`. Also pass `-n <namespace>` to the script. |
 | `resources` | Your namespace has a `ResourceQuota` or your platform requires specific requests/limits. |
 | `ingress.enabled` and `ingress.host` | You want to expose Mission Control through your ingress controller instead of port-forwarding. |
-| `config.mode` | Which console you get. Leave it empty or set `manage` to manage an existing LangSmith, `install` for the guided install, or `observability` for a read-only console. `install` and `manage` need `config.auth.enabled: true`. |
+| `config.mode` | Which console you get. Leave it empty or set `manage` to manage an existing LangSmith, `install` for the guided install, or `observability` for a read-only console. `install` and `manage` need `config.auth.enabled: true`. To upgrade LangSmith or change its license key from an empty or `manage` mode, also set `config.features.deploy: true`. |
 | `config.features.*` | You need to remove specific write permissions or external egress features. |
 | `diagnostics.persistence.enabled` | You want diagnostic bundles to survive pod restarts and Helm upgrades. |
 | `backend.podSecurityContext` and `frontend.podSecurityContext` | Your platform requires containers to run as a specific non-root UID, such as `1001`. |
@@ -395,7 +396,7 @@ In install mode (the plugin default, or `config.mode: install` with Helm), the c
 If something goes wrong, the console explains it in plain words and offers what fits: try again, clean up the unfinished install and start over, or open diagnostics.
 
 <Note>
-The guided install supports LangSmith 0.18 and later, which store traces in SmithDB only. SmithDB needs a dedicated Postgres metastore (version 18 or later) and a bucket that you provide before you start. For blob storage, use your own bucket (recommended), or the RustFS the chart deploys when none is set. RustFS works as a fallback but isn't recommended for production. To manage or watch an existing 0.16 or 0.17 install, use [Manage existing LangSmith](#manage-existing-langsmith) or [observability mode](#watch-langsmith-in-observability-mode) instead.
+The guided install supports LangSmith 0.18 and later, which store traces in SmithDB only. Before you start, provide a dedicated Postgres metastore for SmithDB (version 18 or later), a bucket for SmithDB, and a bucket for blob storage in S3, GCS, or Azure. The guided install requires blob storage and doesn't fall back to the RustFS that the LangSmith chart deploys when none is set. To manage or watch an existing 0.16 or 0.17 install, use [Manage existing LangSmith](#manage-existing-langsmith) or [observability mode](#watch-langsmith-in-observability-mode) instead.
 </Note>
 
 No secret goes into the Helm values. Mission Control writes credentials to Kubernetes Secrets in the LangSmith namespace, and the LangSmith chart reads them from there. If you change a credential or replace the license key later, Mission Control rewrites the Secret and restarts LangSmith's workloads on the next deploy or upgrade.
@@ -410,12 +411,31 @@ kubectl langsmith install --mode manage --namespace langsmith
 
 Run it in the namespace that LangSmith is in. Mission Control manages the LangSmith it finds there, and it deploys into its own namespace. Sign-in is required, because the console can upgrade LangSmith and change its license key. There is no guided install: you keep the configuration and values you already have.
 
+With Helm, set `config.mode: manage` in `values.yaml`. Manage mode needs `config.auth.enabled: true`.
+
+#### Turn on deploy permissions
+
+Manage mode does not turn on the deploy permissions (`config.features.deploy`) that upgrades and license changes need. Until you turn them on, an upgrade or a license change on the **License & upgrades** page fails with a 403 error.
+
+With Helm, set `config.features.deploy: true` in `values.yaml` alongside `config.mode: manage`. If you installed with the plugin, set it on the Mission Control release:
+
+```bash
+helm upgrade mission-control mission-control \
+  --repo https://langchain-ai.github.io/helm \
+  --version 2.0.0 \
+  --namespace langsmith \
+  --reuse-values \
+  --set config.features.deploy=true
+```
+
+Use the release name, namespace, and chart version you installed with (`helm list --namespace langsmith` shows the chart version). `kubectl langsmith upgrade` keeps the setting, because it reuses every value already on the release. The flag grants the write permissions listed under `config.features.deploy` in the [Permissions reference](#feature-gated-permissions).
+
+#### Use License & upgrades
+
 The **License & upgrades** page has the same layout as in install mode, with two tabs:
 
 - **License** shows where the license key is kept and who manages it, and only the last four characters of the key. It changes the key only where nothing else manages it. If the key is in a plain Kubernetes Secret, Mission Control updates the Secret and restarts the LangSmith workloads that read it. If the Helm release creates the Secret from its values, Mission Control redeploys LangSmith at the version it is on, with only the key changed. If Argo CD, Flux, External Secrets, Sealed Secrets, Vault, or another Helm release manages the Secret, the key is shown read-only with how to change it where it is managed, because a change made here would be put back.
 - **Upgrade** is the version list, the release notes, the deploy history, and the upgrade itself, described in [Upgrade LangSmith and change its license](#upgrade-langsmith-and-change-its-license). It works for an existing install of any age, for example one on 0.16.
-
-With Helm, `config.mode: manage` does the same. Manage mode needs `config.auth.enabled: true`.
 
 ### Watch LangSmith in observability mode
 
@@ -429,7 +449,7 @@ With Helm, set `config.mode: observability`. Observability mode supports LangSmi
 
 ### Upgrade LangSmith and change its license
 
-After LangSmith is installed, the **License & upgrades** page in the sidebar lets you replace the license key, upgrade LangSmith, and roll back to the previous working revision after a failed upgrade. The page is there in install mode and in manage mode. Observability mode is read-only, so it cannot change either.
+After LangSmith is installed, the **License & upgrades** page in the sidebar lets you replace the license key, upgrade LangSmith, and roll back to the previous working revision after a failed upgrade. The page is there in install mode and in manage mode. In manage mode, upgrades and license changes need [deploy permissions](#turn-on-deploy-permissions). Observability mode is read-only, so it cannot change either.
 
 When the version you pick is more than one release line ahead of the one installed, Mission Control upgrades one line at a time. For example, from 0.18 to 0.20 it goes through the latest 0.19 release first. Before anything changes, it runs a dry run of the first step against your cluster and shows what would be applied and what would be refused, and you confirm only after the dry run has passed. It shows every step before you confirm, waits for LangSmith to be healthy after each step before starting the next, and stops at the first problem, leaving LangSmith on the last version that worked. You can stop after the current step. If Mission Control restarts partway, ask for the target version again and it continues from where LangSmith is now. If LangSmith itself refuses a step, for example with a pre-upgrade check, the step's log shows the message, and LangSmith stays on the last version that worked.
 
@@ -512,8 +532,14 @@ kubectl delete secret -n langsmith \
   mission-control-alerts-log \
   mission-control-alerts-key \
   mission-control-setup-token \
+  mission-control-values-overrides \
+  mission-control-install-state \
+  mission-control-license \
+  mission-control-install-config \
   --ignore-not-found
 ```
+
+The last three exist only in install mode and hold the guided install's progress, license key, and answers. Keep them if you plan to reinstall Mission Control and pick up where this one left off.
 
 ## Troubleshooting
 
@@ -534,7 +560,7 @@ The following table lists common problems with installing and running Mission Co
 
 The Helm chart creates a `ServiceAccount`, `ClusterRole`, and `ClusterRoleBinding` named `mission-control`. Most permissions are read-only. Write verbs are narrow and controlled by feature flags.
 
-Install or upgrade requires the ability to create cluster-scoped RBAC (`ClusterRole` and `ClusterRoleBinding`), usually `cluster-admin` or a custom equivalent. The broadest runtime permission set is only used when `config.features.deploy: true`; that flag is enabled by default, set it to `false` for read-only installs.
+Install or upgrade requires the ability to create cluster-scoped RBAC (`ClusterRole` and `ClusterRoleBinding`), usually `cluster-admin` or a custom equivalent. The broadest runtime permission set is only used when `config.features.deploy: true`. That flag is off by default. Install mode turns it on. Manage mode and an empty `config.mode` leave it off unless you set it.
 
 ### Permissions by mode
 
@@ -543,13 +569,13 @@ Install or upgrade requires the ability to create cluster-scoped RBAC (`ClusterR
 | `config.mode` | What the console can do | Permissions |
 |---------------|-------------------------|-------------|
 | `""` (default) | Whatever `config.features.*` enables | As described below |
-| `manage` | Manage existing LangSmith: upgrade it, change its license key, and deploy. Sign-in is required | The same as `""` |
+| `manage` | Manage existing LangSmith. With `config.features.deploy: true`, also upgrade it, change its license key, and deploy. Sign-in is required | The same as `""`: `config.features.deploy` is off unless you set it |
 | `observability` | Read only, the same as `config.strictReadOnly: true` | The read-only base only: no create, update, patch, or delete verbs anywhere |
 | `install` | Run the guided install and manage the release. Sign-in is required | `features.deploy`, `features.deployClusterScopedResources`, and `features.configSave` are forced on. The namespace Role also lets it update and delete its own Secrets by name (`mission-control-install-state`, `-license`, `-install-config`) and the image pull Secret `langsmith-registry-pull` |
 
 `install` cannot be combined with `strictReadOnly: true`, and `install` and `manage` need `config.auth.enabled: true`. The chart refuses to render otherwise. If LangSmith is in a different namespace from Mission Control, install mode also creates the same namespace-scoped Role and RoleBinding there, bound to the Mission Control ServiceAccount. That namespace must already exist.
 
-Changing a license key in manage mode uses permissions the default `config.features.deploy` already grants: updating a Secret and patching Deployments and StatefulSets so they restart. A Secret that another tool manages is never written, whatever the permissions allow.
+Changing a license key in manage mode needs `config.features.deploy: true`, which grants updating a Secret and patching Deployments and StatefulSets so they restart. A Secret that another tool manages is never written, whatever the permissions allow.
 
 After you hand a release to Helm, the deploy, adopt, fix, and save features switch off in the console and the routes that change things return 403, whatever the RBAC allows. Reading still works.
 
