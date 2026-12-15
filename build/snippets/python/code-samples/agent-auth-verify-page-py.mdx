@@ -1,0 +1,63 @@
+```python Python
+import os
+from urllib.parse import urlencode
+from uuid import UUID
+
+import httpx
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, RedirectResponse, Response
+from starlette.routing import Route
+
+LANGSMITH_ENDPOINT = os.environ["LANGSMITH_ENDPOINT"]
+LANGSMITH_API_KEY = os.environ["LANGSMITH_API_KEY"]
+LANGSMITH_WORKSPACE_ID = os.environ["LANGSMITH_WORKSPACE_ID"]
+
+
+def get_signed_in_user(request: Request) -> str | None:
+    # Stand-in for your app's session lookup. Never trust a raw cookie like this.
+    return request.cookies.get("demo_user")
+
+
+async def verify(request: Request) -> Response:
+    try:
+        session_id = UUID(request.query_params.get("session_id", ""))
+    except ValueError:
+        return HTMLResponse("This link is not valid.", status_code=400)
+
+    user_id = get_signed_in_user(request)
+    if user_id is None:
+        next_url = f"{request.url.path}?{request.url.query}"
+        return RedirectResponse(
+            f"/sign-in?{urlencode({'next': next_url})}", status_code=303
+        )
+
+    async with httpx.AsyncClient() as client:
+        response = await client.post(
+            f"{LANGSMITH_ENDPOINT}/v1/agent-auth/oauth-authorization-sessions/"
+            f"{session_id}/confirmation",
+            headers={
+                "X-Api-Key": LANGSMITH_API_KEY,
+                "X-Tenant-Id": LANGSMITH_WORKSPACE_ID,
+                "X-LangSmith-Identity": f"myapp:{user_id}",
+            },
+        )
+
+    if response.status_code == 200:
+        return RedirectResponse(response.json()["url"], status_code=303)
+    if (
+        response.status_code == 403
+        and response.json().get("detail") == "the user is not the session's owner"
+    ):
+        return HTMLResponse(
+            "This link belongs to someone else. Ask for your own link to connect "
+            "your account.",
+            status_code=403,
+        )
+    return HTMLResponse(
+        "Something went wrong. Ask for a new link and try again.", status_code=502
+    )
+
+
+app = Starlette(routes=[Route("/agent-auth/verify", verify)])
+```
