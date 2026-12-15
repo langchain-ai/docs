@@ -31,7 +31,12 @@ from tools.github_prs import (  # noqa: E402
     prepare_file_edit_for_base,
     verify_old_content_matches_base,
 )
-from tools.releases import summarize_compare_files  # noqa: E402
+from tools.products import get_product  # noqa: E402
+from tools.releases import (  # noqa: E402
+    is_major_or_minor_version,
+    summarize_compare_files,
+    version_from_tag,
+)
 from tools.source import claim_appears_in_source  # noqa: E402
 
 
@@ -211,6 +216,38 @@ def test_claim_appears_in_source() -> None:
     )
     assert not claim_appears_in_source(
         ts, symbol="MissingType.includeProvenance"
+    )
+
+
+def test_is_major_or_minor_version() -> None:
+    assert is_major_or_minor_version("1.6.0")
+    assert is_major_or_minor_version("v0.11.0")
+    assert is_major_or_minor_version("2.0.0")
+    assert not is_major_or_minor_version("1.6.1")
+    assert not is_major_or_minor_version("0.11.2")
+    assert not is_major_or_minor_version("1.6.0-rc.1")
+    assert not is_major_or_minor_version("not-a-version")
+
+
+def test_changelog_skip_patch_releases_registry() -> None:
+    skip_products = {
+        "langchain",
+        "langchainjs",
+        "langgraph",
+        "langgraphjs",
+        "deepagents-changelog",
+        "deepagentsjs-changelog",
+    }
+    for key in skip_products:
+        assert get_product(key).get("changelog_skip_patch_releases") is True
+    assert get_product("managed-agents").get("changelog_skip_patch_releases") is not True
+
+    langchain = get_product("langchain")
+    assert is_major_or_minor_version(
+        version_from_tag("langchain==1.7.0", langchain)
+    )
+    assert not is_major_or_minor_version(
+        version_from_tag("langchain==1.7.1", langchain)
     )
 
 

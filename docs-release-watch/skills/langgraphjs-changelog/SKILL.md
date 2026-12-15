@@ -9,7 +9,8 @@ Use this skill when the product is `langgraphjs`
 (`langchain-ai/langgraphjs`, tags `@langchain/langgraph@...`).
 
 Changelog only (`update_kind: changelog`). One draft PR per published
-`@langchain/langgraph@` version. Ignore sibling packages in the same feed.
+major/minor `@langchain/langgraph@X.Y.0` version (patch releases are not
+eligible). Ignore sibling packages in the same feed.
 
 ## Sources of truth
 

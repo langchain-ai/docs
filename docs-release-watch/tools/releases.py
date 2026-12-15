@@ -45,6 +45,20 @@ def version_from_tag(tag: str, config: dict[str, Any]) -> str:
     return tag
 
 
+_SEMVER_CORE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+
+
+def is_major_or_minor_version(version: str) -> bool:
+    """Return True when ``version`` is ``X.Y.0`` (major or minor, not a patch).
+
+    Non-semver strings are treated as ineligible so patch filtering fails closed.
+    """
+    match = _SEMVER_CORE.fullmatch(version.strip().lstrip("v"))
+    if not match:
+        return False
+    return int(match.group(3)) == 0
+
+
 async def _github_get(path: str, *, token: str | None = None) -> Any:
     """GET a GitHub API path.
 
@@ -91,6 +105,9 @@ def _public_product_fields(product: str, config: dict[str, Any]) -> dict[str, An
         "release_tag_prefix": config.get("release_tag_prefix", ""),
         "release_tag_regex": config.get("release_tag_regex", ""),
         "changelog_min_age_days": config.get("changelog_min_age_days"),
+        "changelog_skip_patch_releases": bool(
+            config.get("changelog_skip_patch_releases")
+        ),
         "memory_file": config.get(
             "memory_file",
             f"/memories/agent/{product}-releases.md",
@@ -180,7 +197,8 @@ async def get_eligible_release(
     Feature-docs products (``update_kind: docs``) select the newest candidate.
     Changelog products select the oldest candidate and also return
     ``candidates_in_window`` oldest-first so research can walk forward past
-    versions that are already documented.
+    versions that are already documented. When the product sets
+    ``changelog_skip_patch_releases``, only ``X.Y.0`` versions are eligible.
 
     Args:
         product: Product key from the registry (for example openwiki or deepagents).
@@ -232,12 +250,16 @@ async def get_eligible_release(
     now = datetime.now(UTC)
     min_cutoff = now - timedelta(days=min_age_days)
     max_cutoff = now - timedelta(days=max_age_days)
+    skip_patches = bool(config.get("changelog_skip_patch_releases"))
     eligible: list[dict[str, Any]] = []
     for release in releases:
         if release.get("draft") or release.get("prerelease"):
             continue
         tag = release.get("tag_name")
         if not tag_matches_product(tag, config):
+            continue
+        version = version_from_tag(str(tag), config)
+        if skip_patches and not is_major_or_minor_version(version):
             continue
         published_at = release.get("published_at")
         if not published_at:
@@ -248,7 +270,7 @@ async def get_eligible_release(
             eligible.append(
                 {
                     "tag": tag,
-                    "version": version_from_tag(str(tag), config),
+                    "version": version,
                     "name": release.get("name") or tag,
                     "published_at": published_at,
                     "html_url": release.get("html_url"),
@@ -260,13 +282,15 @@ async def get_eligible_release(
         prefix_note = f" matching prefix {prefix!r}" if prefix else ""
         regex = str(config.get("release_tag_regex") or "")
         regex_note = f" and regex {regex!r}" if regex else ""
+        patch_note = " (major/minor X.Y.0 only)" if skip_patches else ""
         return json.dumps(
             {
                 **_public_product_fields(product, config),
                 "eligible": None,
                 "reason": (
-                    f"No non-prerelease release for {repo}{prefix_note}{regex_note} "
-                    f"is between {min_age_days} and {max_age_days} days old."
+                    f"No non-prerelease release for {repo}{prefix_note}{regex_note}"
+                    f"{patch_note} is between {min_age_days} and {max_age_days} "
+                    "days old."
                 ),
                 "min_age_days": min_age_days,
                 "max_age_days": max_age_days,
