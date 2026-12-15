@@ -335,7 +335,7 @@ Use this path when installer scripts are not allowed. These steps use normal `ku
 
     If you skip this step, Mission Control shows a first-run setup form instead. Helm prints the command that reads the one-time setup token: `kubectl get secret mission-control-setup-token -n langsmith -o jsonpath='{.data.token}' | base64 -d && echo`.
 
-    For multi-replica backend deployments, include a shared JWT signing key in the same Secret and set `config.auth.jwtSecretKey: jwtSecret` in `values.yaml`:
+    By default, the chart generates the session signing key once, keeps it across upgrades, and shares it with every backend replica. If you render the chart without cluster access, as `helm template` and some GitOps tools such as Argo CD do, each render makes a new key and signs everyone out. In that case, include your own signing key in the same Secret and set `config.auth.jwtSecretKey: jwtSecret` in `values.yaml`:
 
     ```bash
     JWT_SECRET="$(openssl rand -base64 32)"
@@ -409,7 +409,7 @@ If LangSmith is already installed, install Mission Control in manage mode:
 kubectl langsmith install --mode manage --namespace langsmith
 ```
 
-Run it in the namespace that LangSmith is in. Mission Control manages the LangSmith it finds there, and it deploys into its own namespace. Sign-in is required, because the console can upgrade LangSmith and change its license key. There is no guided install: you keep the configuration and values you already have.
+Run it in the namespace that LangSmith is in. Mission Control installs into that namespace and manages the LangSmith it finds there. Sign-in is required, because the console can upgrade LangSmith and change its license key. There is no guided install: you keep the configuration and values you already have.
 
 With Helm, set `config.mode: manage` in `values.yaml`. Manage mode needs `config.auth.enabled: true`.
 
@@ -429,6 +429,8 @@ helm upgrade mission-control mission-control \
 ```
 
 Use the release name, namespace, and chart version you installed with (`helm list --namespace langsmith` shows the chart version). `kubectl langsmith upgrade` keeps the setting, because it reuses every value already on the release. The flag grants the write permissions listed under `config.features.deploy` in the [Permissions reference](#feature-gated-permissions).
+
+`config.features.deploy` grants write access only to namespaced resources. If your LangSmith release includes cluster-scoped objects, such as the operator CRDs and ClusterRoles that LangSmith Deployments install, also set `config.features.deployClusterScopedResources: true`. The operator's ClusterRole also needs either `config.features.allowRbacEscalation: true` or RBAC that a cluster admin installs in advance. See [Feature-gated permissions](#feature-gated-permissions).
 
 #### Use License & upgrades
 
@@ -603,7 +605,8 @@ After you hand a release to Helm, the deploy, adopt, fix, and save features swit
 | `config.features.adopt` | secrets, configmaps, serviceaccounts, deployments, statefulsets | patch |
 | `config.auth.enabled` | secrets (`mission-control-auth`, setup-token), backend statefulset | create, update, delete, patch |
 | `config.features.valuesOverride` | secrets (`mission-control-values-overrides`) | create, update, delete |
-| `config.features.deploy` | workloads, networking, RBAC, CRDs, Helm release secrets | create, update, patch, delete |
+| `config.features.deploy` | Namespaced only: workloads, networking, roles, rolebindings, custom resources, Helm release secrets | create, update, patch, delete |
+| `config.features.deployClusterScopedResources` (off by default; on in install mode) | namespaces, clusterroles, clusterrolebindings, customresourcedefinitions | create (namespaces); create, update, patch, delete (others). Only with `deploy` |
 
 LangSmith Deployments install an operator whose ClusterRole grants write access to pods, services, deployments, and more. Kubernetes only lets a role be created by someone who already holds those permissions or has the `escalate` and `bind` verbs, so by default a deploy that includes it is refused with "attempting to grant RBAC permissions not currently held". `kubectl langsmith install --allow-rbac-escalation` (or `config.features.allowRbacEscalation: true`) gives Mission Control those two verbs. That lets it create any ClusterRole, which is the same as being able to give itself any permission, so use it only where that is acceptable. The alternative needs no widening: a cluster admin installs the operator's RBAC once, and you set `operator.rbac.create: false` in the LangSmith values.
 
