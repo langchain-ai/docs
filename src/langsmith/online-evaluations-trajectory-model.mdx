@@ -19,7 +19,7 @@ Trajectory model evaluators are in **[beta](/langsmith/release-stages)**. raven-
 
 A trajectory model answers questions about an agent's [trajectory](/langsmith/observability-concepts#trajectories), which is the ordered list of user messages, model responses, tool calls, and tool results in a thread. Given a trajectory and the questions you define, raven-1 returns a typed answer to each question, with evidence quoted from the trajectory. Like a [decision model](/langsmith/online-evaluations-decision-models#decision-models), it returns typed answers rather than generated text.
 
-raven-1 reads the trajectory in LangSmith's standard trajectory format: each message is plain text or typed content blocks, such as reasoning and tool calls. Any trace that renders as a trajectory in the [Trajectory view](/langsmith/trajectory-view-integrations) uses this format. raven-1 uses only open-weights models with appropriate licenses.
+raven-1 reads the trajectory in LangSmith's standard trajectory format: each message is plain text or typed content blocks, such as reasoning and tool calls. Any trace that renders as a trajectory in the [Trajectory view](/langsmith/trajectory-view-integrations) uses this format. raven-1 uses only open-weights models with appropriate licenses. For the formats raven-1 accepts when you call it directly, see [Trajectory formats](#trajectory-formats).
 
 A trajectory model evaluator differs from a decision model evaluator in the following ways:
 
@@ -115,8 +115,74 @@ To view evidence for a feedback key:
    The view highlights each passage. A toolbar at the top shows the feedback key and the passage you are on, such as **Evidence 1 of 3**.
 1. Use the up and down arrows in the toolbar to move between passages. To stop stepping through evidence, close the toolbar.
 
+## Trajectory formats
+
+A trajectory model evaluator reads each thread's trajectory in LangSmith's standard trajectory format, so setting one up involves no format choice. You choose a format when you call raven-1 directly through the [LLM Gateway](/langsmith/llm-gateway-decision-models): the request's `state` field takes the trajectory in the format your agent framework produces. The gateway converts every accepted format to the same internal messages before analysis, so answers and evidence behave the same way across formats. Each evidence span maps back to your original request as the message, item, or step it came from, plus the field path and character offsets of the quoted text.
+
+The following request asks raven-1 about a trajectory in LangSmith's standard trajectory format. Set `LANGSMITH_API_KEY` to your LangSmith API key:
+
+```bash
+curl https://gateway.smith.langchain.com/v1/systemone \
+  -H "Authorization: Bearer $LANGSMITH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "state": [
+      {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+      {"role": "ai", "content": [{"type": "tool_call", "id": "call_1", "name": "search_flights", "args": {"destination": "LIS"}}]},
+      {"role": "tool", "name": "search_flights", "tool_call_id": "call_1", "content": "No seats available on Friday."},
+      {"role": "ai", "content": "There are no seats available on that flight."}
+    ],
+    "model": "raven-1",
+    "questions": {
+      "satisfaction": {
+        "type": "noul",
+        "instructions": "Is the user satisfied?"
+      }
+    }
+  }'
+```
+
+Answers come back under the same question IDs. Each answer's evidence spans locate the quoted passage in the messages you sent, by message index, field path, and character offsets.
+
+### Accepted formats
+
+`state` accepts the following formats.
+
+#### LangSmith standard trajectory format
+
+Send a list of messages, or an object whose `messages` field holds the list (its other fields are ignored). Roles are `human`, `ai`, `system`, and `tool`. Message content is a plain string or typed content blocks, such as `text`, `reasoning`, `tool_call`, and `image`. A tool message carries a `name` and a `tool_call_id` matching the `id` of the `tool_call` block it answers. Fields beyond `role`, `content`, `name`, `id`, and `tool_call_id` are ignored, and the judge never sees your tool schemas.
+
+#### OpenAI Chat Completions
+
+Send a list of messages as in a Chat Completions request's `messages`, or the full request body. Images, audio, and files are shown to the judge as short text placeholders, such as `[image: https://example.com/a.png]`. Base64-encoded media becomes its type and size, such as `[image: image/png, 82 KB base64 omitted]`, never the raw data. A `state` that matches no other format is read as Chat Completions.
+
+#### OpenAI Responses
+
+Send an item list or a full request body, including a string `input` (read as one user message) and history from the OpenAI Agents SDK for JavaScript. A reasoning item shows its summary; encrypted reasoning content is not shown. Tool calls and their outputs are shown as tool calls and tool messages, linked by `call_id`. Evidence offsets into a call's JSON `arguments` count characters in the string as sent. Other items, such as `web_search_call`, are shown by their type.
+
+#### Anthropic Messages
+
+Send the `messages` of an Anthropic Messages request. `thinking` blocks are read as reasoning, and each `tool_result` becomes its own tool message rather than starting a new user turn. Images are shown as `image` blocks.
+
+#### ATIF
+
+Send a Harbor [Agent Trajectory Interchange Format](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) (ATIF) export directly as `state`, such as a `trajectory.json`. Each step becomes one message from its reasoning, message, and tool calls, plus one tool message per tool-observation result. A step's `tool_calls: null` means it made no calls. Nested sub-agent trajectories, metrics, and `extra` fields are ignored.
+
+### Detection and rejection
+
+The gateway detects the format from the shape of `state`, in this order:
+
+1. An object with `steps` is ATIF.
+1. A conversation where any message has a `human`, `ai`, or `unknown` role is LangSmith format.
+1. A top-level `system` prompt with only user and assistant messages, or a conversation with an Anthropic-only block type such as `thinking` or `*_tool_use`, is Anthropic Messages.
+1. An object with `input`, or Responses-only item or part types such as `function_call` or `input_text`, is OpenAI Responses.
+1. Anything else is Chat Completions. Plain-text Anthropic or OpenAI Responses conversations land here and analyze the same way.
+
+For raven-1, `state` must be a trajectory. A bare string is rejected with a 422. A trajectory with nothing to analyze, such as reasoning without a summary, is also rejected with a 422. A `state` that mixes formats is rejected with a 422 naming the mismatched block or field, such as a Responses `input_text` part in an Anthropic conversation, instead of silently dropping it. The error message states the acceptance rule and lists what failed.
+
 ## See also
 
 - [Set up multi-turn online evaluators](/langsmith/online-evaluations-multi-turn): Evaluate threads with an LLM as the judge.
 - [Set up decision model online evaluators](/langsmith/online-evaluations-decision-models): Evaluate runs or threads with a decision model.
 - [Trajectory view integrations](/langsmith/trajectory-view-integrations): Frameworks and SDKs whose traces render as trajectories.
+- [Decision models in the LLM Gateway](/langsmith/llm-gateway-decision-models): Call decision models through the LLM Gateway from your own application.
