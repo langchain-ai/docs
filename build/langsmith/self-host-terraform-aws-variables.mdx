@@ -134,7 +134,7 @@ Terraform rejects a configuration that sets more than one of `enable_envoy_gatew
 | `smithdb_migration_enabled` | `false` | no | Enable historical ClickHouse-to-SmithDB migration. Requires `smithdb_ingestion_enabled`. |
 | `smithdb_query_enabled` | `false` | no | Serve queries from SmithDB. Requires `smithdb_ingestion_enabled`. |
 | `langsmith_release_name` | `langsmith` | no | Helm release name; scopes the SmithDB IRSA trust to `<release>-langsmith-smithdb`. Must match the release `deploy.sh` uses. |
-| `smithdb_metastore_source` | `create` | no | `create` (dedicated RDS) or `external`. Must be separate from the app database. |
+| `smithdb_metastore_source` | `create` | no | `create` (dedicated RDS) or `external`. Must be an empty database on a dedicated PostgreSQL instance, separate from the app database instance. |
 | `smithdb_metastore_instance_class` | `db.m6g.large` | no | Metastore RDS instance class. |
 | `smithdb_metastore_engine_version` | `18` | no | Metastore PostgreSQL version. |
 | `smithdb_metastore_allocated_storage` | `50` | no | Metastore storage in GB. |
