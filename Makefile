@@ -17,6 +17,8 @@ build:
 # Must run from build/: docs.json paths are oss/python/... and oss/javascript/... but sources live under src/oss/... until the pipeline emits build/oss/{python,javascript}/...
 # Default mint output when run from build/ is build/export.zip. Override with MINT_EXPORT_ARGS='--output other.zip' (path relative to build/) and matching EXPORT_ZIP=build/other.zip for htmltest.
 # Requires: recent mint CLI (mint export), Node LTS 20/22 (Node 25+ unsupported), Enterprise Mintlify plan.
+# Set STRIP_URL_STUBS=1 to delete build/ pages with url: frontmatter (HTTP 307 stubs) before export.
+STRIP_URL_STUBS ?=
 export: build
 	@command -v mint >/dev/null 2>&1 || { echo "Error: mint not installed. Run: npm install -g mint@latest"; exit 1; }
 	@mint help 2>&1 | grep -q 'mint export' || { \
@@ -29,6 +31,9 @@ export: build
 	if [ "$$NODE_MAJOR" -ge 25 ]; then \
 		echo "Error: mint does not support Node $$NODE_MAJOR. Switch to Node 20 or 22 (e.g. nvm use 22), install mint for that Node (npm install -g mint@latest), then retry."; \
 		exit 1; \
+	fi
+	@if [ "$(STRIP_URL_STUBS)" = "1" ]; then \
+		PYTHONPATH="$(CURDIR)" uv run python scripts/strip_url_stubs_for_export.py; \
 	fi
 	@cd build && mint export $(MINT_EXPORT_ARGS)
 
@@ -57,12 +62,13 @@ htmltest:
 		htmltest $(HTMLTEST_ARGS) -c "$(CURDIR)/htmltest-mint-export.yml" "$$ROOT"'
 
 # make export then make htmltest (sequential; use this for a one-shot check).
-# Skips OpenAPI page generation: mint export fails on incompatible schemas in the
-# LangSmith OpenAPI specs ("impossible schema combination", ~35 pages), and this
-# check only needs external URLs from the offline archive. Override with
-# MINT_EXPORT_ARGS if needed; --disable-openapi is always prepended.
+# Skips OpenAPI page generation and strips url: redirect stubs from build/: mint
+# export fails on incompatible LangSmith OpenAPI schemas ("impossible schema
+# combination") and on HTTP 307 stubs, and this check only needs external URLs
+# from the offline archive. Override with MINT_EXPORT_ARGS if needed;
+# --disable-openapi and STRIP_URL_STUBS=1 are always applied.
 export-htmltest:
-	@$(MAKE) export MINT_EXPORT_ARGS="--disable-openapi $(MINT_EXPORT_ARGS)"
+	@$(MAKE) export STRIP_URL_STUBS=1 MINT_EXPORT_ARGS="--disable-openapi $(MINT_EXPORT_ARGS)"
 	@$(MAKE) htmltest
 
 # Define a variable for the test file path.
@@ -278,7 +284,7 @@ help:
 	@echo "  make build              - Build documentation to ./build directory"
 	@echo "  make export             - Run mint export from ./build (optional: MINT_EXPORT_ARGS)"
 	@echo "  make htmltest           - Unzip EXPORT_ZIP, run htmltest on external URLs only (HTMLTEST_ARGS)"
-	@echo "  make export-htmltest    - make export then make htmltest"
+	@echo "  make export-htmltest    - make export (--disable-openapi, strip url stubs) then make htmltest"
 	@echo "  make broken-links       - Check for broken links in built documentation"
 	@echo "  make check-cross-refs   - Check for unresolved @[ref] cross-references"
 	@echo "  make check-orphans      - Report files in src/ that nothing uses"

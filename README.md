@@ -247,7 +247,7 @@ If you use nvm: `nvm use 22 && npm install -g mint@latest`, then run `make expor
 
 Then run **`make htmltest`** to unpack that zip under `build/mint-export-htmltest-unpacked/` and run [htmltest](https://github.com/wjdp/htmltest) on the static HTML. Install htmltest first (for example `brew install htmltest`, or the [install script](https://github.com/wjdp/htmltest#installation)). By default it checks **external URLs only** (`htmltest-mint-export.yml`), because mint export does not emit a complete page set for reliable internal link checks. Pass extra flags via `HTMLTEST_ARGS` if needed. If you exported to a different file, set `EXPORT_ZIP` (for example `make htmltest EXPORT_ZIP=build/my-export.zip`).
 
-**`make export-htmltest`** runs **`make export`** with `--disable-openapi`, then **`make htmltest`**. OpenAPI is skipped because Mintlify export fails on incompatible schemas in the LangSmith OpenAPI specs (`impossible schema combination`), and htmltest only checks external URLs. Use plain **`make export`** when you need OpenAPI pages in the offline zip.
+**`make export-htmltest`** runs **`make export`** with `--disable-openapi` and `STRIP_URL_STUBS=1`, then **`make htmltest`**. OpenAPI is skipped because Mintlify export fails on incompatible schemas in the LangSmith OpenAPI specs (`impossible schema combination`). Pages with `url:` frontmatter (sidebar redirect stubs that answer with HTTP 307) are deleted from `build/` only, via `scripts/strip_url_stubs_for_export.py`, because mint export treats those 307s as generation failures. Htmltest only checks external URLs. Use plain **`make export`** when you need OpenAPI pages or redirect stubs in the offline zip.
 
 ### Warning: page doesn't exist
 
