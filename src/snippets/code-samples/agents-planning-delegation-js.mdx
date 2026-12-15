@@ -292,4 +292,55 @@
       ],
     });
     ```
+
+    ```ts Vercel AI Gateway
+    import { ChatOpenAI } from "@langchain/openai";
+    import { createAgent, todoListMiddleware, tool } from "langchain";
+    import {
+      createFilesystemMiddleware,
+      createSubAgentMiddleware,
+      StateBackend,
+    } from "deepagents";
+    import * as z from "zod";
+    
+    const gatewayModel = new ChatOpenAI({
+      model: "anthropic/claude-sonnet-5",
+      apiKey: process.env.AI_GATEWAY_API_KEY,
+      configuration: {
+        baseURL: "https://ai-gateway.vercel.sh/v1",
+      },
+    });
+    
+    var search = tool(({ query }) => `Search results for: ${query}`, {
+      name: "search",
+      description: "Search for a query and return a short summary.",
+      schema: z.object({ query: z.string() }),
+    });
+    
+    var backend = new StateBackend();
+    
+    var agent = createAgent({
+      model: gatewayModel,
+      tools: [search],
+      middleware: [
+        createFilesystemMiddleware({ backend }),
+        todoListMiddleware(),
+        createSubAgentMiddleware({
+          defaultModel: "anthropic:claude-sonnet-4-6",
+          defaultTools: [],
+          subagents: [
+            {
+              name: "researcher",
+              description: "Searches and returns a structured summary.",
+              systemPrompt:
+                "Use the search tool to research the question and summarize key points.",
+              tools: [search],
+              model: gatewayModel,
+              middleware: [],
+            },
+          ],
+        }),
+      ],
+    });
+    ```
 </CodeGroup>
