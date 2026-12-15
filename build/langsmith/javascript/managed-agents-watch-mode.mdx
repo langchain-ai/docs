@@ -1,0 +1,229 @@
+---
+title: Build a Slack watch agent
+sidebarTitle: Watch mode
+description: Build a Slack agent that follows threads or channels, stays quiet by default, and manages thread-scoped check-ins.
+---
+
+import ManagedDeepAgentsPublicBetaNote from '/snippets/javascript/langsmith/managed-agents-public-beta-note.mdx';
+
+In team Slack channels, requiring an `@mention` on every reply forces people to keep pulling the agent back into an ongoing discussion, while replying to every message creates noise. Watch mode lets a [Slack-connected agent](/langsmith/javascript/managed-agents-channels-slack) listen to every message in a thread or channel and reply only when it has something useful to add, staying silent otherwise.
+
+Pair watch mode with thread-scoped check-ins so the agent can follow up later (for example, checking a deploy 15 minutes after rollout) and let anyone in the thread list or cancel pending checks.
+
+<ManagedDeepAgentsPublicBetaNote />
+
+<img
+  className="block dark:hidden"
+  src="/langsmith/images/managed-agents-watch-mode-light.png"
+  alt="Mock Slack channel #ops-deploys showing Watch Agent staying silent on casual chatter, silently scheduling a 15-minute check-in after a deploy message, and posting a latency check reply in the thread."
+/>
+
+<img
+  className="hidden dark:block"
+  src="/langsmith/images/managed-agents-watch-mode-dark.png"
+  alt="Mock Slack channel #ops-deploys showing Watch Agent staying silent on casual chatter, silently scheduling a 15-minute check-in after a deploy message, and posting a latency check reply in the thread."
+/>
+
+## Configure the Slack channel
+
+Start with a project that has a [Slack channel](/langsmith/javascript/managed-agents-channels-slack#add-a-slack-channel) and update its declaration:
+
+
+
+```ts channels/slack.ts
+import { channels } from "managed-deepagents";
+
+export const channel = channels.slack({
+  name: "Watch Agent",
+  triggerMode: "thread",
+  reactions: false,
+  status: false,
+});
+```
+
+
+In `"thread"` mode, one mention joins a channel thread and every later reply in that thread starts a run. Use `"all"` instead when the agent should read every unmentioned top-level message in the channel, keeping in mind that every message starts a run and incurs usage. Turning off reactions and working status keeps the agent invisible when it chooses not to reply.
+
+## Write the instructions
+
+Add to `instructions.md`:
+
+```markdown instructions.md
+# Slack watch agent
+
+In a channel, join a thread when mentioned and read every later reply. Answer
+direct questions and mentions. For other replies, respond only when you can add
+something useful. Otherwise, respond with exactly [quiet].
+```
+
+An exact `[quiet]` response posts nothing.
+
+[Deploy the agent](/langsmith/javascript/managed-agents-deploy) and invite it to a channel. Mention the agent in a thread, send a follow-up that needs no reply, and confirm it stays silent until asked or able to help.
+
+## Manage thread check-ins
+
+<Note>
+Thread-filtered schedule listing requires `managed-deepagents` version 0.11 or later and the matching `mda` CLI.
+</Note>
+
+
+
+Add [custom tools](/langsmith/javascript/managed-agents-tools) to schedule, list, and cancel one-time [check-ins](/langsmith/javascript/managed-agents-schedules#create-schedules-at-runtime) in the current thread. Shared-channel check-ins are owned by the agent (`{ type: "agent" }`), so any participant in that thread can inspect or cancel them. Pass `threadId` to `list` to filter server-side to the current thread, and verify the thread ID before cancelling:
+
+
+Install the tools' dependencies:
+
+```bash
+npm install langchain zod
+```
+
+
+
+
+```ts tools/watch.ts expandable
+import { tool } from "langchain";
+import {
+  ScheduleNotFoundError,
+  type ManagedDeepAgentRuntime,
+} from "managed-deepagents";
+import { z } from "zod";
+
+const AGENT = { type: "agent" } as const;
+
+type WatchRuntime = Pick<ManagedDeepAgentRuntime, "thread" | "schedules">;
+
+export const scheduleCheckIn = tool(
+  async ({ prompt, minutes }, runtime) => {
+    const managed = runtime as typeof runtime & WatchRuntime;
+    const origin = managed.thread?.origin;
+    if (!origin || origin.channel.provider !== "slack") {
+      return "A Slack conversation is required to schedule a check-in.";
+    }
+    if (minutes < 2 || minutes > 1440) {
+      return "Choose a delay between 2 and 1440 minutes.";
+    }
+    const item = await managed.schedules!.create({
+      owner: AGENT,
+      at: new Date(Date.now() + minutes * 60_000),
+      newThread: false,
+      prompt,
+    });
+    return `Scheduled check-in ${item.id}.`;
+  },
+  {
+    name: "schedule_check_in",
+    description:
+      "Schedule one check-in in the current conversation, 2 to 1440 minutes from now.",
+    schema: z.object({
+      prompt: z.string(),
+      minutes: z.number().int(),
+    }),
+  },
+);
+
+export const listCheckIns = tool(
+  async (_input, runtime) => {
+    const managed = runtime as typeof runtime & WatchRuntime;
+    const page = await managed.schedules!.list({
+      owner: AGENT,
+      threadId: managed.thread?.id,
+      limit: 100,
+    });
+    const lines = page.items.map(
+      (item) => `${item.id} at ${item.at}: ${item.prompt ?? ""}`,
+    );
+    return lines.join("\n") || "No pending check-ins in this thread.";
+  },
+  {
+    name: "list_check_ins",
+    description: "List pending check-ins for the current thread.",
+    schema: z.object({}),
+  },
+);
+
+export const cancelCheckIn = tool(
+  async ({ scheduleId }, runtime) => {
+    const managed = runtime as typeof runtime & WatchRuntime;
+    let found;
+    try {
+      found = await managed.schedules!.get(scheduleId, { owner: AGENT });
+    } catch (error) {
+      if (error instanceof ScheduleNotFoundError) {
+        return `No check-in ${scheduleId} in this thread.`;
+      }
+      throw error;
+    }
+    if (
+      found.thread.mode !== "persistent" ||
+      found.thread.id !== managed.thread?.id
+    ) {
+      return `No check-in ${scheduleId} in this thread.`;
+    }
+    await managed.schedules!.delete(scheduleId, { owner: AGENT });
+    return `Cancelled check-in ${scheduleId}.`;
+  },
+  {
+    name: "cancel_check_in",
+    description: "Cancel a pending check-in in the current thread.",
+    schema: z.object({ scheduleId: z.string() }),
+  },
+);
+```
+
+
+Register the tools:
+
+
+
+```ts agent.ts
+import { defineDeepAgent } from "managed-deepagents";
+
+import {
+  cancelCheckIn,
+  listCheckIns,
+  scheduleCheckIn,
+} from "./tools/watch";
+
+export const agent = defineDeepAgent({
+  name: "watch-agent",
+  model: "openai:gpt-6.1-sol",
+  tools: [scheduleCheckIn, listCheckIns, cancelCheckIn],
+});
+```
+
+
+Add to `instructions.md`:
+
+```markdown instructions.md
+When work is ongoing and a later check could help, call schedule_check_in.
+Use list_check_ins and cancel_check_in when someone asks what is pending or
+when the issue resolves early. When a check-in runs, reply only if there is
+something new; otherwise respond with exactly [quiet].
+```
+
+For example, if someone says a fix is rolling out, the agent can schedule a check-in for 15 minutes later. Check-ins run as the agent and see messages already delivered to that thread.
+
+## Extend the pattern
+
+- Pass a callback to `reactions` on `channels.slack(...)` to pick a contextual emoji without adding latency. See [React to the message that starts a run](/langsmith/javascript/managed-agents-channels-slack#react-to-the-message-that-starts-a-run).
+
+- Filter messages before a run starts in `"all"` mode by returning `null` from an `onEvent` `"message"` handler on `channels.slack(...)`.
+- Pass `owner: { type: "user" }` in one-on-one direct messages (checking `SlackChannelAddress` from [channel runtime](/langsmith/javascript/managed-agents-runtime#channel)) so personal follow-ups stay private.
+
+
+## See also
+
+- [Slack](/langsmith/javascript/managed-agents-channels-slack): configure Slack trigger modes, reactions, and appearance.
+- [Schedules](/langsmith/javascript/managed-agents-schedules): create and filter runtime schedules.
+- [Instructions](/langsmith/javascript/managed-agents-instructions): configure the agent's behavior.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/managed-agents-watch-mode.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
