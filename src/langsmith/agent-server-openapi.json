@@ -1735,7 +1735,7 @@
               ],
               "default": ["run_modes"],
               "title": "Stream Modes",
-              "description": "Stream modes to control which events are returned. 'lifecycle' returns only run start/end events and `interrupts` events (the interrupts a run answers), 'run_modes' returns all run events (default behavior), 'state_update' returns only state update events."
+              "description": "Stream modes to control which events are returned. 'lifecycle' returns only run start/end events, `interrupts` events (the interrupts a run answers) and `run_status` events, 'run_modes' returns all run events and `run_status` events (default behavior), 'state_update' returns only state update events. A `run_status` event (`{\"run_id\": ..., \"status\": ...}`) reports each change to the status of any run on the thread, including runs that haven't started yet. `status` is the run's status after the change, as the runs API returns it (`pending`, `running`, `success`, `error`, `timeout` or `interrupted`), or `deleted` once the run is deleted. Runs removed with their thread, when the thread is deleted or expires, get no event. Ignore statuses you don't recognize: later versions may add more. A run's `run_status` events arrive in the order its status changed. They are best-effort: a client that misses one sees the change on its next read of the thread's runs. A stream resumed with `Last-Event-ID` replays them for as long as the resumable stream TTL keeps events (120 seconds by default), whatever the run's `stream_resumable`."
             },
             "name": "stream_modes",
             "in": "query"
@@ -1945,7 +1945,8 @@
                   "multitask_strategy",
                   "langsmith_session_name",
                   "cancel_reason",
-                  "priority"
+                  "priority",
+                  "refused_resume"
                 ]
               },
               "title": "Select",
@@ -2381,7 +2382,8 @@
       "delete": {
         "tags": ["Thread Runs"],
         "summary": "Delete Run",
-        "description": "Delete a run by ID.",
+        "description": "Delete a run by ID.\n\nDeprecated. To stop a run and discard what it wrote, cancel it with `action=rollback`. A finished run stays in its thread's history until the thread is deleted.",
+        "deprecated": true,
         "operationId": "delete_run_threads__thread_id__runs__run_id__delete",
         "parameters": [
           {
@@ -4134,12 +4136,68 @@
         "tags": ["MCP"]
       }
     },
+    "/": {
+      "get": {
+        "tags": ["System"],
+        "summary": "Root Health Check",
+        "description": "Check the health status of the server. Alias of `/ok` for load balancers. Optionally check database connectivity.",
+        "operationId": "health_check_root_get",
+        "security": [],
+        "parameters": [
+          {
+            "name": "check_db",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "enum": [0, 1],
+              "default": 0,
+              "title": "Check Database",
+              "description": "Whether to check database connectivity (0=false, 1=true)"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true,
+                      "title": "OK",
+                      "description": "Indicates the server is healthy"
+                    }
+                  },
+                  "required": ["ok"],
+                  "title": "HealthResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/info": {
       "get": {
         "tags": ["System"],
         "summary": "Server Information",
         "description": "Get server version information, feature flags, and metadata.",
         "operationId": "server_info_info_get",
+        "security": [],
         "responses": {
           "200": {
             "description": "Success",
@@ -4189,6 +4247,7 @@
         "summary": "System Metrics",
         "description": "Get system metrics in Prometheus or JSON format for monitoring and observability.",
         "operationId": "system_metrics_metrics_get",
+        "security": [],
         "parameters": [
           {
             "name": "format",
@@ -4232,6 +4291,7 @@
         "summary": "API Documentation",
         "description": "A local reference to the Agent Server API documentation.",
         "operationId": "docs_get",
+        "security": [],
         "responses": {
           "200": {
             "description": "Success",
@@ -4248,6 +4308,7 @@
         "summary": "Health Check",
         "description": "Check the health status of the server. Optionally check database connectivity.",
         "operationId": "health_check_ok_get",
+        "security": [],
         "parameters": [
           {
             "name": "check_db",
@@ -4791,7 +4852,9 @@
                     "updates",
                     "events",
                     "debug",
-                    "custom"
+                    "custom",
+                    "tools",
+                    "lifecycle"
                   ]
                 },
                 "type": "array"
@@ -4807,12 +4870,14 @@
                   "updates",
                   "events",
                   "debug",
-                  "custom"
+                  "custom",
+                  "tools",
+                  "lifecycle"
                 ]
               }
             ],
             "title": "Stream Mode",
-            "description": "The stream mode(s) to use.",
+            "description": "The stream mode(s) of each run the cron starts. See `stream_mode` on run create for what `tools` and `lifecycle` send.",
             "default": ["values"]
           },
           "stream_subgraphs": {
@@ -4833,6 +4898,19 @@
             "title": "Durability",
             "description": "Durability level for the run. Must be one of `sync`, `async`, or `exit`. See [durability modes](https://docs.langchain.com/oss/python/langgraph/checkpointers#durability-modes) for more details.",
             "default": "async"
+          },
+          "cron_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Cron Id",
+            "description": "The ID of the cron. If not provided, a random UUID will be generated."
+          },
+          "if_exists": {
+            "type": "string",
+            "enum": ["raise", "do_nothing"],
+            "title": "If Exists",
+            "description": "How to handle a create with an existing `cron_id`. Must be either 'raise' (raise error if duplicate), or 'do_nothing' (return the existing cron unchanged). Has no effect without `cron_id`.",
+            "default": "raise"
           }
         },
         "type": "object",
@@ -4971,7 +5049,9 @@
                     "updates",
                     "events",
                     "debug",
-                    "custom"
+                    "custom",
+                    "tools",
+                    "lifecycle"
                   ]
                 },
                 "type": "array"
@@ -4987,12 +5067,14 @@
                   "updates",
                   "events",
                   "debug",
-                  "custom"
+                  "custom",
+                  "tools",
+                  "lifecycle"
                 ]
               }
             ],
             "title": "Stream Mode",
-            "description": "The stream mode(s) to use.",
+            "description": "The stream mode(s) of each run the cron starts. See `stream_mode` on run create for what `tools` and `lifecycle` send.",
             "default": ["values"]
           },
           "stream_subgraphs": {
@@ -5291,6 +5373,11 @@
             "maximum": 5,
             "title": "Priority",
             "description": "Queue priority level of the run, from -5 to 5. When all workers are busy, runs at a lower level start first."
+          },
+          "refused_resume": {
+            "type": "boolean",
+            "title": "Refused Resume",
+            "description": "Whether strict resume refused the run's answer to an interrupt before anything ran. False for runs that finished before this field was recorded."
           }
         },
         "type": "object",
@@ -5941,6 +6028,16 @@
             "title": "Metadata",
             "description": "Thread metadata to filter on."
           },
+          "metadata_any": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "minProperties": 1
+            },
+            "minItems": 1,
+            "title": "Metadata Any",
+            "description": "Only return threads whose metadata contains at least one of these objects. Uses the same matching as `metadata` and is ANDed with every other filter."
+          },
           "exclude_metadata": {
             "oneOf": [
               {
@@ -6068,6 +6165,16 @@
             "type": "object",
             "title": "Metadata",
             "description": "Thread metadata to filter on."
+          },
+          "metadata_any": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "minProperties": 1
+            },
+            "minItems": 1,
+            "title": "Metadata Any",
+            "description": "Only return threads whose metadata contains at least one of these objects. Uses the same matching as `metadata` and is ANDed with every other filter."
           },
           "exclude_metadata": {
             "oneOf": [
@@ -7115,7 +7222,9 @@
                     "updates",
                     "events",
                     "debug",
-                    "custom"
+                    "custom",
+                    "tools",
+                    "lifecycle"
                   ]
                 },
                 "type": "array"
@@ -7131,12 +7240,14 @@
                   "updates",
                   "events",
                   "debug",
-                  "custom"
+                  "custom",
+                  "tools",
+                  "lifecycle"
                 ]
               }
             ],
             "title": "Stream Mode",
-            "description": "The stream mode(s) to use.",
+            "description": "The stream mode(s) of each run the cron starts. See `stream_mode` on run create for what `tools` and `lifecycle` send.",
             "default": ["values"]
           },
           "stream_subgraphs": {
@@ -7157,6 +7268,19 @@
             "title": "Durability",
             "description": "Durability level for the run. Must be one of `sync`, `async`, or `exit`. See [durability modes](https://docs.langchain.com/oss/python/langgraph/checkpointers#durability-modes) for more details.",
             "default": "async"
+          },
+          "cron_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Cron Id",
+            "description": "The ID of the cron. If not provided, a random UUID will be generated."
+          },
+          "if_exists": {
+            "type": "string",
+            "enum": ["raise", "do_nothing"],
+            "title": "If Exists",
+            "description": "How to handle a create with an existing `cron_id`. Must be either 'raise' (raise error if duplicate), or 'do_nothing' (return the existing cron unchanged). Has no effect without `cron_id`.",
+            "default": "raise"
           }
         },
         "type": "object",

@@ -22,6 +22,10 @@ from tools.evidence import (  # noqa: E402
     format_evidence_markdown,
     parse_evidence_json,
 )
+from tools.docs_checkout import (  # noqa: E402
+    normalize_docs_rel_path,
+    parse_changed_paths_json,
+)
 from tools.github_prs import (  # noqa: E402
     parse_files_json,
     prepare_file_edit_for_base,
@@ -94,6 +98,31 @@ def test_format_and_ensure_evidence_section() -> None:
     assert body.count("## Source evidence") == 1
     again = ensure_evidence_in_body(body, evidence)
     assert again.count("## Source evidence") == 1
+
+
+def test_normalize_docs_rel_path_rejects_traversal() -> None:
+    assert (
+        normalize_docs_rel_path("src/oss/deepagents/customization.mdx")
+        == "src/oss/deepagents/customization.mdx"
+    )
+    with pytest.raises(ValueError, match="Unsafe|\\.\\."):
+        normalize_docs_rel_path("../secrets")
+    with pytest.raises(ValueError, match="agent project"):
+        normalize_docs_rel_path("docs-release-watch/agent.py")
+
+
+def test_parse_changed_paths_json_dedupes() -> None:
+    paths = parse_changed_paths_json(
+        json.dumps(
+            [
+                "src/oss/deepagents/customization.mdx",
+                "/src/oss/deepagents/customization.mdx",
+            ]
+        )
+    )
+    assert paths == ["src/oss/deepagents/customization.mdx"]
+    with pytest.raises(ValueError, match="JSON array"):
+        parse_changed_paths_json(json.dumps({"path": "x"}))
 
 
 def test_parse_files_json_requires_old_content() -> None:

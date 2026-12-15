@@ -20,6 +20,7 @@ import sys
 EXCLUDE_SUBSTRINGS = (
     "/langsmith/agent-server-api/",
     "/langsmith/smith-api",
+    "/langsmith/tool-gateway-api/",
     "/api-reference/",
     "../langchain/",
     "../integrations/",
@@ -32,7 +33,8 @@ EXCLUDE_SUBSTRINGS = (
 KNOWN_ANCHOR_RE = re.compile(
     r"(?<!\S)/langsmith/(?:smithdb-sdk-migration#(?:traces-query|runs-query|exceptions)"
     r"|smithdb-sdk-migration-feedback#annotation-queues-(?:add|read)-runs"
-    r"|env-var-cloud#(?:n_jobs_per_worker|redis_uri_custom|resumable_stream_ttl_seconds))$"
+    r"|env-var-cloud#(?:n_jobs_per_worker|redis_uri_custom|resumable_stream_ttl_seconds)"
+    r"|env-var-self-hosted#ls_apm_datadog_use_external_agent)$"
 )
 
 _FILE_SUFFIXES = (".mdx", ".md", ".jsx", ".tsx", ".html")

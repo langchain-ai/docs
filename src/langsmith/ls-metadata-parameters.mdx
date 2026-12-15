@@ -3,6 +3,7 @@ title: Metadata parameters reference
 sidebarTitle: Metadata parameters
 ---
 
+import ResolveAgentEnvironmentRequirements from '/snippets/langsmith/resolve-agent-environment-requirements.mdx';
 import LsMetadataParametersBasicJava from '/snippets/code-samples/ls-metadata-parameters-basic-java.mdx';
 import LsMetadataParametersBasicKt from '/snippets/code-samples/ls-metadata-parameters-basic-kt.mdx';
 import LsMetadataParametersConfiguredJava from '/snippets/code-samples/ls-metadata-parameters-configured-java.mdx';
@@ -534,7 +535,15 @@ A run ends as `success` or `error` by default. Producers can also send an explic
 Timeouts, shutdowns, and cancellations that are not marked as expected stay `error`. LangSmith accepts `success`, `error`, `cancelled`, and `interrupted` (case-insensitive) and ignores any other value. A client-sent status applies only once the run has ended; a run that is still running stays `pending`. A `cancelled` run is not counted as an error, so it does not raise error-rate [alerts](/langsmith/alerts) and does not match `status:error` in [trace filters](/langsmith/filter-traces).
 
 <Note>
-Sending an explicit `status` requires a LangSmith SDK, LangChain package, or Agent Server version that supports it. These versions are not all released yet. Older clients ignore the status and keep reporting `error`. Until the deprecated flag and error-text matching are removed, LangSmith still marks a run with an error and `ls_is_error_interrupt: true` as `interrupted`, and falls back to matching `GraphInterrupt` in the error text when a client sends no status.
+Sending an explicit `status` requires these versions or later:
+
+- `langsmith` for Python: 0.16.3.
+- `langsmith` for JavaScript: 0.14.1.
+- `langchain-core`: 1.9.1, together with `langsmith` 0.16.3 or later.
+- `@langchain/core`: 1.5.4.
+- `@langchain/langgraph`: 1.8.1, to report LangGraph interrupts as `interrupted`.
+
+Agent Server runs that a user stops, a newer message supersedes, or a rollback discards are still reported as `error`. Older clients ignore the status and keep reporting `error`. Until the deprecated flag and error-text matching are removed, LangSmith still marks a run with an error and `ls_is_error_interrupt: true` as `interrupted`, and falls back to matching `GraphInterrupt` in the error text when a client sends no status. Python LangGraph interrupts rely on that fallback.
 </Note>
 
 To send the status:
@@ -569,7 +578,7 @@ await run.patchRun();
 
 When you use LangChain or LangGraph, the tracer sends the status for you:
 
-- A `GraphInterrupt` raised by LangGraph `interrupt()` is sent as `interrupted`.
+- A `GraphInterrupt` raised by LangGraph.js `interrupt()` is sent as `interrupted`. LangGraph for Python does not tag its interrupts yet, so LangSmith identifies them from the error text.
 - To mark a stop as `cancelled`, cancel with the `ExpectedCancellation` marker. In Python, pass it as the cancel message: `task.cancel(msg=ExpectedCancellation("user interrupt"))`. In JavaScript, pass it as the abort reason: `controller.abort(new ExpectedCancellation("user interrupt"))`. Import it from `langchain_core.exceptions` (Python) or `@langchain/core/errors` (JavaScript).
 
 For [OpenTelemetry](/langsmith/trace-with-opentelemetry), set the `langsmith.metadata.ls_run_status` span attribute to `cancelled` or `interrupted`.
@@ -597,9 +606,9 @@ Once you've added `ls_` metadata parameters to your traces, you can use them to 
 
 ### Use the API
 
-In an agent-based workspace, replace `my-app` below with the [environment's `tracer_session_name`](/langsmith/create-an-agent#use-an-environment-project).
+Use the [`Client`](https://reference.langchain.com/python/langsmith/client/Client) class with the `client.runs.query()` method to query traces based on metadata values. [Resolve the agent environment](/langsmith/resolve-an-agent) and pass the returned `session_id` in `project_ids`. The query looks back 1 day unless you pass `min_start_time`. The [filter syntax](/langsmith/trace-query-syntax) supports equality checks, comparisons, and logical operators. For more examples, see [Query traces using the SDK](/langsmith/export-traces).
 
-Use the [`Client`](https://reference.langchain.com/python/langsmith/client/Client) class with the `client.runs.query()` method to query traces based on metadata values. It takes a project ID and looks back 1 day unless you pass `min_start_time`. The [filter syntax](/langsmith/trace-query-syntax) supports equality checks, comparisons, and logical operators. For more examples, see [Query traces using the SDK](/langsmith/export-traces).
+<ResolveAgentEnvironmentRequirements />
 
 <CodeGroup>
 
@@ -607,19 +616,20 @@ Use the [`Client`](https://reference.langchain.com/python/langsmith/client/Clien
 import asyncio
 from datetime import datetime, timedelta, timezone
 
-from langsmith import Client
+from langsmith import Client, agent_address
 
 
 async def main():
     client = Client()
-    project_id = str(client.read_project(project_name="my-app").id)
+    # Replace with your agent ID and environment
+    project = await client.sessions.resolve(**agent_address("support-agent", "production"))
     since = datetime.now(timezone.utc) - timedelta(days=7)
 
     async def query(filter: str):
         return [
             run
             async for run in client.runs.query(
-                project_ids=[project_id], min_start_time=since, filter=filter
+                project_ids=[project.session_id], min_start_time=since, filter=filter
             )
         ]
 
@@ -640,16 +650,17 @@ asyncio.run(main())
 ```
 
 ```typescript TypeScript
-import { Client } from "langsmith";
+import { AgentAddress, Client } from "langsmith";
 
 const client = new Client();
-const projectId = (await client.readProject({ projectName: "my-app" })).id;
+// Replace with your agent ID and environment
+const project = await client.sessions.resolve(new AgentAddress("support-agent", "production"));
 const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
 async function query(filter: string) {
   const runs = [];
   for await (const run of client.runs.query({
-    project_ids: [projectId],
+    project_ids: [project.session_id],
     min_start_time: since,
     filter,
   })) {

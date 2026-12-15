@@ -18,6 +18,10 @@ import SmithdbThreadsQueryFilterStatusBeforeKt from '/snippets/code-samples/smit
 import SmithdbThreadsQueryFilterStatusAfterKt from '/snippets/code-samples/smithdb-migration/threads-query-filter-status-after-kt.mdx';
 import SmithdbThreadsQueryFilterStatusBeforeSh from '/snippets/code-samples/smithdb-migration/threads-query-filter-status-before-sh.mdx';
 import SmithdbThreadsQueryFilterStatusAfterSh from '/snippets/code-samples/smithdb-migration/threads-query-filter-status-after-sh.mdx';
+import SmithdbThreadsQueryGroupRunsBeforeJs from '/snippets/code-samples/smithdb-migration/threads-query-group-runs-before-js.mdx';
+import SmithdbThreadsQueryGroupRunsAfterJs from '/snippets/code-samples/smithdb-migration/threads-query-group-runs-after-js.mdx';
+import SmithdbThreadsQueryGroupRunsBeforeSh from '/snippets/code-samples/smithdb-migration/threads-query-group-runs-before-sh.mdx';
+import SmithdbThreadsQueryGroupRunsAfterSh from '/snippets/code-samples/smithdb-migration/threads-query-group-runs-after-sh.mdx';
 
 ## Threads: query
 
@@ -34,7 +38,7 @@ Query threads within a project, with cursor-based pagination. Returns threads ma
     | `client.list_threads()` | `client.threads.query()` |
 
     <Note>
-    `client.threads.query()` is now async. Call it with `await`.
+    `client.threads.query()` is async and returns a paginator. Iterate it with `async for` to get individual threads across all pages, or `await` it to get the first page.
     </Note>
 
     See the [reference](https://reference.langchain.com/python/langsmith/_openapi_client/resources/threads/ThreadsResource/query) for the full parameter and field list.
@@ -43,6 +47,7 @@ Query threads within a project, with cursor-based pagination. Returns threads ma
     | Before | After |
     |--------|-------|
     | `client.listThreads()` | `client.threads.query()` |
+    | `client.listGroupRuns()` (`groupBy: "conversation"`) | `client.threads.query()` |
 
     See the [reference](https://reference.langchain.com/javascript/langsmith/_openapi_client/Langsmith/Threads/query) for the full parameter and field list.
   </Tab>
@@ -68,6 +73,7 @@ Query threads within a project, with cursor-based pagination. Returns threads ma
     | Before | After |
     |--------|-------|
     | `POST /api/v1/runs/query` (`is_root=true`, grouped client-side) | `POST /api/v2/threads/query` |
+    | `POST /api/v1/runs/group` (`group_by: "conversation"`) | `POST /api/v2/threads/query` |
 
     See the [API doc](/langsmith/smith-api/threads/query-threads) for the full parameter and field list.
   </Tab>
@@ -91,6 +97,19 @@ Query threads within a project, with cursor-based pagination. Returns threads ma
     | `startTime` (defaults to 1 day ago) | `min_start_time` + `max_start_time` | Optional; default to a 1-day window ending now, same as `startTime` |
     | `offset` + `limit` | `cursor` + `page_size` | Offset pagination replaced by cursor pagination |
     | `filter` | `filter` | Same syntax; now evaluated against each thread's root run |
+
+    If you called `listGroupRuns()`, which calls `POST /api/v1/runs/group`, map its parameters like this:
+
+    | Before (`listGroupRuns`) | After (`threads.query`) | Notes |
+    |---|---|---|
+    | `projectId` XOR `projectName` | `project_id` | Resolve a name with `client.sessions.listV2({ name })` first |
+    | `groupBy: "conversation"` | *(removed)* | The method always groups by thread |
+    | `startTime` + `endTime` | `min_start_time` + `max_start_time` | ISO 8601 strings instead of `Date` objects; optional, default to a 1-day window ending now |
+    | `offset` + `limit` | `cursor` + `page_size` | `listGroupRuns()` paged with offsets for you; `threads.query()` follows the cursor for you |
+    | `filter` (run fields, such as `eq(status, "error")`) | `tree_filter` | Same syntax. Keeps a thread if any run in it matches, like `listGroupRuns()`. `filter` only matches each thread's root run |
+    | `filter` (thread fields, such as run count) | `thread_filter` | Evaluated against the thread summary |
+
+    `tree_filter` and `thread_filter` need LangSmith v0.17 or later on self-hosted; older deployments return 501.
   </Tab>
   <Tab title="Java">
     No query parameters to map. There was no dedicated method. The old approach used the generic run query (`is_root=true`, manual grouping by `thread_id` metadata). `threads().query()` takes `projectId`, `minStartTime`, `maxStartTime` (both optional, defaulting to a 1-day window ending now), `filter`, `pageSize`, `cursor`.
@@ -100,6 +119,19 @@ Query threads within a project, with cursor-based pagination. Returns threads ma
   </Tab>
   <Tab title="cURL">
     `POST /api/v2/threads/query` body fields: `project_id`, `min_start_time` (optional), `max_start_time` (optional), `filter`, `page_size`, `cursor` (all `snake_case`). `min_start_time`/`max_start_time` default to a 1-day window ending now when omitted.
+
+    If you called `POST /api/v1/runs/group`, map its body fields like this:
+
+    | Before (`POST /api/v1/runs/group`) | After (`POST /api/v2/threads/query`) | Notes |
+    |---|---|---|
+    | `session_id` | `project_id` | Same project UUID |
+    | `group_by: "conversation"` | *(removed)* | The endpoint always groups by thread |
+    | `start_time` + `end_time` | `min_start_time` + `max_start_time` | Optional; default to a 1-day window ending now |
+    | `offset` + `limit` | `cursor` + `page_size` | Offset pagination replaced by cursor pagination |
+    | `filter` (run fields, such as `eq(status, "error")`) | `tree_filter` | Same syntax. Keeps a thread if any run in it matches, like v1. `filter` only matches each thread's root run |
+    | `filter` (thread fields, such as run count) | `thread_filter` | Evaluated against the thread summary |
+
+    `tree_filter` and `thread_filter` need LangSmith v0.17 or later on self-hosted; older deployments return 501.
   </Tab>
 </Tabs>
 
@@ -148,6 +180,8 @@ Query threads within a project, with cursor-based pagination. Returns threads ma
     | *(not available)* | `first_trace_id`, `last_trace_id` | New: chronologically first/last trace UUID in the query window |
     | *(not available)* | `num_errored_turns` | New |
     | *(not available)* | `total_token_details`, `total_cost_details` | New: per-category dicts, unlike `threads.listTraces` these are not wrapped in `.raw` |
+
+    `listGroupRuns()` yields the raw `POST /api/v1/runs/group` groups, not `ListThreadsItem`. The thread ID is in `group_key`, even though the SDK types it as `thread_id`. Read `thread_id` from `threads.query()` instead. The other fields map as above.
   </Tab>
   <Tab title="Java">
     `Thread` has 19 fields: `threadId`, `count`, `feedbackStats`, `firstInputs`, `firstTraceId`, `lastError`, `lastOutputs`, `lastTraceId`, `latencyP50`, `latencyP99`, `maxStartTime`, `minStartTime`, `numErroredTurns`, `startTime`, `totalCost`, `totalCostDetails`, `totalTokenDetails`, `totalTokens`, `traceId` (all `Optional`).
@@ -319,6 +353,33 @@ Find threads that had a turn end in an error.
   </Tab>
   <Tab title="After">
     <SmithdbThreadsQueryFilterStatusAfterSh />
+  </Tab>
+</Tabs>
+  </Tab>
+</Tabs>
+
+#### Replace `listGroupRuns()`
+
+Find threads with an error in any of their runs, the way `listGroupRuns()` and `POST /api/v1/runs/group` did. Pass the run condition as `tree_filter`, not `filter`, to keep that behavior.
+
+<Tabs>
+  <Tab title="TypeScript">
+<Tabs sync={false}>
+  <Tab title="Before">
+    <SmithdbThreadsQueryGroupRunsBeforeJs />
+  </Tab>
+  <Tab title="After">
+    <SmithdbThreadsQueryGroupRunsAfterJs />
+  </Tab>
+</Tabs>
+  </Tab>
+  <Tab title="cURL">
+<Tabs sync={false}>
+  <Tab title="Before">
+    <SmithdbThreadsQueryGroupRunsBeforeSh />
+  </Tab>
+  <Tab title="After">
+    <SmithdbThreadsQueryGroupRunsAfterSh />
   </Tab>
 </Tabs>
   </Tab>

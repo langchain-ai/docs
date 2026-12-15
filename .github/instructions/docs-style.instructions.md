@@ -104,11 +104,14 @@ Capitalize a word when it refers to a **product or brand name**, or to a **named
 
 **Capitalize** product and brand names:
 
-- LangChain, LangGraph, LangSmith, Deep Agents, Fleet, Engine
+- LangChain, LangGraph, LangSmith, Deep Agents, Managed Agents, Fleet, Engine
+
+The product is **Engine**. Use "ask" as a verb, not as part of the name. Write "You can ask Engine to analyze a trace" or "Engine analyzes traces", not "Ask Engine analyzes traces". In the guide title, sidebar entry, and button label **Ask Engine**, "Ask" is a verb.
 
 **Capitalize** named features of a product:
 
 - Agent Registry (a named feature of LangSmith)
+- LLM Gateway and Tool Gateway (named features of LangSmith; Vale enforces Tool Gateway)
 
 **Lowercase** common nouns (things you create, instances, or types):
 

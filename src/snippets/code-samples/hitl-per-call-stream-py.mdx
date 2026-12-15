@@ -1,7 +1,23 @@
 ```python
-decisions = {interrupt.id: {"type": "approve"} for interrupt in stream.interrupts}
-stream = agent.stream_events(Command(resume=decisions), config=config, version="v3")
-for message in stream.messages:
-    for token in message.text:
-        print(token, end="", flush=True)
+interrupts = []
+for chunk in agent.stream(
+    {"messages": [{"role": "user", "content": "Archive old orders, then delete them."}]},
+    config=config,
+    stream_mode=["updates", "messages"],
+    version="v2",
+):
+    if chunk["type"] == "updates" and "__interrupt__" in chunk["data"]:
+        interrupts.extend(chunk["data"]["__interrupt__"])
+
+decisions = {interrupt.id: {"type": "approve"} for interrupt in interrupts}
+for chunk in agent.stream(
+    Command(resume=decisions),
+    config=config,
+    stream_mode=["updates", "messages"],
+    version="v2",
+):
+    if chunk["type"] == "messages":
+        token, metadata = chunk["data"]
+        if token.text:
+            print(token.text, end="", flush=True)
 ```

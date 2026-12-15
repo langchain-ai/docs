@@ -104,6 +104,7 @@ For the full parameter list, see the @[`create_deep_agent`] API reference. To co
 | `middleware` | Extra middleware appended to the [Deep Agents stack](#deep-agents-stack) |
 | `interruptOn` | Pause before tool calls for human approval |
 | `responseFormat` | Structured output schema |
+| [`stateSchema`](/oss/deepagents/context-engineering#custom-state-schema) | Custom graph state schema |
 | [`contextSchema`](/oss/deepagents/context-engineering#runtime-context) | Per-run runtime context schema (user IDs, API keys, feature flags) |
 
 For the full parameter list, see the [`createDeepAgent`](https://reference.langchain.com/javascript/deepagents/types/CreateDeepAgentParams) API reference. To compose a fully custom harness from scratch, see [Configure the harness](/oss/langchain/agents#configure-the-harness) or follow the step-by-step [Build a deep agent from scratch](/oss/langchain/deep-agent-from-scratch) guide.
@@ -274,7 +275,7 @@ From first to last:
 6. **Your middleware argument**: Optional middleware you pass as the `middleware` argument is merged after Patch but before the rest of the stack. An instance whose `.name` matches one of the built-in entries above replaces that instance in place instead of duplicating it; anything else lands here. See [Override a default middleware instance](#override-a-default-middleware-instance).
 7. **Harness profile extras**: Provider-specific middleware from the resolved model profile, if any.
 8. @[`SkillsMiddleware`]: Only when you pass `skills`. Runs after your middleware and directly before prompt caching, so it sees the summarized conversation and the model that is actually called. Passing a middleware named `SkillsMiddleware` replaces it in place.
-9. **Prompt caching** (@[`AnthropicPromptCachingMiddleware`] and @[`BedrockPromptCachingMiddleware`]): Both are always registered and run **after** Patch and after your middleware so the cached prefix matches what is actually sent to the model. Each no-ops on models it does not support (`unsupported_model_behavior="ignore"`), so the Anthropic middleware applies on Anthropic models and the Bedrock middleware on AWS Bedrock models with cache support.
+9. **Prompt caching** (@[`AnthropicPromptCachingMiddleware`] and @[`BedrockPromptCachingMiddleware`]): Both are always registered and run **after** Patch and after your middleware so the cached prefix matches what is actually sent to the model. Each no-ops on models it does not support (`unsupported_model_behavior="ignore"`), so the Anthropic middleware applies on `ChatAnthropic` models and the Bedrock middleware on AWS Bedrock models with cache support.
 10. @[`MemoryMiddleware`]: Only when you pass `memory`.
 
     <Note>
@@ -285,6 +286,10 @@ From first to last:
 12. @[`UnsupportedContentMiddleware`]: Rewrites unsupported multimodal content in requests with a text placeholder.
 13. @[`ModelRefusalMiddleware`]: Raises @[`ModelRefusalError`] when the model refuses. It runs after your middleware, so a @[`ModelFallbackMiddleware`] you pass retries the request on the next model first. See [Handle a refusal](/oss/langchain/middleware/built-in#handle-a-refusal) for ways to respond.
 14. **Excluded-tool filtering**: When the harness profile lists excluded tools, middleware removes those tools from the agent.
+
+<Note>
+Built-in Deep Agents middleware set `trace_policy` to `TracePolicy(process_inputs=omit_payload)`, so LangSmith records an empty input for lifecycle-hook spans instead of the full agent state. Hook outputs, model calls, and tool calls are still traced. Middleware from `langchain` that does not set its own policy, such as human-in-the-loop, is not affected. Requires `deepagents>=0.7.9`.
+</Note>
 
 :::
 
@@ -298,7 +303,7 @@ From first to last:
 6. **Your middleware argument**: Optional middleware you pass as the `middleware` argument is merged after Patch but before the rest of the stack. An instance whose `.name` matches a built-in entry replaces that entry in place instead of duplicating it. Anything else lands here.
 7. **Harness profile extras**: Provider-specific middleware from the resolved model profile, if any.
 8. @[`SkillsMiddleware`]: Only when you pass `skills`, or pass a `createSkillsMiddleware` instance in `middleware`. Either way, it runs after your middleware and directly before prompt caching, so it sees the summarized conversation and the model that is actually called.
-9. **Prompt caching** (@[`AnthropicPromptCachingMiddleware`] and @[`BedrockPromptCachingMiddleware`]): Added automatically for Anthropic models and Amazon Bedrock Converse models, respectively. Both run **after** Patch and after your middleware so the cached prefix matches what is actually sent to the model.
+9. **Prompt caching** (@[`AnthropicPromptCachingMiddleware`] and @[`BedrockPromptCachingMiddleware`]): Added automatically for `ChatAnthropic` models and Amazon Bedrock Converse models, respectively. Both run **after** Patch and after your middleware so the cached prefix matches what is actually sent to the model.
 10. @[`MemoryMiddleware`]: Only when you pass `memory`.
 
     <Note>
@@ -309,6 +314,10 @@ From first to last:
 12. @[`modelRefusalMiddleware`]: Throws @[`ModelRefusalError`] when the model refuses. It runs after your middleware, so a @[`modelFallbackMiddleware`] you pass retries the request on the next model first. See [Handle a refusal](/oss/langchain/middleware/built-in#handle-a-refusal) for ways to respond.
 13. **Excluded-tool filtering**: When the harness profile lists excluded tools, middleware removes those tools from the agent.
 14. @[`UnsupportedContentMiddleware`]: Rewrites unsupported multimodal content in requests with a text placeholder.
+
+<Note>
+Built-in Deep Agents middleware set `tracePolicy` to `{ processInputs: omitPayload }`, so LangSmith records an empty input for lifecycle-hook spans instead of the full agent state. Hook outputs, model calls, and tool calls are still traced. Middleware from `langchain`, such as prompt caching and human-in-the-loop, and @[`UnsupportedContentMiddleware`] are not affected. Requires `deepagents>=1.16.3`.
+</Note>
 
 :::
 

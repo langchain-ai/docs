@@ -1,7 +1,7 @@
 ---
 title: Validate fixes automatically
 sidebarTitle: Validate fixes automatically
-description: Confirm that a LangSmith Engine issue reproduces on your deployment, and that Engine's fix resolves it, by replaying the issue's traces.
+description: Confirm that the behavior behind a LangSmith Engine recommendation reproduces on your deployment, and that Engine's fix resolves it, by replaying the recommendation's traces.
 tag: "Beta"
 ---
 
@@ -9,20 +9,20 @@ tag: "Beta"
 Fix validation is in private [beta](/langsmith/release-stages#beta). It is available only on LangSmith Cloud, for organizations where it has been enabled. It supports only agents running on [LangSmith Cloud deployments](/langsmith/deploy-to-cloud), not externally hosted agents. To request access, [join the waitlist](https://www.langchain.com/langsmith-engine-v2-new-feature-access).
 </Note>
 
-Engine validates issues and fixes by running your agent:
+Engine validates recommendations and fixes by running your agent:
 
-- To validate an issue, Engine replays its linked traces against a configured baseline deployment to confirm that the issue reproduces.
+- To validate a recommendation, Engine replays the recommendation's linked traces against a configured baseline deployment to confirm that the reported behavior reproduces.
 - To verify a fix, Engine replays the same traces against a preview deployment built from Engine's proposed fix.
 
-Engine records each validation as an [experiment](/langsmith/evaluation-concepts#experiment) on a dataset built from the issue's traces, so you can compare the baseline and the fix trace by trace.
+Engine records each validation as an [experiment](/langsmith/evaluation-concepts#experiment) on a dataset built from the recommendation's traces, so you can compare the baseline and the fix trace by trace.
 
 ## Set the baseline deployment
 
-The baseline deployment is the deployment Engine replays issue traces against. [Red Teaming](/langsmith/engine-red-teaming) sends its probes to the same deployment unless you [configure an external target](/langsmith/engine-red-teaming#set-up-an-external-deployment). Fix validation still uses the baseline deployment. It must be a ready, non-preview [LangSmith Cloud deployment](/langsmith/deploy-to-cloud) of your agent in the same workspace, and selecting it requires `deployments:update` on that deployment.
+The baseline deployment is the deployment Engine replays a recommendation's traces against. [Red Teaming](/langsmith/engine-red-teaming) sends its probes to the same deployment unless you [configure an external target](/langsmith/engine-red-teaming#set-up-an-external-deployment). Fix validation still uses the baseline deployment. It must be a ready, non-preview [LangSmith Cloud deployment](/langsmith/deploy-to-cloud) of your agent in the same workspace, and selecting it requires `deployments:update` on that deployment.
 
 To set the baseline deployment:
 
-1. On the **Engine** page, select the tracing project, then click **Configure Engine**.
+1. Select your agent and go to **Engine**. Select the environment from the environment switcher at the top of the page, then click the **Configure Engine** <Icon icon="settings"/> icon.
 2. In the **Agent Server** section, find the **Baseline Agent Server** field.
 3. Search for a deployment, or paste its LangSmith URL or deployment ID. Preview deployments and deployments that are not ready cannot be selected from the list. The baseline can be a production or staging deployment, but use staging when possible so validation does not exercise production credentials and services.
 4. Click **Save**.
@@ -57,17 +57,17 @@ To have Engine verify its own fixes against a preview deployment:
 4. In the **Agent Server** section of **Configure Engine**, select **Verify fixes with preview Agent Servers**.
 5. Click **Save**.
 
-With this setup, Engine applies the preview label, waits for LangSmith to build a temporary deployment from the proposed fix, replays the validation against it, and shows the verdict and replay traces on the issue.
+With this setup, Engine applies the preview label, waits for LangSmith to build a temporary deployment from the proposed fix, replays the validation against it, and shows the verdict and replay traces on the recommendation.
 
 <Warning>
-Validation sends the inputs from an issue's traces to the baseline deployment, and to the preview deployment when it verifies a fix. Each replay creates a thread and a run on that deployment, and your agent can call its tools while it responds.
+Validation sends the inputs from a recommendation's traces to the baseline deployment, and to the preview deployment when it verifies a fix. Each replay creates a thread and a run on that deployment, and your agent can call its tools while it responds.
 
 [Preview deployments inherit the baseline deployment's secrets](/langsmith/preview-builds#manage-secrets) when LangSmith creates them. Confirm that every inherited secret is appropriate for temporary deployments before enabling fix verification. Changes to the baseline's secrets do not propagate to previews that already exist.
 </Warning>
 
 ## Prepare a deployment to test against
 
-Engine confirms an issue by running your agent, so the deployment you select needs to be one you can exercise repeatedly without consequences.
+Engine confirms a recommendation by running your agent, so the deployment you select needs to be one you can exercise repeatedly without consequences.
 
 ### Use a deployment you can safely exercise
 
@@ -213,25 +213,25 @@ For deployments with [custom authentication](/langsmith/custom-auth), map the au
 
 ### Expect a burst of traffic
 
-Engine replays an issue's traces at the same time, so a validation can start up to five runs at once and each one runs to completion. Fix verification repeats the same set against the preview deployment. Confirm that the deployment's rate limits, quotas, and any downstream service it calls tolerate that burst.
+Engine replays a recommendation's traces at the same time, so a validation can start up to five runs at once and each one runs to completion. Fix verification repeats the same set against the preview deployment. Confirm that the deployment's rate limits, quotas, and any downstream service it calls tolerate that burst.
 
 ### Keep the deployment available
 
 Engine can only replay against a ready, non-preview deployment, and it records the deployment and revision that produced each result. Keep the deployment running while validation is in progress, and expect a result to describe the revision that was active when Engine tested it.
 
-## Test an issue
+## Test a recommendation
 
-When a baseline deployment is set, Engine validates each new issue automatically when it creates the issue. To validate an issue again, open it and click **Test issue**.
+When a baseline deployment is set, Engine validates each new recommendation automatically. To run validation again, open the recommendation and click **Test issue**.
 
-**Test issue** is unavailable when no baseline deployment is set, when the issue has no linked traces, or when the monthly LSU spend limit is reached.
+**Test issue** is unavailable when no baseline deployment is set, when the recommendation has no linked traces, or when the monthly LSU spend limit is reached.
 
 For each validation, Engine:
 
-1. Selects up to five distinct traces linked to the issue, in the order they were linked.
-2. Replays each trace's input against the baseline deployment. For a trace from a multi-turn thread, Engine includes the earlier turns of the conversation, so a follow-up failure is judged in the same context.
-3. Judges whether each replay shows the issue's reported behavior again. Each trace is **Reproduced**, **Not reproduced**, or **Inconclusive**.
+1. Selects up to five distinct traces linked to the recommendation, in the order they were linked.
+2. Replays each trace's input against the baseline deployment. For a trace from a multi-turn thread, Engine includes the earlier turns of the conversation, so Engine judges each follow-up turn in its original context.
+3. Judges whether each replay shows the recommendation's reported behavior again. Each trace is **Reproduced**, **Not reproduced**, or **Inconclusive**.
 
-The issue as a whole is reproduced when at least one trace reproduces. It is not reproduced only when every replay completed without the reported behavior. Otherwise, the result is inconclusive. When validation does not reproduce an open issue, Engine closes the issue.
+The overall result is **Reproduced** when at least one replay shows the reported behavior, and **Not reproduced** only when every replay completes without the reported behavior. Otherwise, the result is **Inconclusive**. When an open recommendation's result is **Not reproduced**, Engine closes the recommendation.
 
 ## Verify a fix
 
@@ -239,20 +239,20 @@ When **Verify fixes with preview Agent Servers** is selected, Engine verifies ea
 
 1. When a fix run completes, Engine opens a pull request for the fix if one is not already open, then adds the preview build label to it.
 2. LangSmith builds a preview deployment from the pull request.
-3. When the preview revision is live, Engine replays the traces from the issue's validation against the preview deployment.
-4. If the issue still occurs on the preview, Engine revises the fix on the same pull request and verifies it again, for up to three attempts in total.
+3. When the preview revision is live, Engine replays the traces from the recommendation's validation against the preview deployment.
+4. If the reported behavior still occurs on the preview, Engine revises the fix on the same pull request and verifies it again, for up to three attempts in total.
 
 ## Read a validation result
 
-Each issue reports a baseline result and, once a fix exists, a verification result.
+Each recommendation reports a baseline result and, once a fix exists, a verification result.
 
-The baseline result answers whether the issue still happens on your deployment:
+The baseline result answers whether the reported behavior still happens on your deployment:
 
 | Status | Meaning |
 | --- | --- |
 | **Awaiting test** | Engine has not recorded a baseline result yet. |
 | **Reproduced** | At least one replay showed the reported behavior again. |
-| **Not reproduced** | Every replay finished without the reported behavior, so Engine closes an open issue. |
+| **Not reproduced** | Every replay finished without the reported behavior, so Engine closes an open recommendation. |
 | **Inconclusive** | Engine could not judge the replays confidently. |
 | **Error** | Validation could not complete. |
 
@@ -260,28 +260,28 @@ The verification result answers whether Engine's fix resolved it:
 
 | Status | Meaning |
 | --- | --- |
-| **Not run** | The issue did not reproduce, so there is nothing to verify. |
+| **Not run** | The reported behavior did not reproduce, so there is nothing to verify. |
 | **Generating fix** or **Awaiting fix** | Engine is still producing a fix to verify. |
 | **Awaiting preview** or **Running** | A preview deployment is building, or replays are in progress. |
-| **Verified** | The issue no longer occurred on the fix's preview deployment. |
-| **Not fixed** | The issue still occurred, so Engine revises the fix and tries again. |
+| **Verified** | The reported behavior no longer occurred on the fix's preview deployment. |
+| **Not fixed** | The reported behavior still occurred, so Engine revises the fix and tries again. |
 | **Inconclusive**, **Timed out**, or **Error** | Engine could not establish a verdict for this attempt. |
 
 <Warning>
-**Inconclusive** means Engine could not gather trustworthy evidence, not that the issue is absent or fixed. Treat it as a signal to re-test rather than as a passing result.
+**Inconclusive** means Engine could not gather trustworthy evidence, not that the reported behavior is absent or fixed. Treat it as a signal to re-test rather than as a passing result.
 </Warning>
 
 ## Review validation experiments
 
-Engine stores each issue's validation evidence in your workspace:
+Engine stores each recommendation's validation evidence in your workspace:
 
-- **Dataset**: One per issue, described as `Engine validation evidence`, with one example per replayed trace.
+- **Dataset**: One per recommendation, described as `Engine validation evidence`, with one example per replayed trace.
 - **Baseline experiment**: The replays against the baseline deployment.
 - **Fix experiment**: The replays against a fix's preview deployment, one experiment per verification attempt.
 
 Engine records its verdict on each conclusive replay as feedback with the key `engine_issue_validation`. The value is `reproduced` or `not_reproduced`, and the feedback comment explains the verdict.
 
-When Engine verifies a fix against a preview deployment, the issue's **Evidence** section shows the overall verdict and one row per trace:
+When Engine verifies a fix against a preview deployment, the recommendation's **Evidence** section shows the overall verdict and one row per trace:
 
 - **Flagged traces**: What Engine saw in the original trace. Click **Original trace** to open it.
 - **Reproduced on prod**: The baseline result, **Reproduced**, **Not reproduced**, or **Inconclusive**. Click **Repro trace** to open the replay.
@@ -289,23 +289,23 @@ When Engine verifies a fix against a preview deployment, the issue's **Evidence*
 
 Each column header counts how many traces reproduced on the baseline or were resolved by the fix. Click **View Experiment** to open the baseline and fix experiments side by side in the dataset's comparison view. For more information, see [Compare experiment results](/langsmith/compare-experiment-results).
 
-Until fix verification runs, the issue shows a validation summary instead: the baseline result, the fix's verification status, and links to each replayed example.
+Until fix verification runs, the recommendation shows a validation summary instead: the baseline result, the fix's verification status, and links to each replayed example.
 
 ## Troubleshoot validation
 
-If an issue stays on **Awaiting test**, or a result comes back inconclusive, check the following before testing it again:
+If a recommendation stays on **Awaiting test**, or a result comes back inconclusive, check the following before testing it again:
 
-- **The baseline deployment**: Confirm it is still ready, is not a preview, and is in the same workspace as the tracing project.
+- **The baseline deployment**: Confirm it is still ready, is not a preview, and is in the same workspace as the agent environment.
 - **Authentication**: If your deployment authenticates callers itself, confirm the saved headers are current. Replacing a credential requires re-entering every header value.
-- **The replays themselves**: Open the replayed runs from the issue's **Evidence** section or validation summary and read what your agent returned.
+- **The replays themselves**: Open the replayed runs from the recommendation's **Evidence** section or validation summary and read what your agent returned.
 - **Deployment limits**: Look for rate limiting, quota exhaustion, or timeouts caused by the concurrent replays, and for very large responses, which Engine may not be able to judge.
 - **Restricted tools**: If your agent blocks tools during a replay, confirm the stubbed tools still return a usable result rather than an error that ends the run.
 
-After correcting the deployment or its settings, open the issue and click **Test issue** to run validation again.
+After correcting the deployment or its settings, open the recommendation and click **Test issue** to run validation again.
 
 ## See also
 
-- [Find and fix issues](/langsmith/engine-issues): Review the issues Engine validates.
+- [Review recommendations](/langsmith/engine-recommendations): Review the recommendations Engine makes and act on them.
 - [Red Teaming](/langsmith/engine-red-teaming): Probe the same baseline deployment with synthetic requests.
 - [Preview builds](/langsmith/preview-builds): Create the preview deployments Engine verifies fixes against.
 - [Compare experiment results](/langsmith/compare-experiment-results): Compare the baseline and fix experiments side by side.
