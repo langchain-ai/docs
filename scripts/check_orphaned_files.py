@@ -21,7 +21,13 @@ path (``src/images/a.png``), its site path (``/images/a.png``), its published UR
 (``docs.langchain.com/images/a.png``), and, for a code sample, the paths of the
 snippets it generates. Any mention keeps the file. The second check shares no
 code with the reference walk, so a reference form the walk does not understand
-keeps the file instead of deleting it. See ``confirm_unmentioned``.
+keeps the file instead of deleting it. The same check keeps a code sample whose
+snippet code appears in another file, such as a hand-written snippet that copies
+it, and keeps the snippets a kept sample generates. See ``confirm_unmentioned``.
+
+The walk also matches a file name a code sample writes, such as ``"audio.wav"``,
+to a file of that name below the sample's directory, because samples often build
+fixture paths at runtime.
 
 The check reports three kinds of orphan:
 
@@ -93,11 +99,16 @@ RELATIVE_LINK_RE = re.compile(
     r"""\]\((\.{1,2}/[^)\s]+)\)|href=["'](\.{1,2}/[^"']+)["']"""
 )
 SNIPPET_START_RE = re.compile(r":snippet-start:\s*([\w.-]+)")
+# A quoted file name in a code sample, such as "audio.wav" or "fixtures/a.pdf".
+SAMPLE_FILE_RE = re.compile(r"""["'`]([\w./-]*\w\.\w+)["'`]""")
 
 # The independent mention check (confirm_unmentioned) splits text into runs of
 # characters that can make up a path or URL, then matches whole path segments.
 PATH_TOKEN_RE = re.compile(r"[\w./%:@+~-]+")
 PATH_SEGMENT_CHAR_RE = re.compile(r"[\w-]")
+# A code sample whose snippet code appears in another file is kept. Shorter
+# bodies match too easily by chance.
+MIN_COPIED_LINES = 2
 DOCS_ORIGIN = "docs.langchain.com"
 # Generated output and agent-written indexes name files because they exist, not
 # because anything uses them, so their mentions do not count.
@@ -180,6 +191,10 @@ class Resolver:
         """Index the src/ files that references can resolve to."""
         self.src_files = src_files
         self.lower = {f.lower(): f for f in src_files}
+        self.by_name: dict[str, list[str]] = defaultdict(list)
+        for f in src_files:
+            if f.startswith("src/code-samples/"):
+                self.by_name[posixpath.basename(f)].append(f)
 
     def _existing(self, candidates: list[str]) -> list[str]:
         found = []
@@ -222,6 +237,20 @@ class Resolver:
             joined = posixpath.join(posixpath.dirname(referrer), t)
             candidates += [posixpath.normpath(joined), "src/" + t, t]
         return self._existing(candidates)
+
+    def sample_file(self, token: str, referrer: str) -> list[str]:
+        """Match a code sample's relative file name to a file below its directory.
+
+        Samples build fixture paths at runtime, for example
+        ``resolve(sampleDir, "fixtures/multimodal")`` and then ``"audio.wav"``.
+        """
+        tail = "/" + posixpath.normpath(token)
+        prefix = posixpath.dirname(referrer) + "/"
+        return [
+            f
+            for f in self.by_name.get(posixpath.basename(tail), ())
+            if f.startswith(prefix) and f.endswith(tail)
+        ]
 
 
 def generated_snippets(sample: str, text: str) -> list[str]:
@@ -315,6 +344,65 @@ def mention_forms(path: str, text: str | None = None) -> set[str]:
     return forms
 
 
+def snippet_bodies(text: str) -> list[str]:
+    """Return each ``:snippet-start:`` body as it appears in docs, one stripped line per line.
+
+    Marker lines and ``:remove-start:`` regions are dropped, as in generated
+    snippets. Bodies shorter than MIN_COPIED_LINES are skipped.
+    """
+    bodies: list[str] = []
+    body: list[str] | None = None
+    removing = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if SNIPPET_START_RE.search(line):
+            body, removing = [], False
+        elif ":snippet-end:" in line:
+            if body is not None and len(body) >= MIN_COPIED_LINES:
+                bodies.append("\n".join(body))
+            body = None
+        elif ":remove-start:" in line:
+            removing = True
+        elif ":remove-end:" in line:
+            removing = False
+        elif body is not None and line and not removing and ":codegroup-" not in line:
+            body.append(line)
+    return bodies
+
+
+def _stripped_lines(text: str) -> str:
+    """Return text as stripped, non-empty lines framed by newlines."""
+    return (
+        "\n" + "\n".join(s for line in text.splitlines() if (s := line.strip())) + "\n"
+    )
+
+
+def find_copies(texts: dict[str, str], candidates: list[str]) -> dict[str, set[str]]:
+    """Return, for each candidate code sample, the files that contain its code.
+
+    A page can show a sample's code through a hand-written snippet instead of
+    importing the generated one. The sample is still its tested source.
+    """
+    bodies = {
+        c: snippet_bodies(texts[c])
+        for c in candidates
+        if c.startswith("src/code-samples/") and c in texts
+    }
+    bodies = {c: b for c, b in bodies.items() if b}
+    own = {c: {c, *generated_snippets(c, texts[c])} for c in bodies}
+    copies: dict[str, set[str]] = defaultdict(set)
+    if not bodies:
+        return copies
+    for path, text in texts.items():
+        flat = _stripped_lines(text)
+        for candidate, candidate_bodies in bodies.items():
+            if path not in own[candidate] and any(
+                f"\n{b}\n" in flat for b in candidate_bodies
+            ):
+                copies[candidate].add(path)
+    return copies
+
+
 def _starts_segment(token: str, index: int) -> bool:
     """Return whether ``token[index:]`` starts at a path-segment boundary.
 
@@ -380,6 +468,13 @@ def confirm_unmentioned(
     }
     forms_of = {c: mention_forms(c, texts.get(c)) for c in candidates}
     mentions = find_mentions(texts, forms_of)
+    for candidate, copied_in in find_copies(texts, candidates).items():
+        mentions[candidate] |= copied_in
+    for path, text in texts.items():
+        if path.startswith("src/code-samples/"):
+            for snippet in generated_snippets(path, text):
+                if snippet in forms_of:
+                    mentions[snippet].add(path)
 
     to_delete = set(candidates)
     while kept_now := {
@@ -426,6 +521,9 @@ def find_orphans(
         for f in src_files:
             if " " in f and f.removeprefix("src") in text:
                 targets.add(f)
+        if referrer.startswith("src/code-samples/"):
+            for token in SAMPLE_FILE_RE.findall(text):
+                targets.update(resolver.sample_file(token, referrer))
         targets.discard(referrer)
         if referrer != TRACE_MANIFEST:
             edges[referrer] = targets
@@ -484,8 +582,9 @@ def format_report(report: Report) -> str:
     if report.kept:
         lines.append(
             f"Kept because another file mentions it ({len(report.kept)}). Nothing "
-            "uses these as far as the site can tell, but their path appears in the "
-            "files listed under each. If a mention is stale, remove it and the next "
+            "uses these as far as the site can tell, but their path, or a code "
+            "sample's code, appears in the files listed under each. If a mention is "
+            "stale, remove it and the next "
             "cleanup deletes the file. If it is a real use, add the file to "
             f"{EXCEPTIONS_FILE}:"
         )

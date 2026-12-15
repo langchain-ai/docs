@@ -57,8 +57,12 @@ htmltest:
 		htmltest $(HTMLTEST_ARGS) -c "$(CURDIR)/htmltest-mint-export.yml" "$$ROOT"'
 
 # make export then make htmltest (sequential; use this for a one-shot check).
+# Skips OpenAPI page generation: mint export fails on incompatible schemas in the
+# LangSmith OpenAPI specs ("impossible schema combination", ~35 pages), and this
+# check only needs external URLs from the offline archive. Override with
+# MINT_EXPORT_ARGS if needed; --disable-openapi is always prepended.
 export-htmltest:
-	@$(MAKE) export
+	@$(MAKE) export MINT_EXPORT_ARGS="--disable-openapi $(MINT_EXPORT_ARGS)"
 	@$(MAKE) htmltest
 
 # Define a variable for the test file path.

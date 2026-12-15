@@ -136,6 +136,73 @@ def test_code_samples(tmp_path: Path) -> None:
     }
 
 
+def test_sample_fixture_named_by_file_name_is_used(tmp_path: Path) -> None:
+    """A fixture below a used sample's directory is used when the sample names it."""
+    files = _repo(
+        tmp_path,
+        {
+            "src/langsmith/home.mdx": (
+                "import A from '/snippets/code-samples/audio-js.mdx';\n"
+            ),
+            "src/code-samples/langchain/audio.ts": (
+                'const dir = resolve(sampleDir, "fixtures/multimodal");\n'
+                'copyFileSync(resolve(dir, "audio.wav"), "audio.wav");\n'
+                "// :snippet-start: audio-js\n// :snippet-end:\n"
+            ),
+            "src/snippets/code-samples/audio-js.mdx": "",
+            "src/code-samples/langchain/fixtures/multimodal/audio.wav": "",
+            "src/code-samples/langchain/fixtures/multimodal/unused.wav": "",
+        },
+    )
+    report = find_orphans(tmp_path, files, [])
+    assert report.deletable == [
+        "src/code-samples/langchain/fixtures/multimodal/unused.wav"
+    ]
+
+
+def test_copied_sample_code_keeps_the_sample(tmp_path: Path) -> None:
+    """A sample whose code a hand-written snippet copies is kept with its snippet."""
+    files = _repo(
+        tmp_path,
+        {
+            "src/langsmith/home.mdx": (
+                "import A from '/snippets/code-samples/search-py.mdx';\n"
+            ),
+            "src/snippets/code-samples/search-py.mdx": (
+                "<CodeGroup>\n    ```python OpenAI\n"
+                "    from deepagents import create_deep_agent\n\n"
+                '    internet_search = {"type": "web_search"}\n'
+                "    ```\n</CodeGroup>\n"
+            ),
+            "src/code-samples/deepagents/search-openai.py": (
+                "# :snippet-start: search-openai-py\n"
+                "# :codegroup-tab: OpenAI\n"
+                "from deepagents import create_deep_agent\n\n"
+                '# :remove-start:\nprint("setup")\n# :remove-end:\n'
+                'internet_search = {"type": "web_search"}\n'
+                "# :snippet-end:\n"
+            ),
+            "src/snippets/code-samples/search-openai-py.mdx": (
+                "```python OpenAI\nfrom deepagents import create_deep_agent\n\n"
+                'internet_search = {"type": "web_search"}\n```\n'
+            ),
+            "src/code-samples/deepagents/dead.py": (
+                "# :snippet-start: dead-py\nx = 1\ny = 2\n# :snippet-end:\n"
+            ),
+        },
+    )
+    report = find_orphans(tmp_path, files, [])
+    assert report.deletable == ["src/code-samples/deepagents/dead.py"]
+    assert report.kept == {
+        "src/code-samples/deepagents/search-openai.py": [
+            "src/snippets/code-samples/search-py.mdx"
+        ],
+        "src/snippets/code-samples/search-openai-py.mdx": [
+            "src/code-samples/deepagents/search-openai.py"
+        ],
+    }
+
+
 def test_exceptions_are_skipped(tmp_path: Path) -> None:
     """Files matching an exception pattern are never reported."""
     files = _repo(
