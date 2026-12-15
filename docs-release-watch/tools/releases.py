@@ -375,6 +375,31 @@ async def get_release_notes(product: str, tag: str) -> str:
     )
 
 
+def previous_matching_tag(
+    matching_tags_newest_first: list[str],
+    head_tag: str,
+    config: dict[str, Any],
+) -> str | None:
+    """Return the next-older tag after ``head_tag`` in a newest-first list.
+
+    When ``changelog_skip_patch_releases`` is set, skip tags whose version is
+    not ``X.Y.0`` so major/minor diffs base against the previous minor, not the
+    last patch between minors.
+    """
+    skip_patches = bool(config.get("changelog_skip_patch_releases"))
+    try:
+        index = matching_tags_newest_first.index(head_tag)
+    except ValueError:
+        return None
+    for tag in matching_tags_newest_first[index + 1 :]:
+        if skip_patches and not is_major_or_minor_version(
+            version_from_tag(tag, config)
+        ):
+            continue
+        return tag
+    return None
+
+
 async def _resolve_previous_tag(
     product: str,
     head_tag: str,
@@ -395,13 +420,7 @@ async def _resolve_previous_tag(
         if not tag_matches_product(tag, config):
             continue
         matching.append(str(tag))
-    try:
-        index = matching.index(head_tag)
-    except ValueError:
-        return None
-    if index + 1 >= len(matching):
-        return None
-    return matching[index + 1]
+    return previous_matching_tag(matching, head_tag, config)
 
 
 @tool(parse_docstring=True)
@@ -420,7 +439,9 @@ async def get_release_diff(
         product: Product key from the registry (for example openwiki or deepagents).
         head_tag: Newer release tag (the eligible release).
         base_tag: Older release tag to diff against. When empty, uses the
-            previous same-prefix release from the feed.
+            previous same-prefix release from the feed. For products with
+            ``changelog_skip_patch_releases``, that previous tag is the prior
+            ``X.Y.0`` (patch tags between minors are skipped).
     """
     config = get_product(product)
     repo = config["github_repo"]

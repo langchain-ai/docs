@@ -34,6 +34,7 @@ from tools.github_prs import (  # noqa: E402
 from tools.products import get_product  # noqa: E402
 from tools.releases import (  # noqa: E402
     is_major_or_minor_version,
+    previous_matching_tag,
     summarize_compare_files,
     version_from_tag,
 )
@@ -249,6 +250,27 @@ def test_changelog_skip_patch_releases_registry() -> None:
     assert not is_major_or_minor_version(
         version_from_tag("langchain==1.7.1", langchain)
     )
+
+
+def test_previous_matching_tag_skips_patches_when_configured() -> None:
+    langchain = get_product("langchain")
+    tags = [
+        "langchain==1.7.0",
+        "langchain==1.6.3",
+        "langchain==1.6.2",
+        "langchain==1.6.1",
+        "langchain==1.6.0",
+        "langchain==1.5.0",
+    ]
+    assert (
+        previous_matching_tag(tags, "langchain==1.7.0", langchain)
+        == "langchain==1.6.0"
+    )
+    managed = get_product("managed-agents")
+    managed_tags = ["v0.12.0", "v0.11.3", "v0.11.0"]
+    assert previous_matching_tag(managed_tags, "v0.12.0", managed) == "v0.11.3"
+    no_skip = {**langchain, "changelog_skip_patch_releases": False}
+    assert previous_matching_tag(tags, "langchain==1.7.0", no_skip) == "langchain==1.6.3"
 
 
 def test_summarize_compare_files_filters_prefixes() -> None:
