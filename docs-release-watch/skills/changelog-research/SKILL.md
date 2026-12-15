@@ -24,7 +24,8 @@ separate PRs.
 2. Call `get_eligible_release` for the product with defaults. Changelog products
    use `changelog_min_age_days` from the registry and return
    `candidates_in_window` **oldest-first** (`selection_policy: oldest_first`).
-   Stop if the list is empty.
+   When `changelog_skip_patch_releases` is true, only major/minor `X.Y.0`
+   versions are eligible (patches are omitted). Stop if the list is empty.
 3. Walk `candidates_in_window` from oldest to newest until you find **one**
    shippable version (or exhaust the list). For each tag:
    - If product memory already tracks that tag (shipped **or** skipped),
