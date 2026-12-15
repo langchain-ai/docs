@@ -192,7 +192,7 @@ chunk_analyst_subagent = {
 }
 
 agent = create_deep_agent(
-    model="google_genai:gemini-4-hydrogen",
+    model="openai:gpt-6.1-sol",
     tools=[search_documentation],
     backend=backend,
     system_prompt=INSTRUCTIONS,
