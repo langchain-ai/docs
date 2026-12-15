@@ -385,7 +385,7 @@ const CustomState = new StateSchema({
 
 const transferToSales = tool(
   async (_, runtime: ToolRuntime<typeof CustomState.State>) => {
-    const lastAiMessage = runtime.state.messages // [!code highlight]
+    const lastAiMessage = [...runtime.state.messages] // [!code highlight]
       .reverse() // [!code highlight]
       .find(AIMessage.isInstance); // [!code highlight]
 
@@ -492,13 +492,13 @@ support_agent = create_agent(
 
 
 # 4. Create agent nodes that invoke the agents
-def call_sales_agent(state: MultiAgentState) -> Command:
+def call_sales_agent(state: MultiAgentState):
     """Node that calls the sales agent."""
     response = sales_agent.invoke(state)
     return response
 
 
-def call_support_agent(state: MultiAgentState) -> Command:
+def call_support_agent(state: MultiAgentState):
     """Node that calls the support agent."""
     response = support_agent.invoke(state)
     return response
@@ -760,7 +760,7 @@ def transfer_to_sales(runtime: ToolRuntime) -> Command:
         goto="sales_agent",
         update={
             "active_agent": "sales_agent",
-            # Pass only these two messages, not the full subagent history
+            # Merge only the handoff pair into parent messages; skip intermediate subagent messages
             "messages": [last_ai_message, transfer_message],
         },
         graph=Command.PARENT,
@@ -785,7 +785,7 @@ const transferToSales = tool(
       goto: "sales_agent",
       update: {
         activeAgent: "sales_agent",
-        // Pass only these two messages, not the full subagent history
+        // Merge only the handoff pair into parent messages; skip intermediate subagent messages
         messages: [lastAiMessage, transferMessage],
       },
       graph: Command.PARENT,
@@ -801,7 +801,9 @@ const transferToSales = tool(
 :::
 
 <Note>
-**Why not pass all subagent messages?** While you could include the full subagent conversation in the handoff, this often creates problems. The receiving agent may become confused by irrelevant internal reasoning, and token costs increase unnecessarily. By passing only the handoff pair, you keep the parent graph's context focused on high-level coordination. If the receiving agent needs additional context, consider summarizing the subagent's work in the ToolMessage content instead of passing raw message history.
+**A handoff updates shared history.** The parent graph's [message reducer](/oss/langgraph/graph-api#working-with-messages-in-graph-state) merges the `AIMessage` and `ToolMessage` into the existing `messages` list. It does not replace the list. The handoff skips intermediate messages from the current subagent run, not messages already stored in the parent graph. In the sales and support example, both agent nodes pass parent state to their agents, so support still sees earlier sales turns and the user's messages.
+
+To give the receiving agent less context without changing the shared transcript, filter `messages` before invoking the agent or [filter the model input with middleware](/oss/langchain/context-engineering#messages). Keep a matching response for every tool call you retain. If the receiving agent needs details from the handoff, summarize the subagent's work in the `ToolMessage` instead of copying its full history. To change the shared transcript itself, [delete messages from graph state](/oss/langchain/short-term-memory#delete-messages).
 </Note>
 
 **Returning control to the user**

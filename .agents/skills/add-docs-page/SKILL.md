@@ -21,7 +21,7 @@ Use the "Source directory summary" table in `AGENTS.md` to go from subject to
 directory. Two traps:
 
 - Directory names do not match navigation names. `src/langsmith/fleet/` appears
-  as "No-code agents"; `src/langsmith/managed-deep-agents*.mdx` appears under
+  as "No-code agents"; `src/langsmith/managed-agents*.mdx` appears under
   Build, not under a LangSmith menu.
 - Lifecycle menus mix products. Build draws from both `src/oss/` and
   `src/langsmith/`; Test, Deploy, and Monitor all draw from `src/langsmith/`.

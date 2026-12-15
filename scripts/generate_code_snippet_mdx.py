@@ -5,8 +5,9 @@ Reads .snippet.*.py, .snippet.*.ts, .snippet.*.java, .snippet.*.kt, .snippet.*.g
 and creates corresponding MDX files in src/snippets/code-samples/ for use in docs.
 
 When a snippet uses a LangChain-style model string, the generated MDX can be wrapped in
-<CodeGroup> with the same seven provider/model options as /oss/deepagents/quickstart
-(Google, OpenAI, Anthropic, OpenRouter, Fireworks, Baseten, Ollama). Recognized forms:
+<CodeGroup> with the same provider/model options as /oss/deepagents/quickstart
+(Google, OpenAI, Anthropic, OpenRouter, Fireworks, Baseten, Ollama, Vercel AI Gateway).
+Recognized forms:
 
 - Python: ``model="…"`` / ``model = "…"`` (kwargs or assignments)
 - TypeScript: ``model: "…"`` (object properties) or ``model = "…"`` (assignments,
@@ -15,6 +16,9 @@ When a snippet uses a LangChain-style model string, the generated MDX can be wra
 The quoted model ID is what gets swapped per tab, so assignment vs property syntax is
 preserved. Every non-kept occurrence of that same ID in the snippet is updated together
 (so a shared ``model = "…"`` plus later ``model`` references stay consistent).
+
+Vercel AI Gateway has no ``provider:model`` string. Its tab starts with a block that
+builds a model object, then passes that object wherever the string was.
 
 Snippets are left as a single fenced block when no model string is found, or when all
 model strings are marked to keep.
@@ -41,6 +45,7 @@ from __future__ import annotations
 
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 # Allow importing sibling helpers when run as ``python scripts/….py``.
@@ -62,10 +67,48 @@ DEEPAGENTS_PY_MODEL_KWARG_RE = re.compile(r'\bmodel\s*=\s*"([^"]+)"')
 # (also matches let/const/var model = "…").
 DEEPAGENTS_TS_MODEL_KWARG_RE = re.compile(r'\bmodel\s*(?::|=)\s*"([^"]+)"')
 
-# Tab title and model ID for each variant (matches /oss/deepagents/quickstart).
+
+@dataclass(frozen=True)
+class ModelObject:
+    """A model a tab builds itself, for a provider with no `provider:model` string.
+
+    `imports` joins the snippet's opening imports, and `setup` defines
+    `variable` after them.
+    """
+
+    variable: str
+    imports: str
+    setup: str
+
+
+VERCEL_AI_GATEWAY_PY = ModelObject(
+    variable="gateway_model",
+    imports="""import os
+
+from langchain_openai import ChatOpenAI""",
+    setup="""gateway_model = ChatOpenAI(
+    model="anthropic/claude-sonnet-5",
+    base_url="https://ai-gateway.vercel.sh/v1",
+    api_key=os.environ["AI_GATEWAY_API_KEY"],
+)""",
+)
+
+VERCEL_AI_GATEWAY_TS = ModelObject(
+    variable="gatewayModel",
+    imports='import { ChatOpenAI } from "@langchain/openai";',
+    setup="""const gatewayModel = new ChatOpenAI({
+  model: "anthropic/claude-sonnet-5",
+  apiKey: process.env.AI_GATEWAY_API_KEY,
+  configuration: {
+    baseURL: "https://ai-gateway.vercel.sh/v1",
+  },
+});""",
+)
+
+# Tab title and model for each variant (matches /oss/deepagents/quickstart).
 # JS uses @langchain/google, whose provider key is "google"; Python has no
 # equivalent key and stays on "google_genai" (langchain-google-genai).
-DEEPAGENTS_QUICKSTART_PY_MODEL_TABS: list[tuple[str, str]] = [
+DEEPAGENTS_QUICKSTART_PY_MODEL_TABS: list[tuple[str, str | ModelObject]] = [
     ("Google", "google_genai:gemini-4-hydrogen"),
     ("OpenAI", "openai:gpt-6.1-sol"),
     ("Anthropic", "anthropic:claude-sonnet-5"),
@@ -73,9 +116,10 @@ DEEPAGENTS_QUICKSTART_PY_MODEL_TABS: list[tuple[str, str]] = [
     ("Fireworks", "fireworks:accounts/fireworks/models/glm-5p2"),
     ("Baseten", "baseten:zai-org/GLM-5.2"),
     ("Ollama", "ollama:north-mini-code-1.0"),
+    ("Vercel AI Gateway", VERCEL_AI_GATEWAY_PY),
 ]
 
-DEEPAGENTS_QUICKSTART_TS_MODEL_TABS: list[tuple[str, str]] = [
+DEEPAGENTS_QUICKSTART_TS_MODEL_TABS: list[tuple[str, str | ModelObject]] = [
     ("Google", "google:gemini-4-hydrogen"),
     ("OpenAI", "openai:gpt-6.1-sol"),
     ("Anthropic", "anthropic:claude-sonnet-5"),
@@ -83,6 +127,7 @@ DEEPAGENTS_QUICKSTART_TS_MODEL_TABS: list[tuple[str, str]] = [
     ("Fireworks", "fireworks:accounts/fireworks/models/glm-5p2"),
     ("Baseten", "baseten:zai-org/GLM-5.2"),
     ("Ollama", "ollama:north-mini-code-1.0"),
+    ("Vercel AI Gateway", VERCEL_AI_GATEWAY_TS),
 ]
 
 
@@ -98,9 +143,32 @@ KEEP_MODEL_MARKER_TS = "// KEEP MODEL"
 # This matters beyond the bad line. A RAG sample builds its retriever before
 # its agent, so the embeddings model is the first match in the file and becomes
 # the ID every tab rewrites, which leaves the agent model, the one the tabs
-# exist to vary, identical in all seven.
+# exist to vary, identical in every tab.
 PROVIDER_SPECIFIC_CALLEE_RE = re.compile(r"\b(?:\w*Embeddings|Chat\w+)\s*$")
 EMBEDDING_MODEL_ID_RE = re.compile(r"embedding", re.IGNORECASE)
+
+# Calls that accept a model string but reject a model object. A snippet that
+# swaps a string inside one gets no `ModelObject` tab.
+STRING_ONLY_CALLEE_RE = re.compile(r"\binit_chat_model\s*$")
+CALLEE_NAME_RE = re.compile(r"(\w+)\s*$")
+
+# A TypeScript step that assigns to a name it does not declare continues an
+# earlier step on the same page. Readers combine those steps into one script,
+# where a second `const` or a second import of the same name does not compile.
+TS_ASSIGNMENT_RE = re.compile(r"^(\w+)\s*=(?![=>])", re.MULTILINE)
+
+
+# One whole top-level import statement. A Python import continued with a
+# backslash does not match, so the setup never lands inside one.
+IMPORT_STATEMENT_RE = {
+    "python": re.compile(
+        r"(?:from [\w.]+ import|import) (?:\([^)]*\)|[^\n(\\]*)[ \t]*(?:#[^\n]*)?\n"
+    ),
+    "ts": re.compile(
+        r"""import (?:type )?(?:[\w*{}\s,$]+from\s+)?["'][^"'\n]+["'];?[^\n]*\n"""
+    ),
+}
+BLANK_OR_COMMENT_LINE_RE = re.compile(r"[ \t]*(?:(?:#|//)[^\n]*)?\n")
 
 
 def _enclosing_callee(text: str, pos: int) -> str:
@@ -128,6 +196,81 @@ def _takes_a_provider_specific_model(text: str, pos: int, model_id: str) -> bool
     return bool(PROVIDER_SPECIFIC_CALLEE_RE.search(callee)) or bool(
         EMBEDDING_MODEL_ID_RE.search(model_id)
     )
+
+
+def model_call_sites(content: str, *, language: str) -> list[str]:
+    """Name the call enclosing each model string the tabs would swap.
+
+    A plain assignment such as `model = "..."` has no enclosing call and is
+    named `""`. A model under a keep marker is never swapped, so it is skipped.
+    """
+    if language == "python":
+        model_re, keep_marker = DEEPAGENTS_PY_MODEL_KWARG_RE, KEEP_MODEL_MARKER_PY
+    else:
+        model_re, keep_marker = DEEPAGENTS_TS_MODEL_KWARG_RE, KEEP_MODEL_MARKER_TS
+    sites: list[str] = []
+    offset = 0
+    keep_next_model = False
+    for line in content.splitlines(keepends=True):
+        if line.strip() == keep_marker:
+            keep_next_model = True
+        for match in model_re.finditer(line):
+            pos = offset + match.start()
+            if keep_next_model:
+                keep_next_model = False
+            elif not _takes_a_provider_specific_model(content, pos, match.group(1)):
+                name = CALLEE_NAME_RE.search(_enclosing_callee(content, pos))
+                sites.append(name.group(1) if name else "")
+        offset += len(line)
+    return sites
+
+
+def _continues_an_earlier_step(content: str) -> bool:
+    """Report whether a TypeScript snippet reassigns a name it does not declare."""
+    return any(
+        not re.search(rf"\b(?:let|const|var)\s+{name}\b", content)
+        for name in TS_ASSIGNMENT_RE.findall(content)
+    )
+
+
+def _opening_imports_end(content: str, language: str) -> int:
+    """Return where the snippet's opening run of imports ends, or 0 without one."""
+    end = position = 0
+    while True:
+        if statement := IMPORT_STATEMENT_RE[language].match(content, position):
+            end = position = statement.end()
+        elif skipped := BLANK_OR_COMMENT_LINE_RE.match(content, position):
+            position = skipped.end()
+        else:
+            return end
+
+
+def _use_model_object(
+    content: str,
+    model_id_spans: list[tuple[int, int]],
+    model: ModelObject,
+    language: str,
+) -> str:
+    """Pass `model` wherever the snippet had a model string, after setting it up.
+
+    The setup follows the snippet's opening imports, so imports stay on top.
+    """
+    code = content
+    for start, end in reversed(model_id_spans):
+        # The span covers the ID only; the quotes around it go too.
+        code = _replace_span(code, start - 1, end + 1, model.variable)
+    if language == "ts" and _continues_an_earlier_step(content):
+        return code
+    # Model strings never sit in an import, so the offset holds for `code` too.
+    imports_end = _opening_imports_end(content, language)
+    own_imports, rest = code[:imports_end], code[imports_end:]
+    # Keep the blank lines the snippet had after its imports, and add one if none.
+    gap = "" if rest.startswith("\n") else "\n"
+    own_lines = own_imports.split("\n")
+    added = "\n".join(
+        line for line in model.imports.split("\n") if not line or line not in own_lines
+    ).strip()
+    return f"{added}\n{own_imports}\n{model.setup}\n{gap}{rest}"
 
 
 def _strip_codegroup_markers(content: str) -> tuple[str | None, str | None, str]:
@@ -181,19 +324,30 @@ def _expand_to_deepagents_codegroup(
     content: str,
     *,
     model_id_spans: list[tuple[int, int]],
-    tab_definitions: list[tuple[str, str]],
+    tab_definitions: list[tuple[str, str | ModelObject]],
+    language: str,
     fence_lang: str,
 ) -> str:
     """Wrap `content` in a CodeGroup, one tab per quickstart model variant.
 
     ``model_id_spans`` are character ranges of the quoted model ID only (not the
     ``model=`` / ``model:`` prefix), so assignment and property syntax are preserved.
+    A `ModelObject` tab is left out when a span sits in a string-only call.
     """
+    string_only = any(
+        STRING_ONLY_CALLEE_RE.search(_enclosing_callee(content, start))
+        for start, _ in model_id_spans
+    )
     parts: list[str] = []
-    for title, model_id in tab_definitions:
-        code = content
-        for start, end in reversed(model_id_spans):
-            code = _replace_span(code, start, end, model_id)
+    for title, model in tab_definitions:
+        if isinstance(model, ModelObject):
+            if string_only:
+                continue
+            code = _use_model_object(content, model_id_spans, model, language)
+        else:
+            code = content
+            for start, end in reversed(model_id_spans):
+                code = _replace_span(code, start, end, model)
         parts.append(_codegroup_fence(title, fence_lang, code))
     return "<CodeGroup>\n" + "\n\n".join(parts) + "\n</CodeGroup>\n"
 
@@ -206,7 +360,7 @@ def maybe_expand_deepagents_quickstart_codegroup(
 ) -> tuple[str | None, str]:
     """Return (expanded_mdx_or_none, content_with_keep_markers_stripped)."""
     model_re: re.Pattern[str]
-    tab_definitions: list[tuple[str, str]]
+    tab_definitions: list[tuple[str, str | ModelObject]]
     keep_marker: str
     if language == "python":
         model_re = DEEPAGENTS_PY_MODEL_KWARG_RE
@@ -259,6 +413,7 @@ def maybe_expand_deepagents_quickstart_codegroup(
             stripped,
             model_id_spans=model_id_spans,
             tab_definitions=tab_definitions,
+            language=language,
             fence_lang=fence_lang,
         ),
         stripped,

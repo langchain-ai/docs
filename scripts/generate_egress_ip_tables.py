@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("src/langsmith/egress-ip-addresses.json")
 PAGES = {
-    "langsmith": Path("src/langsmith/cloud.mdx"),
+    "langsmith": Path("src/langsmith/cloud-ip-allowlist.mdx"),
     "langsmith-deployment": Path("src/langsmith/cloud-platform-features.mdx"),
 }
 START = "{/* BEGIN GENERATED EGRESS IP ADDRESSES */}"

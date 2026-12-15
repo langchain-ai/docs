@@ -16,13 +16,13 @@ agent = create_agent(
 )
 # :remove-end:
 
-stream = agent.stream_events(
+for chunk in agent.stream(
     {"messages": [{"role": "user", "content": "Search for AI news and summarize the findings"}]},
-    version="v3",
-)
-for snapshot in stream.values:
-    # Each snapshot contains the full state at that point
-    latest_message = snapshot["messages"][-1]
+    stream_mode="values",
+    version="v2",
+):
+    # Each chunk contains the full state at that point
+    latest_message = chunk["data"]["messages"][-1]
     if latest_message.content:
         if isinstance(latest_message, HumanMessage):
             print(f"User: {latest_message.content}")
@@ -34,12 +34,14 @@ for snapshot in stream.values:
 
 # :remove-start:
 if __name__ == "__main__":
-    test_stream = agent.stream_events(
-        {"messages": [{"role": "user", "content": "Search for AI news and summarize the findings"}]},
-        version="v3",
+    chunks = list(
+        agent.stream(
+            {"messages": [{"role": "user", "content": "Search for AI news and summarize the findings"}]},
+            stream_mode="values",
+            version="v2",
+        )
     )
-    snapshots = list(test_stream.values)
-    test_stream.output
-    assert len(snapshots) > 0, snapshots
-    print("✓ agents streaming progress (stream_events v3) emits value snapshots")
+    assert chunks and all(chunk["type"] == "values" for chunk in chunks), chunks
+    assert isinstance(chunks[-1]["data"]["messages"][-1], AIMessage), chunks[-1]
+    print("✓ agents streaming progress emits a state snapshot per step")
 # :remove-end:
