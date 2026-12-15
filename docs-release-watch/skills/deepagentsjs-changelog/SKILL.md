@@ -10,7 +10,8 @@ Use this skill when the product is `deepagentsjs-changelog`
 
 This is the **changelog** twin of the `deepagentsjs` feature-docs product.
 Do not edit library how-to pages here; only
-`src/oss/javascript/releases/changelog.mdx`.
+`src/oss/javascript/releases/changelog.mdx`. Only major/minor
+`deepagents@X.Y.0` tags are eligible (patch releases are skipped).
 
 ## Sources of truth
 

@@ -10,7 +10,8 @@ Use this skill when the product is `deepagents-changelog`
 
 This is the **changelog** twin of the `deepagents` feature-docs product.
 Do not edit library how-to pages here; only
-`src/oss/python/releases/changelog.mdx`.
+`src/oss/python/releases/changelog.mdx`. Only major/minor `deepagents==X.Y.0`
+tags are eligible (patch releases are skipped).
 
 ## Sources of truth
 
