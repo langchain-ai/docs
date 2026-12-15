@@ -107,6 +107,8 @@ The request takes the following fields:
 | `byoiam_enabled` | Optional. `true` if you applied the module with `byo_iam = true`. |
 | `sandboxes_enabled` | Optional. `true` to deploy [LangSmith sandboxes](/langsmith/sandboxes) in the data plane. Defaults to `false`. |
 | `mtu_bytes` | Optional. The VPC MTU, from 1300 to 8896. Set it to match a peered hub or interconnect with a smaller MTU, such as 1440. Defaults to the GCP default, 1460. See [MTU](/langsmith/byoc-networking-gcp#mtu). |
+| `custom_hostname` | Optional. A hostname in a domain you own, such as `langsmith.example.com`, to serve the data plane at instead of the LangChain BYOC hostname. Requires `certificate_secret_id`. See [Use a custom domain](#use-a-custom-domain). |
+| `certificate_secret_id` | Required with `custom_hostname`. The ID of the Secret Manager secret in the project that holds the certificate for the hostname. It must start with `ls-` and be at most 100 characters. |
 
 The API returns `202` with the data plane's `id`, `api_url`, and `status`. Before it accepts the request, LangSmith checks that it can impersonate the provisioner, and that the provisioner is in the project and carries your external ID. If a check fails, the response names the problem. See [Troubleshoot create errors](#troubleshoot-create-errors).
 
@@ -126,6 +128,8 @@ After the data plane is active, a workspace named `dp-<data_plane_name>` is avai
 
 The data plane URL is the `api_url` of the data plane: `https://<first 8 characters of the data plane ID>.gcp.langchain-byoc.com`. You can also find it in **Settings > Data Planes**.
 
+If you created the data plane with a [custom domain](#use-a-custom-domain), the `api_url` is `https://<your hostname>`.
+
 To point applications and API clients at the data plane, see [BYOC usage](/langsmith/byoc-usage).
 
 ### Choose a public or internal endpoint
@@ -136,6 +140,58 @@ You pick the endpoint type when you create the data plane:
 - **Internal** (default): The ingress is on an internal load balancer, and the hostname resolves only inside the data plane VPC. Connect your network to that VPC, for example with VPC peering or Cloud VPN, and make the hostname resolve from your network. See [Connect your network](/langsmith/byoc-networking-gcp#connect-your-network).
 
 Outbound traffic from the data plane leaves through Cloud NAT with a static IP address, so you can allowlist the data plane. For the destinations the data plane needs, see [Outbound traffic](/langsmith/byoc-networking-gcp#outbound-traffic).
+
+### Use a custom domain
+
+By default, the data plane is served at a LangChain BYOC hostname with a certificate that LangSmith manages. To serve it at a hostname in your own domain instead, enter the hostname and your certificate's Secret Manager secret when you [create the data plane](#step-3-create-the-data-plane), in the **Custom Hostname** and **Certificate Secret** fields in the UI, or in the create request through the API. You cannot add, change, or remove a custom domain after creation.
+
+With a custom domain, you own the DNS records and the certificate. LangSmith creates no public DNS zone and no certificate for the hostname. The hostname cannot be in a LangChain domain, such as `langchain-byoc.com`, `langchain.com`, or `langchain.dev`.
+
+<Warning>
+With a custom domain, you manage the certificate and the DNS records. LangChain is not responsible for downtime caused by an expired, revoked, or invalid certificate, or by DNS records, zones, or providers that you manage.
+</Warning>
+
+#### Prepare the certificate
+
+The certificate must cover the hostname. If you use or might later enable [scale-to-zero deployments](/langsmith/byoc-serverless-dedicated#enable-scale-to-zero), it must also cover `*.<hostname>`, for example `*.langsmith.example.com`.
+
+<Warning>
+Use a certificate from a publicly trusted certificate authority. Certificates issued by a private or internal company certificate authority are not supported. If you need one, [contact LangChain support](https://support.langchain.com).
+</Warning>
+
+Store the certificate in Secret Manager in the data plane project, before or after you create the data plane:
+
+1. Combine the certificate, its intermediate certificates, and the unencrypted private key into one PEM file. The key can be PKCS#8, PKCS#1, or SEC1.
+2. Create a secret whose ID starts with `ls-`, with the PEM file as its first version:
+
+    ```bash
+    gcloud secrets create ls-langsmith-tls \
+      --project=<project-id> \
+      --data-file=bundle.pem
+    ```
+
+3. Enter the secret ID as the certificate secret when you create the data plane, in the UI or through the API.
+
+The data plane does not wait for the secret. It becomes `active` either way, and HTTPS on your hostname works once the data plane reads the secret.
+
+To renew the certificate, add a new version to the same secret. The data plane reads the latest version every hour.
+
+```bash
+gcloud secrets versions add ls-langsmith-tls \
+  --project=<project-id> \
+  --data-file=bundle.pem
+```
+
+#### Add the DNS records
+
+Point your hostname at the data plane's ingress address in your DNS zone. The records to add appear during provisioning:
+
+- **In LangSmith**: Navigate to **Settings > Data Planes**, select **Settings** on your data plane, and open the **Custom Domain** tab.
+- **Through the API**: Read `custom_domain.dns_records` from `GET /orgs/current/data-planes/<id>`.
+
+The list has an `A` record for the hostname. With scale-to-zero deployments, it also has an `A` record for `*.<hostname>`. Keep the records in place for as long as the data plane runs.
+
+With an [internal endpoint](#choose-a-public-or-internal-endpoint), the hostname already resolves inside the data plane VPC. Add the records to the private DNS that your network uses, so the hostname resolves where your users and applications connect from.
 
 ### Change data plane settings
 
