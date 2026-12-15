@@ -271,4 +271,52 @@
         tools=[search_recent_conversations],
     )
     ```
+
+    ```python Vercel AI Gateway
+    import os
+    
+    from langchain_openai import ChatOpenAI
+    from datetime import datetime, timedelta, timezone
+    
+    from deepagents import create_deep_agent
+    from langchain.tools import tool, ToolRuntime
+    from langgraph_sdk import get_client
+    
+    gateway_model = ChatOpenAI(
+        model="anthropic/claude-sonnet-5",
+        base_url="https://ai-gateway.vercel.sh/v1",
+        api_key=os.environ["AI_GATEWAY_API_KEY"],
+    )
+    
+    sdk_client = get_client(url="<DEPLOYMENT_URL>")
+    
+    
+    @tool
+    async def search_recent_conversations(query: str, runtime: ToolRuntime) -> str:
+        """Search this user's conversations updated in the last 6 hours."""
+        user_id = runtime.server_info.user.identity  # [!code highlight]
+    
+        since = datetime.now(timezone.utc) - timedelta(hours=6)
+        threads = await sdk_client.threads.search(
+            metadata={"user_id": user_id},
+            sort_by="updated_at",
+            sort_order="desc",
+            limit=20,
+        )
+        conversations = []
+        for thread in threads:
+            if datetime.fromisoformat(thread["updated_at"]) < since:
+                break
+            state = await sdk_client.threads.get_state(thread_id=thread["thread_id"])
+            conversations.append(state["values"]["messages"])
+        return str(conversations)
+    
+    
+    agent = create_deep_agent(
+        model=gateway_model,
+        system_prompt="""Review recent conversations and update the user's memory file.
+    Merge new facts, remove outdated information, and keep it concise.""",
+        tools=[search_recent_conversations],
+    )
+    ```
 </CodeGroup>

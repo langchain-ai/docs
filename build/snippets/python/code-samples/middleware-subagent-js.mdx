@@ -278,4 +278,53 @@
       ],
     });
     ```
+
+    ```ts Vercel AI Gateway
+    import { ChatOpenAI } from "@langchain/openai";
+    import { tool } from "langchain";
+    import { createAgent } from "langchain";
+    import { createSubAgentMiddleware } from "deepagents";
+    import { z } from "zod";
+    
+    const gatewayModel = new ChatOpenAI({
+      model: "anthropic/claude-sonnet-5",
+      apiKey: process.env.AI_GATEWAY_API_KEY,
+      configuration: {
+        baseURL: "https://ai-gateway.vercel.sh/v1",
+      },
+    });
+    
+    const getWeather = tool(
+      async ({ city }: { city: string }) => {
+        return `The weather in ${city} is sunny.`;
+      },
+      {
+        name: "get_weather",
+        description: "Get the weather in a city.",
+        schema: z.object({
+          city: z.string(),
+        }),
+      },
+    );
+    
+    const agent = createAgent({
+      model: gatewayModel,
+      middleware: [
+        createSubAgentMiddleware({
+          defaultModel: "claude-sonnet-4-6",
+          defaultTools: [],
+          subagents: [
+            {
+              name: "weather",
+              description: "This subagent can get weather in cities.",
+              systemPrompt: "Use the get_weather tool to get the weather in a city.",
+              tools: [getWeather],
+              model: "gpt-6.1-sol",
+              middleware: [],
+            },
+          ],
+        }),
+      ],
+    });
+    ```
 </CodeGroup>
