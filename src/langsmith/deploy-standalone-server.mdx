@@ -83,7 +83,7 @@ Non-Kubernetes deployments have known gaps that you must implement and maintain 
      <Tip>
      You can optionally store checkpoint data in MongoDB instead of PostgreSQL. PostgreSQL is still required for all other server data. See [Configure checkpointer backend](/langsmith/configure-checkpointer) for details.
      </Tip>
-   - `LANGSMITH_API_KEY`: LangSmith API key.
+   - `LANGSMITH_API_KEY`: LangSmith API key for connected deployments. Leave it unset for [air-gapped usage recording](#export-air-gapped-usage).
    - `LANGGRAPH_CLOUD_LICENSE_KEY`: LangSmith license key. This will be used to authenticate ONCE at server start up.
    - `LANGSMITH_ENDPOINT`: To send traces to a [self-hosted LangSmith](/langsmith/self-hosted) instance, set `LANGSMITH_ENDPOINT` to the hostname of the self-hosted LangSmith instance.
 4. Egress to `https://beacon.langchain.com` from your network. This is required for license verification and usage reporting if not running in air-gapped mode. See the [Egress documentation](/langsmith/self-host-egress) for more details.
@@ -102,6 +102,26 @@ By default, the chart also installs PostgreSQL and Redis in your cluster. Use th
 The chart does not enable API authentication by default. Before you expose the server outside a trusted network, configure [authentication](/langsmith/auth) and TLS.
 
 The Helm chart (v0.2.6+) supports MongoDB checkpointing with a bundled instance (dev/testing) or an external deployment (production). Set `mongo.enabled: true` in your values file. See [Configure checkpointer backend](/langsmith/configure-checkpointer#deploy-by-environment) for full configuration details.
+
+### Export air-gapped usage
+
+A standalone Agent Server can record run and node counts in PostgreSQL without sending usage outside your network. Use an offline license and leave both `LANGSMITH_CONTROL_PLANE_API_KEY` and `LANGSMITH_API_KEY` unset.
+
+<Note>
+Offline usage recording and export first appear in Agent Server `0.22.0.dev2`, a development build. The export cannot recover usage from before the upgrade.
+</Note>
+
+To export usage, set `POD` and `CONTAINER` to the names of the pod and licensed Agent Server container. Run this command once per deployment database, not once per replica:
+
+```bash
+kubectl exec "$POD" -c "$CONTAINER" -- /usr/local/bin/core-api-grpc export-usage > usage.zip
+```
+
+On Wolfi Python images, use `/usr/bin/core-api-grpc` instead. Do not allocate a terminal with `kubectl exec`. If the command fails, discard the partial file. An expired offline license can still export usage if the signature and other required claims are valid.
+
+The ZIP contains `manifest.json` and one CSV file. It includes all recorded usage rows and at most one idle row per instance per day (UTC). Each export includes the full available history. It does not delete or mark any database rows.
+
+Contact LangChain Support to arrange billing for the export. The server does not submit it automatically.
 
 ## Docker
 
