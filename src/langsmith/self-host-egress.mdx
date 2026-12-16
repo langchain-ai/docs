@@ -248,13 +248,13 @@ LangSmith services keep sending their own metrics. To stop all metrics, set `con
 
 ### Example payloads
 
-These examples show abridged outbound requests before collector filtering. The values are illustrative, and the examples omit default SDK resource attributes.
+The LangSmith v0.18 Python backend sends binary Protobuf over HTTPS. These examples show the same OTLP data as JSON before collector filtering. They use illustrative values and omit some attributes and exception details.
 
 #### Operational metrics
 
 **Endpoint:** `POST beacon.langchain.com/v1/beacon/v1/metrics`
 
-This LangSmith v0.18 example shows the customer ID and name alongside HTTP response counts by method and status code. The `queue` deployment reports active PostgreSQL connections.
+The backend returned HTTP `200` for 456 `GET /sessions` requests in one minute. The count covers that minute only (`aggregationTemporality: 1`, or delta).
 
 <Accordion title="View operational metrics request">
 ```json
@@ -263,14 +263,14 @@ This LangSmith v0.18 example shows the customer ID and name alongside HTTP respo
     {
       "resource": {
         "attributes": [
-          { "key": "env", "value": { "stringValue": "ls_self_hosted" } },
-          { "key": "customer.id", "value": { "stringValue": "<CUSTOMER_ID_FROM_LICENSE>" } },
-          { "key": "customer.name", "value": { "stringValue": "<CUSTOMER_NAME_FROM_LICENSE>" } }
+          {"key": "env", "value": {"stringValue": "ls_self_hosted"}},
+          {"key": "customer.id", "value": {"stringValue": "<CUSTOMER_ID_FROM_LICENSE>"}},
+          {"key": "customer.name", "value": {"stringValue": "<CUSTOMER_NAME_FROM_LICENSE>"}}
         ]
       },
       "scopeMetrics": [
         {
-          "scope": { "name": "langsmith.self_hosted" },
+          "scope": {"name": "langsmith.self_hosted"},
           "metrics": [
             {
               "name": "self_hosted_langsmith_http_responses_total",
@@ -279,38 +279,19 @@ This LangSmith v0.18 example shows the customer ID and name alongside HTTP respo
                 "dataPoints": [
                   {
                     "asInt": "456",
-                    "startTimeUnixNano": "1678886400000000000",
-                    "timeUnixNano": "1678886460000000000",
+                    "startTimeUnixNano": "1796126400000000000",
+                    "timeUnixNano": "1796126460000000000",
                     "attributes": [
-                      { "key": "method", "value": { "stringValue": "GET" } },
-                      { "key": "path", "value": { "stringValue": "/sessions" } },
-                      { "key": "status_code", "value": { "stringValue": "200" } },
-                      { "key": "app_name", "value": { "stringValue": "backend" } }
+                      {"key": "method", "value": {"stringValue": "GET"}},
+                      {"key": "path", "value": {"stringValue": "/sessions"}},
+                      {"key": "status_code", "value": {"intValue": "200"}},
+                      {"key": "app_name", "value": {"stringValue": "backend"}},
+                      {"key": "team", "value": {"stringValue": "langsmith-obs"}}
                     ]
                   }
                 ],
                 "aggregationTemporality": 1,
                 "isMonotonic": true
-              }
-            }
-          ]
-        },
-        {
-          "scope": { "name": "self_hosted.postgres" },
-          "metrics": [
-            {
-              "name": "self_hosted_pg_stat_activity_count",
-              "description": "Number of connections in this state",
-              "gauge": {
-                "dataPoints": [
-                  {
-                    "asDouble": 12,
-                    "timeUnixNano": "1678886460000000000",
-                    "attributes": [
-                      { "key": "state", "value": { "stringValue": "active" } }
-                    ]
-                  }
-                ]
               }
             }
           ]
@@ -326,7 +307,7 @@ This LangSmith v0.18 example shows the customer ID and name alongside HTTP respo
 
 **Endpoint:** `POST beacon.langchain.com/v1/beacon/v1/traces`
 
-The two spans show how long a LangSmith service took to receive and process a request.
+The backend handled a `GET /sessions` request in 120 ms. The server span (`kind: 2`) includes a 40 ms PostgreSQL query. The client span (`kind: 3`) points to the server span through `parentSpanId`.
 
 <Accordion title="View operational traces request">
 ```json
@@ -335,68 +316,40 @@ The two spans show how long a LangSmith service took to receive and process a re
     {
       "resource": {
         "attributes": [
-          {
-            "key": "env",
-            "value": {
-              "stringValue": "ls_self_hosted"
-            }
-          },
-          {
-            "key": "service.name",
-            "value": {
-              "stringValue": "langsmith_backend"
-            }
-          }
+          {"key": "service.name", "value": {"stringValue": "langsmith-backend"}},
+          {"key": "env", "value": {"stringValue": "ls_self_hosted"}},
+          {"key": "customer.id", "value": {"stringValue": "<CUSTOMER_ID_FROM_LICENSE>"}},
+          {"key": "customer.name", "value": {"stringValue": "<CUSTOMER_NAME_FROM_LICENSE>"}}
         ]
       },
       "scopeSpans": [
         {
-          "scope": {},
+          "scope": {"name": "opentelemetry.instrumentation.fastapi"},
           "spans": [
             {
               "traceId": "71699b6fe85982c7c8995ea3d9c95df2",
               "spanId": "3c191d03fa8be001",
-              "parentSpanId": "",
-              "name": "receive_request",
-              "startTimeUnixNano": "1581452772000000321",
-              "endTimeUnixNano": "1581452773000000789",
-              "droppedAttributesCount": 1,
-              "events": [
-                {
-                  "timeUnixNano": "1581452773000000123",
-                  "name": "parse_request",
-                  "attributes": [
-                    {
-                      "key": "request_size",
-                      "value": {
-                        "stringValue": "100"
-                      }
-                    }
-                  ],
-                  "droppedAttributesCount": 2
-                },
-                {
-                  "timeUnixNano": "1581452773000000123",
-                  "name": "event",
-                  "droppedAttributesCount": 2
-                }
-              ],
-              "droppedEventsCount": 1,
-              "status": {
-                "message": "status-cancelled",
-                "code": 2
-              }
-            },
+              "name": "GET /sessions",
+              "kind": 2,
+              "startTimeUnixNano": "1796126415000000000",
+              "endTimeUnixNano": "1796126415120000000",
+              "attributes": [
+                {"key": "http.route", "value": {"stringValue": "/sessions"}}
+              ]
+            }
+          ]
+        },
+        {
+          "scope": {"name": "opentelemetry.instrumentation.asyncpg"},
+          "spans": [
             {
               "traceId": "71699b6fe85982c7c8995ea3d9c95df2",
               "spanId": "0932abcd12345678",
               "parentSpanId": "3c191d03fa8be001",
-              "name": "process_request",
-              "startTimeUnixNano": "1581452772000000321",
-              "endTimeUnixNano": "1581452773000000789",
-              "links": [],
-              "droppedLinksCount": 3,
-              "status": {}
+              "name": "SELECT",
+              "kind": 3,
+              "startTimeUnixNano": "1796126415030000000",
+              "endTimeUnixNano": "1796126415070000000"
             }
           ]
         }
@@ -411,7 +364,7 @@ The two spans show how long a LangSmith service took to receive and process a re
 
 **Endpoint:** `POST beacon.langchain.com/v1/beacon/v1/logs`
 
-The first message warns that a database connection pool is near capacity. The second reports a timeout during batch processing.
+The cache warning shares the `traceId` and `spanId` of the server span above. The error comes from a separate request. The backend formats each log message as a JSON string in `body.stringValue`.
 
 <Accordion title="View operational log messages request">
 ```json
@@ -420,67 +373,38 @@ The first message warns that a database connection pool is near capacity. The se
     {
       "resource": {
         "attributes": [
-          {
-            "key": "service.name",
-            "value": {
-              "stringValue": "langsmith_backend"
-            }
-          }
+          {"key": "service.name", "value": {"stringValue": "langsmith-backend"}},
+          {"key": "env", "value": {"stringValue": "ls_self_hosted"}},
+          {"key": "customer.id", "value": {"stringValue": "<CUSTOMER_ID_FROM_LICENSE>"}},
+          {"key": "customer.name", "value": {"stringValue": "<CUSTOMER_NAME_FROM_LICENSE>"}}
         ]
       },
       "scopeLogs": [
         {
-          "scope": {},
+          "scope": {"name": "app.memoize"},
           "logRecords": [
             {
-              "timeUnixNano": "1581452773000009875",
+              "timeUnixNano": "1796126415010000000",
               "severityNumber": 13,
-              "severityText": "Warning",
+              "severityText": "WARN",
               "body": {
-                "stringValue": "Database connection pool approaching capacity"
+                "stringValue": "{\"level\": \"warning\", \"message\": \"Failed to get cached result\"}"
               },
-              "attributes": [
-                {
-                  "key": "component",
-                  "value": {
-                    "stringValue": "langsmith_backend"
-                  }
-                },
-                {
-                  "key": "pool_size",
-                  "value": {
-                    "intValue": "95"
-                  }
-                }
-              ],
-              "droppedAttributesCount": 0,
-              "traceId": "08040201000000000000000000000000",
-              "spanId": "0102040800000000"
-            },
+              "traceId": "71699b6fe85982c7c8995ea3d9c95df2",
+              "spanId": "3c191d03fa8be001"
+            }
+          ]
+        },
+        {
+          "scope": {"name": "app.main"},
+          "logRecords": [
             {
-              "timeUnixNano": "1581452773000000789",
+              "timeUnixNano": "1796126420000000000",
               "severityNumber": 17,
-              "severityText": "Error",
+              "severityText": "ERROR",
               "body": {
-                "stringValue": "Failed to process trace batch"
-              },
-              "attributes": [
-                {
-                  "key": "component",
-                  "value": {
-                    "stringValue": "langsmith_queue_worker"
-                  }
-                },
-                {
-                  "key": "error_type",
-                  "value": {
-                    "stringValue": "timeout"
-                  }
-                }
-              ],
-              "droppedAttributesCount": 0,
-              "traceId": "",
-              "spanId": ""
+                "stringValue": "{\"level\": \"error\", \"message\": \"Exception in request\"}"
+              }
             }
           ]
         }
