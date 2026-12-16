@@ -195,7 +195,7 @@ Each rule specifies:
 |-------|-------------|
 | `name` | Required. Identifier for the rule |
 | `type` | Omit for header injection; `aws` or `gcp` for provider auth; `relay` to send matching connections through a [relay](/langsmith/relays); `attribution` for public metadata |
-| `match_hosts` | Required for header rules; rejected on `aws`, `gcp`, and attribution rules. Bare hostnames, or a leading `*.` wildcard in front of a registrable domain (`*.github.com`, not `*.com` or `*`). No scheme, path, or port. The wildcard does not match the apex domain |
+| `match_hosts` | Required for header rules; not supported on attribution rules. Optional for `aws` and `gcp` rules, where it narrows the default host set. Entries must be within `amazonaws.com` for `aws` rules or `googleapis.com` for `gcp` rules. For GCP workload identity rules that authenticate GCS mounts, see [Use a regional endpoint](/langsmith/sandbox-mounts#use-a-regional-endpoint). Bare hostnames, or a leading `*.` wildcard in front of a registrable domain (`*.github.com`, not `*.com` or `*`). No scheme, path, or port. The wildcard does not match the apex domain |
 | `match_paths` | Paths to match (empty = all paths). Header rules only. Patterns are matched against the request path without the query string; see [Match rules by path or header](#match-rules-by-path-or-header) |
 | `match_headers` | Request headers that must all be present, each written `"name: value"` with a lowercase name and an exact value. Header rules only; see [Match rules by path or header](#match-rules-by-path-or-header) |
 | `headers` | Headers to inject, each with a `name`, `type`, and `value`. Header and attribution rules only; attribution requires `plaintext` |
@@ -454,7 +454,8 @@ AWS auth rules are different from header injection rules:
 
 - Set `type` to `aws`.
 - Put credentials under the `aws` object.
-- Do not set `match_hosts`, `match_paths`, or `headers`; AWS host matching is built into the proxy.
+- Set `match_hosts` to narrow the AWS hosts the proxy covers. A narrowed rule that authenticates an S3 mount must cover the bucket's host, such as `<bucket>.s3.<region>.amazonaws.com`. For path-style mounts, cover the endpoint host instead. LangSmith rejects sandbox creation if the rule does not cover the mount's host.
+- Do not set `match_paths` or `headers`.
 - Configure at most one AWS auth rule per sandbox. The limit counts every AWS rule, including disabled ones.
 
 ```bash
@@ -628,12 +629,12 @@ This is useful when agent code needs to inspect GCS objects or call another Goog
 Do not set real service account JSON as a sandbox environment variable. Configure it as a `workspace_secret` or `opaque` proxy value. Plaintext GCP credential values are rejected.
 </Warning>
 
-GCP auth rules are different from header injection rules:
+To configure a GCP proxy rule that uses a service account key:
 
 - Set `type` to `gcp`.
 - Put credentials under `gcp.service_account_json`.
 - Set `gcp.scopes` to a non-empty list of OAuth scopes.
-- The proxy matches `googleapis.com` and its subdomains automatically and authenticates those requests with the configured service account. Hosts under `google.com` are not matched. Plaintext HTTP to a matched host is rejected with `403`.
+- By default, the proxy matches `googleapis.com` and its subdomains. Set `match_hosts` to narrow that set. Hosts under `google.com` are not matched. Plaintext HTTP to a matched host is rejected with `403`.
 - Configure at most one GCP auth rule per sandbox. The limit counts every GCP rule, including disabled ones.
 
 The SDK `gcp_auth` and `gcpAuth` helpers build this same rule shape.
@@ -718,6 +719,12 @@ await client.createSandbox({
 </CodeGroup>
 
 After the sandbox is ready, use `gcloud` or direct HTTPS calls to `googleapis.com` hosts normally inside the sandbox. The proxy applies the real GCP authentication without exposing service account JSON inside the sandbox.
+
+### Authenticate GCS mounts with workload identity
+
+To share GCP proxy credentials with a GCS mount, configure an enabled `gcp` rule with `gcp.workload_identity_provider` in the [Create a sandbox API](/langsmith/smith-api/sandboxes/create-a-sandbox). A GCP proxy rule that uses service account JSON does not authenticate mounts.
+
+The rule's OAuth scopes must allow the mount's access mode. The default `https://www.googleapis.com/auth/cloud-platform` scope covers both read-only and writable mounts. A rule with only `https://www.googleapis.com/auth/devstorage.read_only` covers read-only mounts only.
 
 ## Single API example
 
