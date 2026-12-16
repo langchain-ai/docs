@@ -31,7 +31,13 @@ from tools.github_prs import (  # noqa: E402
     prepare_file_edit_for_base,
     verify_old_content_matches_base,
 )
-from tools.releases import summarize_compare_files  # noqa: E402
+from tools.products import get_product  # noqa: E402
+from tools.releases import (  # noqa: E402
+    is_major_or_minor_version,
+    previous_matching_tag,
+    summarize_compare_files,
+    version_from_tag,
+)
 from tools.source import claim_appears_in_source  # noqa: E402
 
 
@@ -212,6 +218,59 @@ def test_claim_appears_in_source() -> None:
     assert not claim_appears_in_source(
         ts, symbol="MissingType.includeProvenance"
     )
+
+
+def test_is_major_or_minor_version() -> None:
+    assert is_major_or_minor_version("1.6.0")
+    assert is_major_or_minor_version("v0.11.0")
+    assert is_major_or_minor_version("2.0.0")
+    assert not is_major_or_minor_version("1.6.1")
+    assert not is_major_or_minor_version("0.11.2")
+    assert not is_major_or_minor_version("1.6.0-rc.1")
+    assert not is_major_or_minor_version("not-a-version")
+
+
+def test_changelog_skip_patch_releases_registry() -> None:
+    skip_products = {
+        "langchain",
+        "langchainjs",
+        "langgraph",
+        "langgraphjs",
+        "deepagents-changelog",
+        "deepagentsjs-changelog",
+    }
+    for key in skip_products:
+        assert get_product(key).get("changelog_skip_patch_releases") is True
+    assert get_product("managed-agents").get("changelog_skip_patch_releases") is not True
+
+    langchain = get_product("langchain")
+    assert is_major_or_minor_version(
+        version_from_tag("langchain==1.7.0", langchain)
+    )
+    assert not is_major_or_minor_version(
+        version_from_tag("langchain==1.7.1", langchain)
+    )
+
+
+def test_previous_matching_tag_skips_patches_when_configured() -> None:
+    langchain = get_product("langchain")
+    tags = [
+        "langchain==1.7.0",
+        "langchain==1.6.3",
+        "langchain==1.6.2",
+        "langchain==1.6.1",
+        "langchain==1.6.0",
+        "langchain==1.5.0",
+    ]
+    assert (
+        previous_matching_tag(tags, "langchain==1.7.0", langchain)
+        == "langchain==1.6.0"
+    )
+    managed = get_product("managed-agents")
+    managed_tags = ["v0.12.0", "v0.11.3", "v0.11.0"]
+    assert previous_matching_tag(managed_tags, "v0.12.0", managed) == "v0.11.3"
+    no_skip = {**langchain, "changelog_skip_patch_releases": False}
+    assert previous_matching_tag(tags, "langchain==1.7.0", no_skip) == "langchain==1.6.3"
 
 
 def test_summarize_compare_files_filters_prefixes() -> None:

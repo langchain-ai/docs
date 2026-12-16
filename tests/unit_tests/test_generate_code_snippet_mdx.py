@@ -2,13 +2,18 @@
 
 import json
 import re
+import textwrap
 from pathlib import Path
 
+from scripts.extract_code_snippets import extract_snippets
 from scripts.generate_code_snippet_mdx import (
+    format_snippet_mdx,
     maybe_expand_deepagents_quickstart_codegroup,
+    model_call_sites,
 )
 
-TAB_COUNT = 7
+TAB_COUNT = 8
+GATEWAY_TAB = "Vercel AI Gateway"
 
 CODE_SAMPLES = Path(__file__).resolve().parent.parent.parent / "src" / "code-samples"
 
@@ -229,3 +234,261 @@ def test_keep_model_marker_still_pins_the_next_model() -> None:
     assert expanded is None
     assert "# KEEP MODEL" not in stripped
     assert 'model="anthropic:claude-sonnet-5"' in stripped
+
+
+def _tab(expanded: str, title: str) -> str | None:
+    """Return the code inside one CodeGroup tab, or None when the tab is absent."""
+    match = re.search(
+        rf"^    ```\w+ {re.escape(title)}\n(.*?)^    ```$",
+        expanded,
+        re.MULTILINE | re.DOTALL,
+    )
+    return textwrap.dedent(match.group(1)) if match else None
+
+
+def _expand(sample: str, language: str) -> str:
+    fence_lang = "python" if language == "python" else "typescript"
+    expanded, _ = maybe_expand_deepagents_quickstart_codegroup(
+        sample, language=language, fence_lang=fence_lang
+    )
+    assert expanded is not None
+    return expanded
+
+
+PY_GATEWAY_SAMPLE = """from deepagents import create_deep_agent
+
+agent = create_deep_agent(
+    model="anthropic:claude-sonnet-5",
+    tools=tools,
+)
+"""
+
+PY_GATEWAY_TAB = """import os
+
+from langchain_openai import ChatOpenAI
+from deepagents import create_deep_agent
+
+gateway_model = ChatOpenAI(
+    model="anthropic/claude-sonnet-5",
+    base_url="https://ai-gateway.vercel.sh/v1",
+    api_key=os.environ["AI_GATEWAY_API_KEY"],
+)
+
+agent = create_deep_agent(
+    model=gateway_model,
+    tools=tools,
+)
+"""
+
+TS_GATEWAY_SAMPLE = """import { createDeepAgent } from "deepagents";
+
+const agent = createDeepAgent({
+  model: "anthropic:claude-sonnet-5",
+  tools,
+});
+"""
+
+TS_GATEWAY_TAB = """import { ChatOpenAI } from "@langchain/openai";
+import { createDeepAgent } from "deepagents";
+
+const gatewayModel = new ChatOpenAI({
+  model: "anthropic/claude-sonnet-5",
+  apiKey: process.env.AI_GATEWAY_API_KEY,
+  configuration: {
+    baseURL: "https://ai-gateway.vercel.sh/v1",
+  },
+});
+
+const agent = createDeepAgent({
+  model: gatewayModel,
+  tools,
+});
+"""
+
+
+def test_gateway_tab_passes_a_model_object_python() -> None:
+    """The gateway has no `provider:model` string, so its tab builds the model."""
+    assert _tab(_expand(PY_GATEWAY_SAMPLE, "python"), GATEWAY_TAB) == PY_GATEWAY_TAB
+
+
+def test_gateway_tab_passes_a_model_object_typescript() -> None:
+    """The TypeScript tab builds the same model with `ChatOpenAI`."""
+    assert _tab(_expand(TS_GATEWAY_SAMPLE, "ts"), GATEWAY_TAB) == TS_GATEWAY_TAB
+
+
+def test_gateway_tab_builds_the_model_after_multiline_imports_python() -> None:
+    """A parenthesized import with a trailing comment stays whole above the model."""
+    sample = (
+        "from deepagents import create_deep_agent\n"
+        "from langchain.agents.middleware import (\n"
+        "    TodoListMiddleware,\n"
+        ")  # [!code highlight]\n"
+        "\n"
+        "# Build the agent.\n"
+        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
+    )
+    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
+    assert tab is not None
+    assert tab.index(")  # [!code highlight]\n") < tab.index(
+        "gateway_model = ChatOpenAI("
+    )
+    assert tab.endswith(
+        ")\n\n# Build the agent.\nagent = create_deep_agent(model=gateway_model)\n"
+    )
+    compile(tab, "tab", "exec")
+
+
+def test_gateway_tab_builds_the_model_after_multiline_imports_typescript() -> None:
+    """A multi-line import with a trailing comment stays whole above the model."""
+    sample = (
+        'import { createDeepAgent } from "deepagents";\n'
+        "import {\n"
+        "  todoListMiddleware,\n"
+        '} from "langchain"; // [!code highlight]\n'
+        "\n"
+        'const agent = createDeepAgent({ model: "anthropic:claude-sonnet-5" });\n'
+    )
+    tab = _tab(_expand(sample, "ts"), GATEWAY_TAB)
+    assert tab is not None
+    assert tab.index('} from "langchain"; // [!code highlight]\n') < tab.index(
+        "const gatewayModel"
+    )
+    assert tab.endswith(
+        "});\n\nconst agent = createDeepAgent({ model: gatewayModel });\n"
+    )
+
+
+def test_gateway_tab_does_not_repeat_an_import_the_sample_has() -> None:
+    """A sample that already imports `os` keeps its one import."""
+    sample = (
+        "import os\n"
+        "from deepagents import create_deep_agent\n"
+        "\n"
+        'agent = create_deep_agent(model="anthropic:claude-sonnet-5")\n'
+    )
+    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
+    assert tab is not None
+    assert tab.count("import os\n") == 1
+    assert tab.startswith("from langchain_openai import ChatOpenAI\nimport os\n")
+
+
+def test_gateway_tab_leaves_the_string_tabs_alone() -> None:
+    """Adding the gateway tab changes no other provider's code."""
+    expanded = _expand(PY_GATEWAY_SAMPLE, "python")
+    assert _tab(expanded, "Anthropic") == PY_GATEWAY_SAMPLE
+    assert _tab(expanded, "OpenRouter") == PY_GATEWAY_SAMPLE.replace(
+        "anthropic:claude-sonnet-5", "openrouter:z-ai/glm-5.2"
+    )
+
+
+def test_gateway_tab_skips_the_setup_in_a_continued_typescript_step() -> None:
+    """A step that reassigns an earlier step's `agent` reuses that step's model.
+
+    Readers combine the steps into one script, and TypeScript rejects a second
+    `const gatewayModel` or a second import of the same name.
+    """
+    sample = (
+        'import { createSkillsMiddleware } from "deepagents";\n'
+        "\n"
+        "agent = createAgent({\n"
+        '  model: "anthropic:claude-sonnet-5",\n'
+        "  middleware: [createSkillsMiddleware({ backend })],\n"
+        "});\n"
+    )
+    assert _tab(_expand(sample, "ts"), GATEWAY_TAB) == sample.replace(
+        '"anthropic:claude-sonnet-5"', "gatewayModel"
+    )
+
+
+def test_gateway_tab_shares_one_model_between_two_uses() -> None:
+    """Every swapped use points at the same model object."""
+    sample = (
+        "agent = create_deep_agent(\n"
+        '    model="anthropic:claude-sonnet-5",\n'
+        '    middleware=[RubricMiddleware(model="anthropic:claude-sonnet-5")],\n'
+        ")\n"
+    )
+    tab = _tab(_expand(sample, "python"), GATEWAY_TAB)
+    assert tab is not None
+    assert tab.count("ChatOpenAI(\n") == 1
+    assert tab.count("model=gateway_model") == 2
+
+
+def test_gateway_tab_is_left_out_where_only_a_string_works() -> None:
+    """`init_chat_model` rejects a model object, so that sample has no gateway tab."""
+    sample = (
+        'model = init_chat_model(model="google_genai:gemini-4-hydrogen")\n'
+        "agent = create_deep_agent(model=model)\n"
+    )
+    expanded = _expand(sample, "python")
+    assert _tab(expanded, GATEWAY_TAB) is None
+    assert _tab(expanded, "Ollama") is not None
+
+
+# Call sites checked to accept a model object as well as a string. The empty
+# name is a plain assignment such as `model = "..."`.
+MODEL_OBJECT_CALL_SITES = {
+    "",
+    "create_deep_agent",
+    "create_agent",
+    "RubricMiddleware",
+    "createDeepAgent",
+    "createAgent",
+    "createSubAgentMiddleware",
+    "DeepAgentsServer",
+}
+# Call sites that take a string only. The gateway tab is left out there.
+STRING_ONLY_CALL_SITES = {"init_chat_model"}
+
+
+def test_samples_put_model_strings_only_where_a_model_object_works() -> None:
+    """A gateway tab is never executed in CI, so its call sites are pinned here.
+
+    A sample that puts a model string in a new call gets a gateway tab passing a
+    model object to that call. Check that the call accepts one, then add it to
+    `MODEL_OBJECT_CALL_SITES`, or to the generator's string-only list.
+    """
+    known = MODEL_OBJECT_CALL_SITES | STRING_ONLY_CALL_SITES
+    unknown = {
+        f"{path.relative_to(CODE_SAMPLES).as_posix()}: {site}"
+        for suffix, language in ((".py", "python"), (".ts", "ts"))
+        for path in sorted(CODE_SAMPLES.rglob(f"*{suffix}"))
+        if "node_modules" not in path.parts
+        for site in model_call_sites(path.read_text(), language=language)
+        if site not in known
+    }
+    assert unknown == set()
+
+
+def _real_gateway_tabs() -> list[tuple[str, str, str, str | None]]:
+    """Return `(snippet, language, gateway tab, Anthropic tab)` for each real sample."""
+    tabs: list[tuple[str, str, str, str | None]] = []
+    for suffix, language in ((".py", "python"), (".ts", "ts")):
+        for path in sorted(CODE_SAMPLES.rglob(f"*{suffix}")):
+            if "node_modules" in path.parts:
+                continue
+            for snippet, body in extract_snippets(path.read_text(), language=language):
+                mdx = format_snippet_mdx(body, language=language, fence_lang=language)
+                tab = _tab(mdx, GATEWAY_TAB)
+                if tab is not None:
+                    tabs.append((snippet, language, tab, _tab(mdx, "Anthropic")))
+    return tabs
+
+
+def test_real_python_gateway_tabs_compile() -> None:
+    """A gateway tab is valid Python wherever the sample itself is."""
+    tabs = _real_gateway_tabs()
+    assert len(tabs) > 100
+    broken = []
+    for snippet, language, tab, anthropic in tabs:
+        if language != "python" or anthropic is None:
+            continue
+        try:
+            compile(anthropic, snippet, "exec")
+        except SyntaxError:
+            continue
+        try:
+            compile(tab, snippet, "exec")
+        except SyntaxError as error:
+            broken.append(f"{snippet}: {error.msg}")
+    assert broken == []

@@ -292,4 +292,55 @@
         ],
     )
     ```
+
+    ```python Vercel AI Gateway
+    import os
+    
+    from langchain_openai import ChatOpenAI
+    from deepagents import CompiledSubAgent
+    from deepagents.backends import StateBackend
+    from deepagents.middleware.subagents import SubAgentMiddleware
+    from langchain.agents import create_agent
+    from langchain.messages import AIMessage
+    from langgraph.graph import END, START, MessagesState, StateGraph
+    
+    gateway_model = ChatOpenAI(
+        model="anthropic/claude-sonnet-5",
+        base_url="https://ai-gateway.vercel.sh/v1",
+        api_key=os.environ["AI_GATEWAY_API_KEY"],
+    )
+    
+    
+    # Create a custom LangGraph graph
+    def create_weather_graph():
+        workflow = StateGraph(MessagesState)
+    
+        def respond(_state: MessagesState):
+            return {"messages": [AIMessage(content="The weather is sunny.")]}
+    
+        workflow.add_node("respond", respond)
+        workflow.add_edge(START, "respond")
+        workflow.add_edge("respond", END)
+        return workflow.compile()
+    
+    
+    weather_graph = create_weather_graph()
+    
+    # Wrap it in a CompiledSubAgent
+    weather_subagent = CompiledSubAgent(
+        name="weather",
+        description="This subagent can get weather in cities.",
+        runnable=weather_graph,
+    )
+    
+    agent = create_agent(
+        model=gateway_model,
+        middleware=[
+            SubAgentMiddleware(
+                backend=StateBackend(),
+                subagents=[weather_subagent],
+            )
+        ],
+    )
+    ```
 </CodeGroup>

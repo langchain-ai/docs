@@ -8,8 +8,9 @@ description: Curate LangGraph Python core version entries for the OSS Python rel
 Use this skill when the product is `langgraph`
 (`langchain-ai/langgraph`, bare semver tags like `1.3.2`).
 
-Changelog only (`update_kind: changelog`). Ignore monorepo tags such as
-`cli==`, `sdk==`, and `checkpoint*`.
+Changelog only (`update_kind: changelog`). Only major/minor `X.Y.0` tags are
+eligible (patch releases are skipped). Ignore monorepo tags such as `cli==`,
+`sdk==`, and `checkpoint*`.
 
 ## Sources of truth
 
