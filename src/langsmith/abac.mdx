@@ -21,14 +21,22 @@ ABAC is available on Enterprise plans. If you are interested in this feature, [c
 
 You must have:
 
-- **ABAC enabled for your organization**: On LangSmith Cloud, ABAC is part of the Enterprise plan. On a self-hosted deployment, [enable ABAC](#enable-abac-on-a-self-hosted-deployment) first.
+- **ABAC enabled for your organization**: On LangSmith Cloud, ABAC is part of the Enterprise plan. For self-hosted deployments, check when [ABAC is enabled by default](#enable-abac-on-a-self-hosted-deployment).
 - **Permission to manage policies**: Creating, editing, or deleting a policy requires `organization:access-control:manage`, which [Organization Admins](/langsmith/rbac#organization-admin) and [Organization Operators](/langsmith/rbac#organization-operator) hold.
 - **Resource tags**: For tag-based conditions, [set up resource tags](/langsmith/set-up-resource-tags) in your workspace. Policies that use only root run metadata do not require resource tags.
 - **API credentials**: To manage policies with the API, use a personal access token (PAT) from a user with `organization:access-control:manage`, or an organization-scoped service key with Organization Admin permissions. Send requests to your API URL. For LangSmith Cloud, find the API URL for your region in [Region URLs](/langsmith/cloud-regions#region-urls). For a self-hosted deployment, use `https://<your-langsmith-domain>/api`.
 
 ## Enable ABAC on a self-hosted deployment
 
-ABAC on a [self-hosted](/langsmith/self-hosted) deployment requires Helm chart 0.11.28 or later (application version 0.12.1). After you upgrade, use one of the following options to enable it:
+ABAC on a [self-hosted](/langsmith/self-hosted) deployment requires Helm chart version 0.11.28 or later. Starting with chart version 0.13.38, LangSmith enables ABAC by default for non-personal organizations. What you need to do depends on your chart version:
+
+| Chart version | ABAC default | Precedence | Action |
+| --- | --- | --- | --- |
+| 0.11.28 through 0.13.37 | Off | Organization setting | Enable it for a specific organization or set the deployment default. |
+| 0.13.38 through 0.15.x | On | Organization setting | If ABAC is disabled for an organization, enable it for that organization. |
+| 0.16.0 or later | On | Deployment default | None. |
+
+On chart versions earlier than 0.16.0, use one of the following options to enable ABAC. On 0.16.0 or later, the deployment default applies to every non-personal organization, and the per-organization setting has no effect.
 
 - **Enable for a specific organization**: Run the following against your LangSmith PostgreSQL database, replacing `<organization_id>` with the ID copied from the organization settings page in the UI:
 
@@ -36,15 +44,17 @@ ABAC on a [self-hosted](/langsmith/self-hosted) deployment requires Helm chart 0
     UPDATE organizations SET config = config || '{"can_use_abac": true}' WHERE id = '<organization_id>' AND NOT is_personal;
     ```
 
-- **Enable for all organizations**: Add the following environment variable to `commonEnv` in your `values.yaml`:
+- **Set the deployment default**: Add the following environment variable to your `values.yaml`:
 
     ```yaml
-    DEFAULT_ORG_FEATURE_CAN_USE_ABAC: "true"
+    commonEnv:
+      - name: DEFAULT_ORG_FEATURE_CAN_USE_ABAC
+        value: "true"
     ```
 
-    <Note>
-    This environment variable has no effect on personal organizations because [RBAC](/langsmith/rbac) is not enabled for personal organizations.
-    </Note>
+    On these chart versions, the deployment default does not override an organization that already has an explicit ABAC setting. To change that organization, use the per-organization option.
+
+    This setting has no effect on personal organizations because [RBAC](/langsmith/rbac) is not enabled for them.
 
 ## Access policy structure
 
