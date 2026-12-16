@@ -1,0 +1,120 @@
+---
+title: Connect to an OpenAI compliant model provider/proxy
+sidebarTitle: OpenAI-compliant model provider/proxy
+description: Connect the LangSmith Playground to your own model gateway or proxy that implements the OpenAI or Anthropic API format, and troubleshoot common gateway errors.
+---
+
+The [Playground](/langsmith/prompt-engineering-concepts#playground) can call any model server, gateway, or proxy that implements the OpenAI API format. Gateways that implement the Anthropic Messages API format are also supported. See [Use an Anthropic-compatible gateway](#use-an-anthropic-compatible-gateway).
+
+## Deploy an OpenAI compliant model
+
+Many providers offer OpenAI compliant models or proxy services. Some examples of this include:
+
+* [LiteLLM Proxy](https://github.com/BerriAI/litellm?tab=readme-ov-file#quick-start-proxy---cli)
+* [Ollama](https://ollama.com/)
+
+You can use these providers to deploy your model and get an API endpoint that is compliant with the OpenAI API.
+
+Take a look at the full [specification](https://platform.openai.com/docs/api-reference/chat) for more information.
+
+## Use the model in the Playground
+
+Once you have deployed a model server, you can use it in the [Playground](/langsmith/prompt-engineering-concepts#playground).
+
+To access the **Prompt Settings** menu:
+
+1. Under the **Prompts** heading select the gear <Icon icon="settings" iconType="solid" /> icon next to the model name.
+1. In the **Model Configuration** tab, select the model to edit in the dropdown.
+1. For the **Provider** dropdown, select **OpenAI Compatible Endpoint**.
+1. Add your OpenAI Compatible Endpoint to the **Base URL** input. See [Base URL format](#base-url-format) for examples.
+
+    <div style={{ textAlign: 'center' }}>
+    <img
+        className="block dark:hidden"
+        src="/langsmith/images/openai-compatible-endpoint.png"
+        alt="Model Configuration window in the LangSmith UI with a model selected and the Provider dropdown with OpenAI Compatible Endpoint selected."
+    />
+
+    <img
+        className="hidden dark:block"
+        src="/langsmith/images/openai-compatible-endpoint-dark.png"
+        alt="Model Configuration window in the LangSmith UI with a model selected and the Provider dropdown with OpenAI Compatible Endpoint selected."
+    />
+    </div>
+
+If everything is set up correctly, you should see the model's response in the Playground. You can also use this functionality to invoke downstream pipelines.
+
+For information on how to store your model configuration, refer to [Configure prompt settings](/langsmith/managing-model-configurations).
+
+If your OpenAI-compatible endpoint sits behind an OAuth2 gateway, store the OAuth `client_credentials` on the model configuration instead of distributing a static API key as a workspace secret. See [OAuth client credentials](/langsmith/model-configurations#oauth-client-credentials).
+
+## Base URL format
+
+The **Base URL** should point to the root of your OpenAI-compatible API server.
+LangSmith appends `/chat/completions` automatically—do not include it in the Base URL.
+
+### Example Base URLs
+
+| Provider | Example Base URL |
+|----------|-----------------|
+| [Ollama](https://ollama.com/) (local) | `http://localhost:11434/v1` |
+| [LiteLLM Proxy](https://github.com/BerriAI/litellm) (local) | `http://localhost:4000` |
+| [vLLM](https://docs.vllm.ai/) (local) | `http://localhost:8000/v1` |
+| Self-hosted (remote) | `https://my-model-server.example.com/v1` |
+
+Custom path prefixes are supported. If your server exposes completions at `/api/v2/chat/completions`,
+set the Base URL to `https://my-server.example.com/api/v2`.
+
+## Use an Anthropic-compatible gateway
+
+If your gateway implements the [Anthropic Messages API](https://docs.anthropic.com/en/api/messages), connect it with one of two providers. The providers differ in how they treat the URL you enter.
+
+- **Anthropic**: Set **Base URL** under **Advanced options** to the root of your gateway. The Anthropic client appends `/v1/messages` to it, so do not include `/v1` in the Base URL. For example, enter `https://gateway.example.com`, not `https://gateway.example.com/v1`.
+- **Anthropic Compatible Endpoint**: Enter the full Messages endpoint URL in **Base URL**, for example `https://gateway.example.com/v1/messages`. LangSmith sends requests to that exact URL and appends no path. Enter your gateway's model identifier in **Model**. This provider is available in the Playground only, not in evaluators.
+
+For each provider's configuration options, see [Model providers](/langsmith/playground-model-providers#anthropic-compatible-endpoint).
+
+## Store the gateway API key
+
+The Playground reads the gateway's API key from a [workspace secret](/langsmith/workspace-secrets). The **API Key Name** on the model configuration sets which secret to read. By default, the OpenAI Compatible Endpoint provider reads `OPENAI_API_KEY`, and the Anthropic and Anthropic Compatible Endpoint providers read `ANTHROPIC_API_KEY`.
+
+Workspace secrets and organization secrets are separate stores:
+
+- **Workspace secrets**: Stored in one workspace. Playground model configurations and evaluators in that workspace read these secrets.
+- **Organization secrets**: Stored at the organization level. [Organization-scoped model configurations](/langsmith/model-configurations#organization-scoped-model-configurations) read organization secrets, not workspace secrets.
+
+To use a key in a workspace-scoped configuration, such as one you create in the Playground, save it as a workspace secret in that workspace.
+
+## Troubleshoot gateway errors
+
+### Requests go to a `/v1/v1` path
+
+The Anthropic provider appends `/v1/messages` to the Base URL. If the Base URL already ends in `/v1`, requests go to `/v1/v1/messages`, and your gateway usually returns `404`. Remove `/v1` from the end of the Base URL. If your gateway exposes the Messages API at a non-standard path, use the [Anthropic Compatible Endpoint](#use-an-anthropic-compatible-gateway) provider with the full URL instead.
+
+For OpenAI-compatible gateways, the same error occurs if the Base URL includes `/chat/completions`. See [Base URL format](#base-url-format).
+
+### Your gateway returns `401`
+
+A `401` response comes from your gateway, not from LangSmith. It means the gateway rejected the credential LangSmith sent. Check the following:
+
+- **Secret name**: The **API Key Name** on the model configuration matches the name of a secret in the current workspace.
+- **Secret scope**: The key is saved as a workspace secret, not only as an organization secret. See [Store the gateway API key](#store-the-gateway-api-key).
+- **Secret value**: The secret holds a key your gateway accepts, not a key for the upstream model provider, unless your gateway forwards it.
+- **Auth header**: The OpenAI Compatible Endpoint provider sends the key as `Authorization: Bearer <key>`. The Anthropic Compatible Endpoint provider sends it in the `x-api-key` header and sends no `Authorization` header. Configure your gateway to read the header that matches the provider.
+
+If your gateway authenticates with OAuth2 `client_credentials` instead of a static key, see [OAuth client credentials](/langsmith/model-configurations#oauth-client-credentials).
+
+### Requests fail after a redirect
+
+The Anthropic Compatible Endpoint provider does not follow HTTP redirects. If your gateway redirects the URL you entered, for example from `http` to `https`, enter the final URL instead.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/custom-openai-compliant-model.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
