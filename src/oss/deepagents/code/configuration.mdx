@@ -433,6 +433,27 @@ Resuming a thread restores its full context, so the next turn pays for it. When 
 compact_on_resume_threshold = 200000
 ```
 
+## Trace owner metadata
+
+<Note>
+    Trace owner metadata requires `deepagents-code>=0.2.19`.
+</Note>
+
+When LangSmith tracing is active, Deep Agents Code stamps the `owner_ls_user_id` metadata key on every root run. The value is the LangSmith user ID of the person running `dcode`, resolved once per process at startup.
+
+This enables a self-only access pattern in shared LangSmith projects: a `runs:read` access policy conditioned on `root_run_metadata` `owner_ls_user_id` equal to `${user.ls_user_id}` grants each user read access to only their own traces while every user writes to the same project.
+
+### Key lookup order
+
+Deep Agents Code resolves the owner ID by calling LangSmith with API keys in the following order:
+
+1. The tracing key (`LANGSMITH_API_KEY` or `LANGCHAIN_API_KEY` from the environment that the tracing SDK uses).
+2. A different personal key in `LANGSMITH_API_KEY` / `LANGCHAIN_API_KEY` from the shell that launched `dcode` (not from a project `.env`, which a repository controls).
+
+A personal key is only sent to the `LANGSMITH_ENDPOINT` configured beside it (the US SaaS default when unset), never to the agent's tracing endpoint. When tracing through a shared `DEEPAGENTS_CODE_LANGSMITH_API_KEY`, export your personal key in the launch shell so the lookup can identify you.
+
+Service keys have no associated user, so when only a shared key is available the metadata key is omitted. The value is best-effort attribution, not authentication.
+
 ## Uninstall
 
 To remove the `dcode` and `deepagents-code` binaries and the isolated tool environment, run:
@@ -755,7 +776,7 @@ All Deep Agents Code-specific environment variables use the `DEEPAGENTS_CODE_` p
 </ResponseField>
 
 <ResponseField name="DEEPAGENTS_CODE_USER_ID" type="string" post={["optional"]}>
-    Attach a user identifier to LangSmith trace metadata.
+    Attach a user identifier to LangSmith trace metadata. This is a free-form label you set yourself, separate from the automatic [`owner_ls_user_id`](#trace-owner-metadata) that Deep Agents Code resolves from LangSmith.
 </ResponseField>
 
 ## Run diagnostics with `dcode doctor`
