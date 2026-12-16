@@ -50,13 +50,29 @@ With `create: false`, `name` is required. Otherwise pods fall back to the `defau
 
 **Ingestion flushes fail with `Permission denied (os error 13)` on `/data`.** Every flush fails with `Failed to create large field directory: Permission denied (os error 13)` while SmithDB pods still report `Ready`. Failed flushes appear in the `ingest_flush_count` metric with `status="failure"`.
 
-SmithDB (UID 1001) cannot write to `/data`. A missing filesystem type can cause Kubernetes to skip `fsGroup: 1001`. Check the directory owner and group:
+SmithDB cannot write to `/data`. A missing filesystem type can cause Kubernetes to skip the pod's `fsGroup`. Check the directory owner and group:
 
 ```bash
 kubectl exec -n NAMESPACE SMITHDB_INGESTION_POD -- ls -ldn /data
 ```
 
 Owner and group `0 0` mean root. StorageClass parameters cannot be changed in place. Create a new StorageClass with `csi.storage.k8s.io/fstype: ext4` as shown in [Cache storage](/langsmith/self-host-smithdb-infrastructure#cache-storage), set `smithdb.cache.storageClassName` to its name, and apply your Helm update. This recreates the affected SmithDB pods with new cache volumes.
+
+**SmithDB pods are not created on OpenShift.** The query, ingestion, and compaction worker Deployments stay at zero ready replicas. Their ReplicaSet events show `unable to validate against any security context constraint` and `fsGroup: Invalid value: [1001]: 1001 is not an allowed group`. List the events:
+
+```bash
+kubectl get events -n NAMESPACE --field-selector reason=FailedCreate
+```
+
+The pods request `fsGroup: 1001`, and the `restricted-v2` SCC allows only the namespace's group. Upgrade to Helm chart `0.19.0-rc.35` or later. If you render the chart with `helm template` or a GitOps tool, set `openshift.adaptSecurityContext: force`. If you set it to `disabled`, remove that setting. Do not grant the `privileged` or `anyuid` SCC to SmithDB. See [OpenShift](/langsmith/self-host-smithdb-infrastructure#openshift).
+
+**SmithDB logs `Too many open files (os error 24)`.** The query disk cache can hold more than 100,000 open files. At startup, each SmithDB service raises its open-file soft limit to the hard limit that the container runtime sets. Find the limit in the startup log line `Raised the open-file soft limit to the hard limit` or `Open-file soft limit is already at the hard limit`:
+
+```bash
+kubectl logs -n NAMESPACE SMITHDB_QUERY_POD | grep -i "open-file"
+```
+
+The `open_file_limit` field shows the limit. If it is low, ask the cluster administrator to raise the `nofile` hard limit of the container runtime. SmithDB does not need privileges to use the higher limit.
 
 **Cache I/O is slow.** On local SSD, the `emptyDir` is backed by the boot disk rather than the SSD. On a network-attached disk, the volume is under-provisioned: confirm the StorageClass sets at least 7000 IOPS and 1000 MiB/s. Check which device backs the cache filesystem inside a running pod:
 

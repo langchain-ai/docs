@@ -10,7 +10,7 @@ For failures such as pods stuck `Pending`, object-store access denied, or metast
 
 SmithDB adds three infrastructure dependencies to a self-hosted LangSmith deployment: a PostgreSQL metastore, object storage, and cache storage for query, ingestion, and compaction worker.
 
-These are integration requirements and practical recommendations, not a prescribed cloud architecture. For AWS (EKS), GCP (GKE), and Azure (AKS) setup, see [Provider setup](#provider-setup). The minimum LangSmith version depends on your cloud. See [Cloud support](/langsmith/self-host-smithdb#cloud-support).
+These are integration requirements and practical recommendations, not a prescribed cloud architecture. For AWS (EKS), GCP (GKE), and Azure (AKS) setup, see [Provider setup](#provider-setup). For OpenShift, see [OpenShift](#openshift). The minimum LangSmith version depends on your cloud. See [Cloud support](/langsmith/self-host-smithdb#cloud-support).
 
 ## Requirements
 
@@ -114,14 +114,14 @@ The chart requests a [generic ephemeral volume](https://kubernetes.io/docs/conce
 
 Cluster default StorageClasses are usually too slow for the cache. Provision at least 7000 IOPS and 1000 MiB/s per volume, using the StorageClass for your provider under [Provider setup](#provider-setup).
 
-Kubernetes' default CSI fsGroup policy requires a filesystem type to apply `fsGroup: 1001`; otherwise, some drivers leave `/data` owned by root and unwritable by SmithDB.
+Kubernetes' default CSI fsGroup policy requires a filesystem type to apply the pod's `fsGroup`; otherwise, some drivers leave `/data` owned by root and unwritable by SmithDB.
 
 The examples below use the `small` tier. Substitute the sizes for your tier.
 
 <Tabs>
 <Tab title="LangSmith 0.17">
 
-Set `storageClassName`, or leave it empty to use the cluster default. The tier sets the volume size, CPU, and memory. The chart sets `fsGroup: 1001` and the query disk cache limit.
+Set `storageClassName`, or leave it empty to use the cluster default. The tier sets the volume size, CPU, and memory. The chart sets `fsGroup: 1001` and the query disk cache limit. On OpenShift, the namespace's group replaces `1001`. See [OpenShift](#openshift).
 
 ```yaml
 smithdb:
@@ -1159,6 +1159,35 @@ smithdb:
 
 </Tab>
 </Tabs>
+
+## OpenShift
+
+SmithDB runs under the default `restricted-v2` security context constraint (SCC). It does not need root, added capabilities, or a custom SCC. Do not grant the `privileged` or `anyuid` SCC to the SmithDB service account.
+
+OpenShift assigns user and group IDs to pods from a range for each namespace, and `restricted-v2` rejects pods that request other IDs. With Helm chart `0.19.0-rc.35` or later, the chart leaves `runAsUser`, `runAsGroup`, and `fsGroup` out of the SmithDB pods on OpenShift. OpenShift then assigns the IDs, and the cache volume belongs to the namespace's group.
+
+`openshift.adaptSecurityContext` controls this behavior:
+
+| Value | Behavior |
+|---|---|
+| `auto` | The default. Leaves the IDs out when the cluster serves the `security.openshift.io/v1` API. On other clusters, the chart sets the IDs. |
+| `force` | Always leaves the IDs out. |
+| `disabled` | Always sets the IDs. |
+
+Helm detects the API only when it connects to the cluster, as `helm install` and `helm upgrade` do. `helm template` and GitOps tools such as Argo CD can render the chart without the cluster's API list. If you render the chart this way, set `force`:
+
+```yaml
+openshift:
+  adaptSecurityContext: force
+```
+
+The value also applies to the bundled [RustFS](/langsmith/self-host-blob-storage#use-the-bundled-rustfs) and the TaskDB PostgreSQL of the migration. With `auto` on OpenShift, or with `force`, the chart also leaves out IDs that you set for these components. To keep your IDs, set `disabled` and grant an SCC that allows them.
+
+For the cache, use a StorageClass that sets a filesystem type, so that Kubernetes applies the namespace's group to `/data`. On AWS, use the gp3 StorageClass in the AWS tab of [Provider setup](#provider-setup). OpenShift on AWS installs the EBS CSI driver.
+
+On AWS, OpenShift clusters that use AWS Security Token Service (STS) give pods IAM roles through the pod identity webhook. Use the IRSA Helm values in the AWS tab of [Provider setup](#provider-setup). In the role's trust policy, name the cluster's OIDC provider and the SmithDB service account.
+
+SmithDB on OpenShift is tested with OKD 5.0, the community distribution of OpenShift, on AWS.
 
 ## Pod network access
 
