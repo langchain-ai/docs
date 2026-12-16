@@ -1974,8 +1974,9 @@
           "workspaces"
         ],
         "summary": "List workspaces",
-        "description": "Get all workspaces visible to this auth in the current org. Does not create a new workspace/org.",
+        "description": "Get all workspaces visible to this auth in the current org. Does not create a new workspace/org.\n\nDeprecated: use GET /api/v2/workspaces, which returns an object with items\nand next_cursor. Pass next_cursor as cursor until it is null. The\ninclude_deleted option is supported on both versions.",
         "operationId": "list_workspaces_api_v1_workspaces_get",
+        "deprecated": true,
         "security": [
           {
             "API Key": []
@@ -4718,12 +4719,12 @@
               "title": "Type",
               "anyOf": [
                 {
+                  "type": "string",
                   "enum": [
                     "runs",
                     "threads",
                     "single_run"
-                  ],
-                  "type": "string"
+                  ]
                 },
                 {
                   "type": "null"
@@ -24891,7 +24892,7 @@
           "service-accounts"
         ],
         "summary": "Create service account",
-        "description": "Create a service account",
+        "description": "Create a service account.\n\nThe account gets the access a service key with the same fields would get,\nand requires the same permissions. Add keys to it with\nPOST /service-accounts/{service_account_id}/api-keys.",
         "operationId": "create_service_account_api_v1_service_accounts_post",
         "requestBody": {
           "content": {
@@ -24909,7 +24910,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ServiceAccountCreateResponse"
+                  "$ref": "#/components/schemas/ServiceAccountDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid access, such as an unknown role or a workspace role without workspaces.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission for the account or the requested access.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -24940,12 +24961,190 @@
       }
     },
     "/api/v1/service-accounts/{service_account_id}": {
+      "get": {
+        "tags": [
+          "service-accounts"
+        ],
+        "summary": "Get service account",
+        "description": "Get a service account, its access and its API keys.",
+        "operationId": "get_service_account_api_v1_service_accounts__service_account_id__get",
+        "security": [
+          {
+            "API Key": []
+          },
+          {
+            "Organization ID": []
+          },
+          {
+            "Bearer Auth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Service Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAccountDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller can't read service accounts.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Service account not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-public": true
+      },
+      "patch": {
+        "tags": [
+          "service-accounts"
+        ],
+        "summary": "Update service account",
+        "description": "Rename a service account or change its roles and workspaces.\n\nChanges apply to every credential of the account. Requires permission to\nmanage the account's keys, and, for access changes, permission to create a\nservice key with the resulting access. A credential cannot change its own\naccount.",
+        "operationId": "update_service_account_api_v1_service_accounts__service_account_id__patch",
+        "security": [
+          {
+            "API Key": []
+          },
+          {
+            "Organization ID": []
+          },
+          {
+            "Bearer Auth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Service Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceAccountUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAccountDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid change, such as an empty workspace list or editing a tracing account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission for the account or the requested access.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Service account not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account cannot take this change in its current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-public": true
+      },
       "delete": {
         "tags": [
           "service-accounts"
         ],
         "summary": "Delete service account",
-        "description": "Delete a service account",
+        "description": "Delete a service account and every API key of it.\n\nRequires organization:service-key:manage, or the rights to manage the\nkeys of a workspace account in all of its workspaces.",
         "operationId": "delete_service_account_api_v1_service_accounts__service_account_id__delete",
         "security": [
           {
@@ -24976,7 +25175,160 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ServiceAccountDeleteResponse"
+                  "$ref": "#/components/schemas/ServiceAccountDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "This account can't be deleted here, such as a tracing account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission for the account or the requested access.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Service account not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account is still in use, such as by a deployment or a data plane.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-public": true
+      }
+    },
+    "/api/v1/service-accounts/{service_account_id}/api-keys": {
+      "post": {
+        "tags": [
+          "service-accounts"
+        ],
+        "summary": "Create service account API key",
+        "description": "Add an API key to a service account.\n\nThe key acts as the account, with its access. The account then stays\nuntil it is deleted, even after its last key is removed. Requires the\npermissions to create a service key with the account's access.",
+        "operationId": "create_service_account_api_key_api_v1_service_accounts__service_account_id__api_keys_post",
+        "security": [
+          {
+            "API Key": []
+          },
+          {
+            "Organization ID": []
+          },
+          {
+            "Bearer Auth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Service Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceAccountAPIKeyCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIKeyCreateResponse"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid change, such as editing a tracing service account.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission for the account or the requested access.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Service account not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account cannot take this change in its current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -26187,7 +26539,7 @@
           "repos"
         ],
         "summary": "List repos",
-        "description": "Get all repos.\n\nPage with page_size and cursor: pass next_cursor from the previous response\nas cursor until next_cursor is null. The limit and offset parameters are\nstill accepted but cannot be combined with cursor.",
+        "description": "List the prompt, file, agent and skill repos the caller can read.\n\nReturns the current workspace's repos and public repos, sorted by likes\nby default. Only prompt repos are returned unless repo_types is set, and\narchived repos are hidden unless is_archived is set.\n\nPage with page_size and cursor: pass next_cursor from the previous response\nas cursor until next_cursor is null. The limit and offset parameters are\nstill accepted but cannot be combined with cursor.",
         "operationId": "list_repos_api_v1_repos_get",
         "security": [
           {
@@ -26270,9 +26622,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
+              "description": "Include each repo's latest commit manifest.",
               "default": false,
               "title": "With Latest Manifest"
-            }
+            },
+            "description": "Include each repo's latest commit manifest."
           },
           {
             "name": "include_owners",
@@ -26280,9 +26634,11 @@
             "required": false,
             "schema": {
               "type": "boolean",
+              "description": "Include each repo's owners.",
               "default": false,
               "title": "Include Owners"
-            }
+            },
+            "description": "Include each repo's owners."
           },
           {
             "name": "tenant_handle",
@@ -26297,8 +26653,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos owned by the workspace with this handle. Ignored when tenant_id is set.",
               "title": "Tenant Handle"
-            }
+            },
+            "description": "Only repos owned by the workspace with this handle. Ignored when tenant_id is set."
           },
           {
             "name": "tenant_id",
@@ -26314,8 +26672,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos owned by this workspace ID.",
               "title": "Tenant Id"
-            }
+            },
+            "description": "Only repos owned by this workspace ID."
           },
           {
             "name": "query",
@@ -26330,8 +26690,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Search text matched against the repo handle, description and owner handle. An owner/repo value searches that owner's repos by name.",
               "title": "Query"
-            }
+            },
+            "description": "Search text matched against the repo handle, description and owner handle. An owner/repo value searches that owner's repos by name."
           },
           {
             "name": "has_commits",
@@ -26346,8 +26708,10 @@
                   "type": "null"
                 }
               ],
+              "description": "When true, only repos with at least one published commit.",
               "title": "Has Commits"
-            }
+            },
+            "description": "When true, only repos with at least one published commit."
           },
           {
             "name": "tags",
@@ -26365,8 +26729,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos that have every one of these tags (the repo's tags field, not resource tags).",
               "title": "Tags"
-            }
+            },
+            "description": "Only repos that have every one of these tags (the repo's tags field, not resource tags)."
           },
           {
             "name": "is_archived",
@@ -26386,8 +26752,10 @@
                   "type": "null"
                 }
               ],
+              "description": "true returns only archived repos, allow returns archived and active repos, and false (the default) only active ones.",
               "title": "Is Archived"
-            }
+            },
+            "description": "true returns only archived repos, allow returns archived and active repos, and false (the default) only active ones."
           },
           {
             "name": "is_public",
@@ -26402,8 +26770,10 @@
                   "type": "null"
                 }
               ],
+              "description": "true returns only public repos and false only private ones. Omit for both.",
               "title": "Is Public"
-            }
+            },
+            "description": "true returns only public repos and false only private ones. Omit for both."
           },
           {
             "name": "upstream_repo_owner",
@@ -26418,8 +26788,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Owner handle of the repo given in upstream_repo_handle. Defaults to the current workspace.",
               "title": "Upstream Repo Owner"
-            }
+            },
+            "description": "Owner handle of the repo given in upstream_repo_handle. Defaults to the current workspace."
           },
           {
             "name": "upstream_repo_handle",
@@ -26434,8 +26806,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos forked from the repo with this handle.",
               "title": "Upstream Repo Handle"
-            }
+            },
+            "description": "Only repos forked from the repo with this handle."
           },
           {
             "name": "tag_value_id",
@@ -26454,8 +26828,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos with these resource tag value IDs.",
               "title": "Tag Value Id"
-            }
+            },
+            "description": "Only repos with these resource tag value IDs."
           },
           {
             "name": "repo_type",
@@ -26476,8 +26852,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Single repo type to include. Use repo_types to pass several.",
               "title": "Repo Type"
-            }
+            },
+            "description": "Single repo type to include. Use repo_types to pass several."
           },
           {
             "name": "repo_types",
@@ -26501,8 +26879,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Repo types to include: prompt, file, agent or skill. Defaults to prompt only.",
               "title": "Repo Types"
-            }
+            },
+            "description": "Repo types to include: prompt, file, agent or skill. Defaults to prompt only."
           },
           {
             "name": "source",
@@ -26521,8 +26901,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos with this source: internal or external.",
               "title": "Source"
-            }
+            },
+            "description": "Only repos with this source: internal or external."
           },
           {
             "name": "sort_field",
@@ -26544,8 +26926,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Field to sort by: num_likes (the default), num_downloads, num_views, updated_at or relevance.",
               "title": "Sort Field"
-            }
+            },
+            "description": "Field to sort by: num_likes (the default), num_downloads, num_views, updated_at or relevance."
           },
           {
             "name": "sort_direction",
@@ -26565,8 +26949,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Sort direction: asc or desc (the default).",
               "title": "Sort Direction"
-            }
+            },
+            "description": "Sort direction: asc or desc (the default)."
           }
         ],
         "responses": {
@@ -26617,7 +27003,7 @@
           "repos"
         ],
         "summary": "Create repo",
-        "description": "Create a repo.",
+        "description": "Create an empty repo in the current workspace.\n\nPush content to it with a commit. Returns 409 when the workspace already\nhas a repo with the same handle.",
         "operationId": "create_repo_api_v1_repos_post",
         "security": [
           {
@@ -26668,6 +27054,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The workspace already has a repo with this handle."
           },
           "422": {
             "description": "The request has an invalid path, query, header, or body parameter.",
@@ -26783,7 +27179,7 @@
           "repos"
         ],
         "summary": "Get repo",
-        "description": "Get a repo.",
+        "description": "Get a repo by owner and handle, with its likes, downloads and latest commit hash.",
         "operationId": "get_repo_api_v1_repos__owner___repo__get",
         "security": [
           {
@@ -26803,8 +27199,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "Handle of the workspace that owns the repo, or - for the current workspace.",
               "title": "Owner"
-            }
+            },
+            "description": "Handle of the workspace that owns the repo, or - for the current workspace."
           },
           {
             "name": "repo",
@@ -26812,8 +27210,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "Handle of the repo.",
               "title": "Repo"
-            }
+            },
+            "description": "Handle of the repo."
           }
         ],
         "responses": {
@@ -26864,7 +27264,7 @@
           "repos"
         ],
         "summary": "Update repo",
-        "description": "Update a repo.",
+        "description": "Update a repo's description, readme, tags, visibility, archive state or restricted mode.\n\nOnly the fields sent change; send at least one. Only repos in the current\nworkspace can be updated.",
         "operationId": "update_repo_api_v1_repos__owner___repo__patch",
         "security": [
           {
@@ -26884,8 +27284,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "Handle of the workspace that owns the repo, or - for the current workspace.",
               "title": "Owner"
-            }
+            },
+            "description": "Handle of the workspace that owns the repo, or - for the current workspace."
           },
           {
             "name": "repo",
@@ -26893,8 +27295,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "Handle of the repo.",
               "title": "Repo"
-            }
+            },
+            "description": "Handle of the repo."
           }
         ],
         "requestBody": {
@@ -26955,7 +27359,7 @@
           "repos"
         ],
         "summary": "Delete repo",
-        "description": "Delete a repo.",
+        "description": "Delete a repo with all its commits and tags.\n\nDeleting a repo that does not exist succeeds. In restricted mode only the\nrepo's owners can delete it.",
         "operationId": "delete_repo_api_v1_repos__owner___repo__delete",
         "security": [
           {
@@ -26975,8 +27379,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "Handle of the workspace that owns the repo, or - for the current workspace.",
               "title": "Owner"
-            }
+            },
+            "description": "Handle of the workspace that owns the repo, or - for the current workspace."
           },
           {
             "name": "repo",
@@ -26984,8 +27390,10 @@
             "required": true,
             "schema": {
               "type": "string",
+              "description": "Handle of the repo.",
               "title": "Repo"
-            }
+            },
+            "description": "Handle of the repo."
           }
         ],
         "responses": {
@@ -27147,29 +27555,6 @@
         ],
         "parameters": [
           {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 100,
-              "minimum": 1,
-              "default": 20,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "offset",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "default": 0,
-              "title": "Offset"
-            }
-          },
-          {
             "name": "tenant_handle",
             "in": "query",
             "required": false,
@@ -27182,8 +27567,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos owned by the workspace with this handle. Ignored when tenant_id is set.",
               "title": "Tenant Handle"
-            }
+            },
+            "description": "Only repos owned by the workspace with this handle. Ignored when tenant_id is set."
           },
           {
             "name": "tenant_id",
@@ -27199,8 +27586,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos owned by this workspace ID.",
               "title": "Tenant Id"
-            }
+            },
+            "description": "Only repos owned by this workspace ID."
           },
           {
             "name": "query",
@@ -27215,8 +27604,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Search text matched against the repo handle, description and owner handle. An owner/repo value searches that owner's repos by name.",
               "title": "Query"
-            }
+            },
+            "description": "Search text matched against the repo handle, description and owner handle. An owner/repo value searches that owner's repos by name."
           },
           {
             "name": "has_commits",
@@ -27231,8 +27622,10 @@
                   "type": "null"
                 }
               ],
+              "description": "When true, only repos with at least one published commit.",
               "title": "Has Commits"
-            }
+            },
+            "description": "When true, only repos with at least one published commit."
           },
           {
             "name": "tags",
@@ -27250,8 +27643,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos that have every one of these tags (the repo's tags field, not resource tags).",
               "title": "Tags"
-            }
+            },
+            "description": "Only repos that have every one of these tags (the repo's tags field, not resource tags)."
           },
           {
             "name": "is_archived",
@@ -27271,8 +27666,10 @@
                   "type": "null"
                 }
               ],
+              "description": "true returns only archived repos, allow returns archived and active repos, and false (the default) only active ones.",
               "title": "Is Archived"
-            }
+            },
+            "description": "true returns only archived repos, allow returns archived and active repos, and false (the default) only active ones."
           },
           {
             "name": "is_public",
@@ -27287,8 +27684,10 @@
                   "type": "null"
                 }
               ],
+              "description": "true returns only public repos and false only private ones. Omit for both.",
               "title": "Is Public"
-            }
+            },
+            "description": "true returns only public repos and false only private ones. Omit for both."
           },
           {
             "name": "upstream_repo_owner",
@@ -27303,8 +27702,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Owner handle of the repo given in upstream_repo_handle. Defaults to the current workspace.",
               "title": "Upstream Repo Owner"
-            }
+            },
+            "description": "Owner handle of the repo given in upstream_repo_handle. Defaults to the current workspace."
           },
           {
             "name": "upstream_repo_handle",
@@ -27319,8 +27720,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos forked from the repo with this handle.",
               "title": "Upstream Repo Handle"
-            }
+            },
+            "description": "Only repos forked from the repo with this handle."
           },
           {
             "name": "tag_value_id",
@@ -27339,8 +27742,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos with these resource tag value IDs.",
               "title": "Tag Value Id"
-            }
+            },
+            "description": "Only repos with these resource tag value IDs."
           },
           {
             "name": "repo_type",
@@ -27361,8 +27766,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Single repo type to include. Use repo_types to pass several.",
               "title": "Repo Type"
-            }
+            },
+            "description": "Single repo type to include. Use repo_types to pass several."
           },
           {
             "name": "repo_types",
@@ -27386,8 +27793,10 @@
                   "type": "null"
                 }
               ],
+              "description": "Repo types to include: prompt, file, agent or skill. Defaults to prompt only.",
               "title": "Repo Types"
-            }
+            },
+            "description": "Repo types to include: prompt, file, agent or skill. Defaults to prompt only."
           },
           {
             "name": "source",
@@ -27406,7 +27815,32 @@
                   "type": "null"
                 }
               ],
+              "description": "Only repos with this source: internal or external.",
               "title": "Source"
+            },
+            "description": "Only repos with this source: internal or external."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
             }
           }
         ],
@@ -29236,10 +29670,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -29248,8 +29682,8 @@
             "name": "include_count",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Count"
             }
           },
@@ -29267,13 +29701,13 @@
             "name": "sort_by",
             "in": "query",
             "schema": {
+              "default": "last_run_start_time",
+              "type": "string",
               "enum": [
                 "last_run_start_time",
                 "name",
                 "created_at"
               ],
-              "type": "string",
-              "default": "last_run_start_time",
               "title": "Sort By"
             }
           },
@@ -29282,12 +29716,12 @@
             "name": "sort_order",
             "in": "query",
             "schema": {
+              "default": "desc",
+              "type": "string",
               "enum": [
                 "asc",
                 "desc"
               ],
-              "type": "string",
-              "default": "desc",
               "title": "Sort Order"
             }
           },
@@ -29298,10 +29732,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Id"
             }
           },
@@ -29329,13 +29763,13 @@
             "name": "source_type",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "LSD",
                 "MDA",
                 "EXTERNAL",
                 "FLEET"
               ],
-              "type": "string",
               "title": "Source Type"
             }
           }
@@ -29470,10 +29904,10 @@
             "name": "include",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "runtime_bindings"
               ],
-              "type": "string",
               "title": "Include"
             }
           }
@@ -29724,8 +30158,8 @@
             "name": "include_stats",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": true,
+              "type": "boolean",
               "title": "Include Stats"
             }
           },
@@ -29735,10 +30169,10 @@
             "in": "query",
             "deprecated": true,
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Limit"
             }
           },
@@ -29748,9 +30182,9 @@
             "in": "query",
             "deprecated": true,
             "schema": {
+              "default": 0,
               "minimum": 0,
               "type": "integer",
-              "default": 0,
               "title": "Offset"
             }
           },
@@ -29759,10 +30193,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -29898,6 +30332,16 @@
               }
             }
           },
+          "409": {
+            "description": "parent_commit is not the latest commit, the manifest matches the latest commit, or a concurrent commit won",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal Server Error",
             "content": {
@@ -29969,11 +30413,12 @@
             }
           },
           {
+            "description": "GetExamples includes the example runs linked to the commit; requires authentication",
             "name": "get_examples",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Get Examples"
             }
           },
@@ -29991,17 +30436,18 @@
             "name": "include_model",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Model"
             }
           },
           {
+            "description": "IsView counts this read as a view instead of a download in the commit's statistics",
             "name": "is_view",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Is View"
             }
           }
@@ -31075,6 +31521,7 @@
             "in": "query",
             "required": true,
             "schema": {
+              "type": "string",
               "enum": [
                 "open",
                 "waiting_on_others",
@@ -31082,7 +31529,6 @@
                 "needs_others_review",
                 "archived"
               ],
-              "type": "string",
               "title": "Status"
             }
           },
@@ -31091,8 +31537,8 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 20,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -31110,11 +31556,11 @@
             "name": "item_type",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "RUN",
                 "THREAD"
               ],
-              "type": "string",
               "title": "Item Type"
             }
           },
@@ -31153,12 +31599,12 @@
             "name": "direction",
             "in": "query",
             "schema": {
+              "default": "forward",
+              "type": "string",
               "enum": [
                 "forward",
                 "backward"
               ],
-              "type": "string",
-              "default": "forward",
               "title": "Direction"
             }
           },
@@ -31167,10 +31613,10 @@
             "name": "agreement",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "disagreed"
               ],
-              "type": "string",
               "title": "Agreement"
             }
           },
@@ -31431,10 +31877,10 @@
             "name": "agreement",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "disagreed"
               ],
-              "type": "string",
               "title": "Agreement"
             }
           },
@@ -32267,8 +32713,8 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 20,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -33509,10 +33955,10 @@
             "style": "form",
             "explode": false,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Tag Value Id"
             }
           },
@@ -33532,10 +33978,10 @@
             "style": "form",
             "explode": false,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Resource Id"
             }
           },
@@ -33580,8 +34026,8 @@
             "name": "limit",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 100,
+              "type": "integer",
               "title": "Limit"
             }
           },
@@ -33590,8 +34036,8 @@
             "name": "offset",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 0,
+              "type": "integer",
               "title": "Offset"
             }
           }
@@ -33798,10 +34244,10 @@
             "style": "form",
             "explode": false,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Evaluator Ids"
             }
           },
@@ -33952,10 +34398,10 @@
             "style": "form",
             "explode": false,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Resource Id"
             }
           },
@@ -33984,10 +34430,10 @@
             "style": "form",
             "explode": false,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Tag Value Id"
             }
           },
@@ -35634,11 +36080,11 @@
             "name": "repo_type",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "agent",
                 "skill"
               ],
-              "type": "string",
               "title": "Repo Type"
             }
           }
@@ -36138,6 +36584,7 @@
             "name": "status",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "open",
                 "fixing",
@@ -36145,7 +36592,6 @@
                 "completed",
                 "ignored"
               ],
-              "type": "string",
               "title": "Status"
             }
           },
@@ -36154,13 +36600,13 @@
             "name": "severity",
             "in": "query",
             "schema": {
+              "type": "integer",
               "enum": [
                 0,
                 1,
                 2,
                 3
               ],
-              "type": "integer",
               "title": "Severity"
             }
           },
@@ -36171,7 +36617,6 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "enum": [
                   0,
@@ -36181,6 +36626,7 @@
                 ],
                 "type": "integer"
               },
+              "type": "array",
               "title": "Severity Exact"
             }
           },
@@ -36191,7 +36637,6 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "enum": [
                   "fixing",
@@ -36200,6 +36645,7 @@
                 ],
                 "type": "string"
               },
+              "type": "array",
               "title": "Activity"
             }
           },
@@ -36236,6 +36682,7 @@
             "name": "sort_by",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "default",
                 "created_at",
@@ -36245,7 +36692,6 @@
                 "trace_count",
                 "severity"
               ],
-              "type": "string",
               "title": "Sort By"
             }
           },
@@ -38596,10 +39042,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Name Like"
             }
           },
@@ -38610,10 +39056,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Email Like"
             }
           },
@@ -38624,10 +39070,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Workspace Name Like"
             }
           },
@@ -38638,10 +39084,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Organization Role Like"
             }
           },
@@ -38652,10 +39098,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Workspace Role Like"
             }
           }
@@ -38878,10 +39324,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Access Policy Ids"
             }
           }
@@ -39448,10 +39894,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -39893,10 +40339,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -40225,10 +40671,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -40529,10 +40975,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -40634,10 +41080,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -42088,10 +42534,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -43238,12 +43684,12 @@
             "in": "query",
             "required": true,
             "schema": {
+              "type": "string",
               "enum": [
                 "AGENT",
                 "EXPERIMENT",
                 "EVALUATOR"
               ],
-              "type": "string",
               "title": "Kind"
             }
           },
@@ -43261,13 +43707,13 @@
             "name": "environment",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "LOCAL",
                 "DEVELOPMENT",
                 "STAGING",
                 "PRODUCTION"
               ],
-              "type": "string",
               "title": "Environment"
             }
           }
@@ -43503,10 +43949,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -43524,12 +43970,12 @@
             "name": "context_type",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "none",
                 "annotation_queue",
                 "thread"
               ],
-              "type": "string",
               "title": "Context Type"
             }
           },
@@ -43540,10 +43986,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Tag Value Id"
             }
           },
@@ -43552,8 +43998,8 @@
             "name": "include_undeployed",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Undeployed"
             }
           }
@@ -43705,8 +44151,8 @@
             "name": "include_files",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Files"
             }
           }
@@ -43928,11 +44374,11 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string",
                 "format": "uuid"
               },
+              "type": "array",
               "title": "Id"
             }
           },
@@ -43943,10 +44389,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "$ref": "#/components/schemas/DataType"
               },
+              "type": "array",
               "title": "Data Type"
             }
           },
@@ -43984,11 +44430,11 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string",
                 "format": "uuid"
               },
+              "type": "array",
               "title": "Tag Value Id"
             }
           },
@@ -43997,8 +44443,8 @@
             "name": "exclude_corrections_datasets",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Exclude Corrections Datasets"
             }
           },
@@ -44009,10 +44455,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "$ref": "#/components/schemas/GetDatasetsSelect"
               },
+              "type": "array",
               "title": "Exclude"
             }
           },
@@ -44030,12 +44476,12 @@
             "name": "sort_order",
             "in": "query",
             "schema": {
+              "default": "desc",
+              "type": "string",
               "enum": [
                 "asc",
                 "desc"
               ],
-              "type": "string",
-              "default": "desc",
               "title": "Sort Order"
             }
           },
@@ -44044,10 +44490,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -44332,6 +44778,120 @@
         }
       }
     },
+    "/api/v2/datasets/{dataset_id}/versions": {
+      "get": {
+        "description": "Returns one page of the versions of a dataset, newest first. A version is the state of the dataset after a change to its examples; its as_of is the time of that change, and its tags are the tags pointing at it.\nPass the next_cursor of a response as cursor, with the same search and example_id, to get the next page. next_cursor is null on the last page.\nRequires permission to read the dataset.",
+        "tags": [
+          "datasets"
+        ],
+        "summary": "List dataset versions",
+        "parameters": [
+          {
+            "description": "Dataset ID",
+            "name": "dataset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Return only versions with a tag that contains this text, ignoring case.",
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "title": "Search"
+            }
+          },
+          {
+            "description": "Return only versions in which the example with this ID was created, changed, or deleted.",
+            "name": "example_id",
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string",
+              "title": "Example Id"
+            }
+          },
+          {
+            "description": "Maximum number of versions to return.",
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "title": "Page Size"
+            }
+          },
+          {
+            "description": "The next_cursor of the previous response. Omit it for the first page.",
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/datasets.ListDatasetVersionsV2Response"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameter or cursor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No permission to read the dataset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The dataset does not exist in the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "API Key": [],
+            "Tenant ID": []
+          },
+          {
+            "Bearer Auth": [],
+            "Tenant ID": []
+          }
+        ],
+        "x-public": true
+      }
+    },
     "/api/v2/platform/gateway-policies": {
       "get": {
         "description": "Lists the gateway policies in the current organization, ordered by priority, then newest first.\nThe list includes runtime-materialized children of default_spend_cap and default_rate_limit\npolicies, which carry parent_policy_id. Each spend cap policy carries current_spend_usd, the\nspend in its active window.\nPage with page_size and cursor: pass next_cursor from the previous response as cursor, until\nnext_cursor is null. Policies created or deleted between requests can shift what later pages hold.",
@@ -44345,6 +44905,7 @@
             "name": "policy_type",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "spend_cap",
                 "default_spend_cap",
@@ -44354,7 +44915,6 @@
                 "rate_limit",
                 "default_rate_limit"
               ],
-              "type": "string",
               "title": "Policy Type"
             }
           },
@@ -44381,10 +44941,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -44683,10 +45243,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Selects"
             }
           }
@@ -44780,10 +45340,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Selects"
             }
           }
@@ -44874,10 +45434,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Selects"
             }
           },
@@ -45008,10 +45568,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Selects"
             }
           }
@@ -45131,10 +45691,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Selects"
             }
           }
@@ -45513,10 +46073,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -45554,11 +46114,11 @@
             "name": "type",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "PROJECT",
                 "DATASET"
               ],
-              "type": "string",
               "title": "Type"
             }
           },
@@ -45578,11 +46138,11 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string",
                 "format": "uuid"
               },
+              "type": "array",
               "title": "Id"
             }
           },
@@ -45603,11 +46163,11 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string",
                 "format": "uuid"
               },
+              "type": "array",
               "title": "Tag Value Id"
             }
           },
@@ -45616,8 +46176,8 @@
             "name": "include_backfill_progress",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Backfill Progress"
             }
           }
@@ -45900,7 +46460,6 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "enum": [
                   "ID",
@@ -45953,6 +46512,7 @@
                 ],
                 "type": "string"
               },
+              "type": "array",
               "title": "Selects"
             }
           },
@@ -46421,8 +46981,8 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 20,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -46440,8 +47000,8 @@
             "name": "limit",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 50,
+              "type": "integer",
               "title": "Limit"
             }
           },
@@ -46450,8 +47010,8 @@
             "name": "offset",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 0,
+              "type": "integer",
               "title": "Offset"
             }
           },
@@ -46480,10 +47040,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Tag Value Id"
             }
           },
@@ -46503,10 +47063,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Label"
             }
           },
@@ -46515,8 +47075,8 @@
             "name": "sort_by",
             "in": "query",
             "schema": {
-              "type": "string",
               "default": "created_at",
+              "type": "string",
               "title": "Sort By"
             }
           },
@@ -46525,8 +47085,8 @@
             "name": "sort_order",
             "in": "query",
             "schema": {
-              "type": "string",
               "default": "desc",
+              "type": "string",
               "title": "Sort Order"
             }
           },
@@ -46535,8 +47095,8 @@
             "name": "sort_direction",
             "in": "query",
             "schema": {
-              "type": "string",
               "default": "desc",
+              "type": "string",
               "title": "Sort Direction"
             }
           }
@@ -47285,8 +47845,8 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 20,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -48734,10 +49294,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -49208,8 +49768,8 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 20,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -49227,8 +49787,8 @@
             "name": "limit",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 50,
+              "type": "integer",
               "title": "Limit"
             }
           },
@@ -49237,8 +49797,8 @@
             "name": "offset",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 0,
+              "type": "integer",
               "title": "Offset"
             }
           },
@@ -49276,10 +49836,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Label"
             }
           },
@@ -49288,8 +49848,8 @@
             "name": "sort_by",
             "in": "query",
             "schema": {
-              "type": "string",
               "default": "created_at",
+              "type": "string",
               "title": "Sort By"
             }
           },
@@ -49298,8 +49858,8 @@
             "name": "sort_order",
             "in": "query",
             "schema": {
-              "type": "string",
               "default": "desc",
+              "type": "string",
               "title": "Sort Order"
             }
           },
@@ -49308,8 +49868,8 @@
             "name": "sort_direction",
             "in": "query",
             "schema": {
-              "type": "string",
               "default": "desc",
+              "type": "string",
               "title": "Sort Direction"
             }
           }
@@ -49805,11 +50365,11 @@
             "name": "resource_type",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "SANDBOX",
                 "SNAPSHOT"
               ],
-              "type": "string",
               "title": "Resource Type"
             }
           },
@@ -49820,10 +50380,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Resource Ids"
             }
           },
@@ -49832,10 +50392,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -49844,12 +50404,12 @@
             "name": "granularity",
             "in": "query",
             "schema": {
+              "default": "HOUR",
+              "type": "string",
               "enum": [
                 "HOUR",
                 "RESOURCE"
               ],
-              "type": "string",
-              "default": "HOUR",
               "title": "Granularity"
             }
           },
@@ -49867,8 +50427,8 @@
             "name": "include_totals",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Totals"
             }
           },
@@ -49877,8 +50437,8 @@
             "name": "include_daily",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Daily"
             }
           }
@@ -49961,8 +50521,8 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "type": "integer",
               "default": 20,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -52227,10 +52787,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Id"
             }
           },
@@ -52259,10 +52819,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Reference Dataset Id"
             }
           },
@@ -52273,7 +52833,6 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "enum": [
                   "PROJECT",
@@ -52282,6 +52841,7 @@
                 ],
                 "type": "string"
               },
+              "type": "array",
               "title": "Type"
             }
           },
@@ -52292,10 +52852,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Tag Value Id"
             }
           },
@@ -52322,6 +52882,8 @@
             "name": "sort_by",
             "in": "query",
             "schema": {
+              "default": "START_TIME",
+              "type": "string",
               "enum": [
                 "NAME",
                 "START_TIME",
@@ -52331,8 +52893,6 @@
                 "LATENCY_P99",
                 "FEEDBACK"
               ],
-              "type": "string",
-              "default": "START_TIME",
               "title": "Sort By"
             }
           },
@@ -52341,12 +52901,12 @@
             "name": "sort_order",
             "in": "query",
             "schema": {
+              "default": "desc",
+              "type": "string",
               "enum": [
                 "asc",
                 "desc"
               ],
-              "type": "string",
-              "default": "desc",
               "title": "Sort Order"
             }
           },
@@ -52364,11 +52924,11 @@
             "name": "sort_by_feedback_source",
             "in": "query",
             "schema": {
+              "type": "string",
               "enum": [
                 "RUN",
                 "SESSION"
               ],
-              "type": "string",
               "title": "Sort By Feedback Source"
             }
           },
@@ -52387,8 +52947,8 @@
             "name": "include_stats",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Stats"
             }
           },
@@ -52397,8 +52957,8 @@
             "name": "include_facets",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Facets"
             }
           },
@@ -52407,8 +52967,8 @@
             "name": "use_approx_stats",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Use Approx Stats"
             }
           },
@@ -52429,10 +52989,10 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string"
               },
+              "type": "array",
               "title": "Stats Select"
             }
           },
@@ -52459,10 +53019,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           }
@@ -52655,11 +53215,11 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "type": "string",
                 "format": "uuid"
               },
+              "type": "array",
               "title": "Session Ids"
             }
           }
@@ -52743,8 +53303,8 @@
             "name": "include_stats",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Stats"
             }
           },
@@ -53532,7 +54092,6 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "enum": [
                   "TURNS",
@@ -53555,6 +54114,7 @@
                 ],
                 "type": "string"
               },
+              "type": "array",
               "title": "Selects"
             }
           },
@@ -53716,10 +54276,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -53745,7 +54305,6 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "enum": [
                   "THREAD_ID",
@@ -53776,6 +54335,7 @@
                 ],
                 "type": "string"
               },
+              "type": "array",
               "title": "Selects"
             }
           },
@@ -54108,9 +54668,9 @@
             "name": "page_size",
             "in": "query",
             "schema": {
+              "maximum": 100,
               "minimum": 1,
               "type": "integer",
-              "maximum": 100,
               "title": "Page Size"
             }
           },
@@ -54132,7 +54692,6 @@
             "style": "form",
             "explode": true,
             "schema": {
-              "type": "array",
               "items": {
                 "enum": [
                   "ID",
@@ -54185,6 +54744,7 @@
                 ],
                 "type": "string"
               },
+              "type": "array",
               "title": "Selects"
             }
           }
@@ -54304,6 +54864,120 @@
         "x-public": true
       }
     },
+    "/api/v2/workspaces": {
+      "get": {
+        "description": "List the workspaces in the current organization where the caller has a role, with the caller's role and permissions in each. Workspaces are sorted by sort_by, then by id. Pass next_cursor as cursor to retrieve the next page, keeping the other query parameters unchanged. Pagination reflects the current workspaces on each request, rather than a snapshot.",
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "List workspaces",
+        "operationId": "listWorkspacesV2",
+        "parameters": [
+          {
+            "description": "Number of workspaces per page",
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "title": "Page Size"
+            }
+          },
+          {
+            "description": "Opaque cursor from a previous response",
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Include deleted workspaces",
+            "name": "include_deleted",
+            "in": "query",
+            "schema": {
+              "default": false,
+              "type": "boolean",
+              "title": "Include Deleted"
+            }
+          },
+          {
+            "description": "Field to sort by",
+            "name": "sort_by",
+            "in": "query",
+            "schema": {
+              "default": "display_name",
+              "type": "string",
+              "enum": [
+                "display_name",
+                "created_at"
+              ],
+              "title": "Sort By"
+            }
+          },
+          {
+            "description": "Sort direction",
+            "name": "sort_order",
+            "in": "query",
+            "schema": {
+              "default": "asc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sort Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/workspaces.ListWorkspacesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid query parameters or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "API Key": [],
+            "Organization ID": []
+          },
+          {
+            "Bearer Auth": [],
+            "Organization ID": []
+          }
+        ],
+        "x-public": true
+      }
+    },
     "/api/v2/workspaces/current/secrets": {
       "get": {
         "description": "List the current workspace's secret keys in ascending key order. Secret values are never returned. Set include_configs to include allowed hosts and header configuration. Pass next_cursor as cursor to retrieve the next page, keeping include_configs unchanged. Pagination reflects the current secrets on each request, rather than a snapshot.",
@@ -54318,10 +54992,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -54339,8 +55013,8 @@
             "name": "include_configs",
             "in": "query",
             "schema": {
-              "type": "boolean",
               "default": false,
+              "type": "boolean",
               "title": "Include Configs"
             }
           }
@@ -55071,7 +55745,7 @@
     },
     "/oauth/revoke": {
       "post": {
-        "description": "Revokes an access token or refresh token per RFC 7009. Always returns 200 regardless of whether the token was found.",
+        "description": "Revokes an access token or refresh token per RFC 7009. Unknown or already revoked tokens return 200. Retry if the revocation service is unavailable.",
         "tags": [
           "oauth"
         ],
@@ -55080,6 +55754,9 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "503": {
+            "description": "Revocation service unavailable"
           }
         },
         "security": [
@@ -55234,12 +55911,12 @@
             "name": "view",
             "in": "query",
             "schema": {
+              "default": "FULL",
+              "type": "string",
               "enum": [
                 "FULL",
                 "SUMMARY"
               ],
-              "type": "string",
-              "default": "FULL",
               "title": "View"
             }
           }
@@ -55743,10 +56420,10 @@
             "name": "limit",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 50,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Limit"
             }
           },
@@ -55754,9 +56431,9 @@
             "name": "offset",
             "in": "query",
             "schema": {
+              "default": 0,
               "minimum": 0,
               "type": "integer",
-              "default": 0,
               "title": "Offset"
             }
           }
@@ -56710,10 +57387,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -56753,14 +57430,14 @@
             "name": "sort_by",
             "in": "query",
             "schema": {
+              "default": "cost",
+              "type": "string",
               "enum": [
                 "cost",
                 "runs",
                 "last_used",
                 "first_used"
               ],
-              "type": "string",
-              "default": "cost",
               "title": "Sort By"
             }
           },
@@ -56769,12 +57446,12 @@
             "name": "sort_order",
             "in": "query",
             "schema": {
+              "default": "desc",
+              "type": "string",
               "enum": [
                 "asc",
                 "desc"
               ],
-              "type": "string",
-              "default": "desc",
               "title": "Sort Order"
             }
           }
@@ -56858,10 +57535,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -56901,6 +57578,8 @@
             "name": "sort_by",
             "in": "query",
             "schema": {
+              "default": "cost",
+              "type": "string",
               "enum": [
                 "cost",
                 "runs",
@@ -56908,8 +57587,6 @@
                 "last_used",
                 "first_used"
               ],
-              "type": "string",
-              "default": "cost",
               "title": "Sort By"
             }
           },
@@ -56918,12 +57595,12 @@
             "name": "sort_order",
             "in": "query",
             "schema": {
+              "default": "desc",
+              "type": "string",
               "enum": [
                 "asc",
                 "desc"
               ],
-              "type": "string",
-              "default": "desc",
               "title": "Sort Order"
             }
           },
@@ -57025,10 +57702,10 @@
             "name": "page_size",
             "in": "query",
             "schema": {
-              "minimum": 1,
-              "type": "integer",
               "default": 20,
               "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
               "title": "Page Size"
             }
           },
@@ -60037,6 +60714,8 @@
           "update_approval_rule",
           "delete_approval_rule",
           "decide_approval_request",
+          "create_snowflake_installation",
+          "disable_snowflake_installation",
           "create_mcp_server",
           "update_mcp_server",
           "delete_mcp_server",
@@ -60227,6 +60906,7 @@
           "update_playground_settings",
           "delete_playground_settings",
           "create_service_account",
+          "update_service_account",
           "delete_service_account",
           "create_tenant",
           "create_filter_view",
@@ -60308,6 +60988,7 @@
           "list_org_personal_access_tokens",
           "list_all_org_personal_access_tokens",
           "list_service_accounts",
+          "get_service_account",
           "list_filter_views",
           "get_filter_view",
           "list_insights_jobs",
@@ -60332,6 +61013,7 @@
           "list_taggings",
           "get_shared_examples_count",
           "list_datasets",
+          "list_dataset_versions",
           "list_examples",
           "get_example",
           "get_experiment_view_overrides",
@@ -60424,6 +61106,10 @@
           "upload_simulation_agent_service_graph",
           "upload_simulation_task",
           "delete_simulation_task",
+          "create_simulation_version",
+          "create_simulation_build_reply",
+          "cancel_simulation_build",
+          "resume_simulation_build",
           "publish_simulation_version",
           "create_simulation_run",
           "upload_simulation_run_world",
@@ -60433,6 +61119,8 @@
           "start_simulation_run",
           "cancel_simulation_run",
           "download_simulation_run_bundle",
+          "upload_simulation_run_artifacts",
+          "download_simulation_run_artifacts",
           "create_simulation_flag_or_blocker",
           "resolve_simulation_flag_or_blocker",
           "create_red_team_target",
@@ -63372,11 +64060,13 @@
                 "type": "null"
               }
             ],
-            "title": "Tag Value Ids"
+            "title": "Tag Value Ids",
+            "description": "IDs of resource tag values to apply to the new repo. At most 100."
           },
           "repo_handle": {
             "type": "string",
-            "title": "Repo Handle"
+            "title": "Repo Handle",
+            "description": "Name of the repo, unique in the workspace: lowercase letters, digits, hyphens and underscores, starting with a letter."
           },
           "description": {
             "anyOf": [
@@ -63387,7 +64077,8 @@
                 "type": "null"
               }
             ],
-            "title": "Description"
+            "title": "Description",
+            "description": "Short description of the repo."
           },
           "readme": {
             "anyOf": [
@@ -63398,11 +64089,13 @@
                 "type": "null"
               }
             ],
-            "title": "Readme"
+            "title": "Readme",
+            "description": "Markdown readme shown on the repo page."
           },
           "is_public": {
             "type": "boolean",
-            "title": "Is Public"
+            "title": "Is Public",
+            "description": "Whether anyone can read the repo. Public repos are refused when the organization disables public sharing."
           },
           "tags": {
             "anyOf": [
@@ -63416,7 +64109,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tags"
+            "title": "Tags",
+            "description": "Free-form labels stored on the repo, for example a use case or model."
           },
           "repo_type": {
             "type": "string",
@@ -63427,6 +64121,7 @@
               "skill"
             ],
             "title": "Repo Type",
+            "description": "Kind of repo: prompt (the default), file, agent or skill.",
             "default": "prompt"
           },
           "source": {
@@ -63442,7 +64137,8 @@
                 "type": "null"
               }
             ],
-            "title": "Source"
+            "title": "Source",
+            "description": "Where the repo comes from: internal or external."
           },
           "restricted_mode": {
             "anyOf": [
@@ -63453,7 +64149,8 @@
                 "type": "null"
               }
             ],
-            "title": "Restricted Mode"
+            "title": "Restricted Mode",
+            "description": "When true, only the repo's owners can manage its tags and owners or delete it. The creator becomes the first owner."
           }
         },
         "type": "object",
@@ -67431,6 +68128,19 @@
             "type": "boolean",
             "title": "Is Enabled"
           },
+          "login_policy": {
+            "type": "string",
+            "enum": [
+              "off",
+              "require_sso",
+              "block"
+            ],
+            "title": "Login Policy"
+          },
+          "block_message": {
+            "type": "string",
+            "title": "Block Message"
+          },
           "domains": {
             "items": {
               "$ref": "#/components/schemas/OrganizationDomain"
@@ -67443,6 +68153,7 @@
         "required": [
           "version",
           "is_enabled",
+          "login_policy",
           "domains"
         ],
         "title": "DomainVerificationSettings"
@@ -67473,6 +68184,34 @@
             "type": "array",
             "maxItems": 100,
             "title": "Domains"
+          },
+          "login_policy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "require_sso",
+                  "block"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login Policy"
+          },
+          "block_message": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Message"
           }
         },
         "type": "object",
@@ -75582,6 +76321,10 @@
             "type": "boolean",
             "title": "Is Verified"
           },
+          "is_login_policy_active": {
+            "type": "boolean",
+            "title": "Is Login Policy Active"
+          },
           "verified_at": {
             "type": "string",
             "format": "date-time",
@@ -75593,7 +76336,8 @@
           "domain",
           "record_name",
           "record_value",
-          "is_verified"
+          "is_verified",
+          "is_login_policy_active"
         ],
         "title": "OrganizationDomain"
       },
@@ -87566,6 +88310,10 @@
               }
             ],
             "title": "Default Workspace Id"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/ServiceAccountLifecycle",
+            "default": "KEY_MANAGED"
           }
         },
         "type": "object",
@@ -87579,6 +88327,31 @@
         ],
         "title": "ServiceAccount"
       },
+      "ServiceAccountAPIKeyCreateRequest": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": "Default API key"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ServiceAccountAPIKeyCreateRequest",
+        "description": "Add an API key to a service account. The key gets the account's access."
+      },
       "ServiceAccountCreateRequest": {
         "properties": {
           "name": {
@@ -87586,132 +88359,46 @@
             "title": "Name"
           },
           "workspaces": {
-            "items": {
-              "$ref": "#/components/schemas/ServiceAccountWorkspaceAssignment"
-            },
-            "type": "array",
-            "title": "Workspaces",
-            "default": []
-          }
-        },
-        "type": "object",
-        "required": [
-          "name"
-        ],
-        "title": "ServiceAccountCreateRequest"
-      },
-      "ServiceAccountCreateResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "organization_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Organization Id"
-          },
-          "default_workspace_id": {
             "anyOf": [
               {
-                "type": "string",
-                "format": "uuid"
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "properties": {
+                    "workspace_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "role_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "type": "object",
+                  "required": [
+                    "workspace_id"
+                  ]
+                },
+                "type": "array",
+                "deprecated": true
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Default Workspace Id"
-          },
-          "organization_identity_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Organization Identity Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "created_at",
-          "updated_at",
-          "name",
-          "organization_id",
-          "default_workspace_id",
-          "organization_identity_id"
-        ],
-        "title": "ServiceAccountCreateResponse"
-      },
-      "ServiceAccountDeleteResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "organization_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Organization Id"
-          },
-          "default_workspace_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Workspace Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "created_at",
-          "updated_at",
-          "name",
-          "organization_id",
-          "default_workspace_id"
-        ],
-        "title": "ServiceAccountDeleteResponse"
-      },
-      "ServiceAccountWorkspaceAssignment": {
-        "properties": {
-          "workspace_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Workspace Id"
+            "title": "Workspaces"
           },
           "role_id": {
             "anyOf": [
@@ -87724,13 +88411,228 @@
               }
             ],
             "title": "Role Id"
+          },
+          "org_role_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Role Id"
           }
         },
         "type": "object",
         "required": [
-          "workspace_id"
+          "name"
         ],
-        "title": "ServiceAccountWorkspaceAssignment"
+        "title": "ServiceAccountCreateRequest",
+        "description": "Create a service account with the access a service key would get.\n\nworkspaces: Workspaces the account can use, with role_id in each. null\n    makes the account org-wide (every workspace, including future ones),\n    which requires the Organization Admin role. An empty list creates the\n    account without workspace access, to add with PATCH later.\nrole_id: Workspace role in each workspace. Defaults as for a service key.\norg_role_id: Organization role. Workspace accounts accept only the\n    built-in Organization Viewer or Organization Restricted role, and\n    default to Organization Viewer; org-wide accounts default to\n    Organization User.\n\nFor compatibility, workspaces also accepts a list of\n{\"workspace_id\", \"role_id\"} objects that share one role."
+      },
+      "ServiceAccountDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "organization_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Organization Id"
+          },
+          "default_workspace_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Workspace Id"
+          },
+          "lifecycle": {
+            "$ref": "#/components/schemas/ServiceAccountLifecycle",
+            "default": "KEY_MANAGED"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "SERVICE",
+              "TRACING"
+            ],
+            "title": "Kind"
+          },
+          "access_scope": {
+            "$ref": "#/components/schemas/AccessScope"
+          },
+          "organization_identity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Identity Id"
+          },
+          "role_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Id"
+          },
+          "org_role_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Role Id"
+          },
+          "workspace_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Workspace Ids",
+            "default": []
+          },
+          "api_keys": {
+            "items": {
+              "$ref": "#/components/schemas/APIKeyGetResponse"
+            },
+            "type": "array",
+            "title": "Api Keys",
+            "default": []
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "name",
+          "organization_id",
+          "default_workspace_id",
+          "kind",
+          "access_scope"
+        ],
+        "title": "ServiceAccountDetail",
+        "description": "A service account, its access and its credentials.\n\nworkspace_ids lists only workspaces you can read."
+      },
+      "ServiceAccountLifecycle": {
+        "type": "string",
+        "enum": [
+          "KEY_MANAGED",
+          "INDEPENDENT"
+        ],
+        "title": "ServiceAccountLifecycle",
+        "description": "What deleting the account's last key does.\n\nkey_managed: the account is deleted with its key.\nindependent: the account is kept until it is deleted itself."
+      },
+      "ServiceAccountUpdateRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "role_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Id"
+          },
+          "org_role_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Role Id"
+          },
+          "workspaces": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspaces"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ServiceAccountUpdateRequest",
+        "description": "Change a service account. Omitted fields are left unchanged.\n\nRole and workspace changes apply to every credential of the account and\nrequire permission to create a service key with the resulting access.\nworkspaces replaces the account's workspaces; it cannot make a workspace\naccount org-wide or an org-wide account workspace-scoped."
       },
       "SessionFeedbackConfigIds": {
         "properties": {
@@ -90863,7 +91765,8 @@
                 "type": "null"
               }
             ],
-            "title": "Description"
+            "title": "Description",
+            "description": "New description. Omitted fields keep their current value."
           },
           "readme": {
             "anyOf": [
@@ -90874,7 +91777,8 @@
                 "type": "null"
               }
             ],
-            "title": "Readme"
+            "title": "Readme",
+            "description": "New markdown readme."
           },
           "tags": {
             "anyOf": [
@@ -90888,7 +91792,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tags"
+            "title": "Tags",
+            "description": "Labels for the repo, replacing the current list."
           },
           "is_public": {
             "anyOf": [
@@ -90899,7 +91804,8 @@
                 "type": "null"
               }
             ],
-            "title": "Is Public"
+            "title": "Is Public",
+            "description": "Make the repo public or private. Changing it requires the prompts:make-public permission."
           },
           "is_archived": {
             "anyOf": [
@@ -90910,7 +91816,8 @@
                 "type": "null"
               }
             ],
-            "title": "Is Archived"
+            "title": "Is Archived",
+            "description": "Archive the repo (true) or restore it (false). Archived repos are hidden from lists by default."
           },
           "restricted_mode": {
             "anyOf": [
@@ -90921,7 +91828,8 @@
                 "type": "null"
               }
             ],
-            "title": "Restricted Mode"
+            "title": "Restricted Mode",
+            "description": "Turn restricted mode on or off. Turning it on requires the prompts:tag permission; turning it off requires being an owner of the repo."
           }
         },
         "additionalProperties": false,
@@ -91955,21 +92863,6 @@
               "type": "string"
             }
           },
-          "red_team_target": {
-            "description": "RedTeamTarget is the external endpoint red-team runs probe instead of\nthe validation deployment, or null when none is configured.",
-            "anyOf": [
-              {
-                "allOf": [
-                  {
-                    "$ref": "#/components/schemas/agent.RedTeamTargetView"
-                  }
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "run_filter": {
             "description": "RunFilter is a runs-filter-DSL string scoping which traces Engine analyzes\n(prompt guidance, not an enforced query). NULL = no scope. Clamped by\nvalidateRunFilter.",
             "type": "string"
@@ -92102,71 +92995,6 @@
           }
         }
       },
-      "agent.RedTeamTargetInput": {
-        "type": "object",
-        "properties": {
-          "headers": {
-            "description": "Headers are write-only and required unless clearing. An empty value\nkeeps that header's saved value while the url is unchanged.",
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "kind": {
-            "description": "Kind is the protocol the endpoint speaks. Defaults to a2a.",
-            "type": "string",
-            "enum": [
-              "a2a",
-              "openapi"
-            ]
-          },
-          "openapi_operations": {
-            "description": "OpenAPIOperations are the 1 to 10 operations probes may call on an\nopenapi target, by operationId or as \"METHOD /path\". DELETE operations\nare not allowed. Required with a new spec; omit to keep the saved list.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "openapi_spec": {
-            "description": "OpenAPISpec is the endpoint's OpenAPI 3 document, for an openapi target.\nOmit it to keep the saved document while the url is unchanged. An\nopenapi target cannot clear it with null.",
-            "type": "object"
-          },
-          "url": {
-            "type": "string"
-          }
-        }
-      },
-      "agent.RedTeamTargetView": {
-        "type": "object",
-        "properties": {
-          "auth": {
-            "description": "Auth describes the headers sent to this endpoint, and only to it.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/agent.TargetAuthStatus"
-              }
-            ]
-          },
-          "kind": {
-            "description": "Kind is the protocol the endpoint speaks: an A2A agent, or an HTTP API\ndescribed by an OpenAPI spec.",
-            "type": "string",
-            "enum": [
-              "a2a",
-              "openapi"
-            ]
-          },
-          "openapi_operations": {
-            "description": "OpenAPIOperations are the operations probes may call on an OpenAPI\ntarget, by operationId or as \"METHOD /path\".",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "url": {
-            "type": "string"
-          }
-        }
-      },
       "agent.SaveOverviewRequest": {
         "type": "object",
         "properties": {
@@ -92266,14 +93094,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "red_team_target": {
-            "description": "RedTeamTarget sets the external agent endpoint red-team runs probe and\nits authentication headers. An empty url clears both.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/agent.RedTeamTargetInput"
-              }
-            ]
           },
           "run_filter": {
             "description": "Trace-scope DSL. nil = don't change; \"\" clears it.",
@@ -94763,12 +95583,15 @@
         ],
         "properties": {
           "description": {
+            "description": "Description is an optional human-readable note stored with the commit.",
             "type": "string"
           },
           "manifest": {
+            "description": "Manifest is the serialized prompt object (LangChain JSON) to store as the new commit. A manifest identical to the latest commit is rejected with 409.",
             "type": "object"
           },
           "parent_commit": {
+            "description": "ParentCommit is the hash (8 to 64 characters) of the repository's latest commit. Omit it only for the first commit; any other value is rejected with 409.",
             "type": "string"
           },
           "skip_webhooks": {
@@ -95123,6 +95946,23 @@
           }
         ]
       },
+      "data_planes.CreateDataPlaneCustomDomainAws": {
+        "type": "object",
+        "required": [
+          "certificate_arn",
+          "hostname"
+        ],
+        "properties": {
+          "certificate_arn": {
+            "description": "CertificateARN is an ISSUED ACM certificate for hostname and *.hostname, in the\ndata plane region and role_arn account, tagged managed_by=langsmith.",
+            "type": "string"
+          },
+          "hostname": {
+            "description": "Hostname, such as langsmith.example.com. Point it and *.hostname at the load\nbalancer. LangSmith creates no public DNS records.",
+            "type": "string"
+          }
+        }
+      },
       "data_planes.CreateDataPlaneRequest": {
         "oneOf": [
           {
@@ -95165,6 +96005,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/data_planes.DataPlaneBYOVPCSettings"
+              }
+            ]
+          },
+          "custom_domain": {
+            "description": "CustomDomain serves the data plane at a customer hostname. It cannot change after creation.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/data_planes.CreateDataPlaneCustomDomainAws"
               }
             ]
           },
@@ -96070,6 +96918,33 @@
           }
         }
       },
+      "datasets.ListDatasetVersionsV2Response": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "description": "Versions on this page, newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatasetVersion"
+            }
+          },
+          "next_cursor": {
+            "description": "Cursor for the next page. Null when this is the last page.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "datasets.ListDatasetsV2Response": {
         "type": "object",
         "required": [
@@ -96281,6 +97156,7 @@
             "type": "object"
           },
           "parent_commit": {
+            "description": "ParentCommit is the hash (8 to 64 characters) of the commit these changes build on. When set and it is no longer the latest commit, the request fails with 409 stale_parent_commit. Omit it to commit on top of the latest commit.",
             "type": "string"
           },
           "skip_webhooks": {
@@ -98846,6 +99722,12 @@
           "policy_uri": {
             "type": "string"
           },
+          "snowflake": {
+            "$ref": "#/components/schemas/oauth.DeviceTarget"
+          },
+          "snowflake_request": {
+            "type": "string"
+          },
           "tos_uri": {
             "type": "string"
           }
@@ -99004,6 +99886,23 @@
           },
           "verification_uri_complete": {
             "description": "The verification URI with the user code included, so the user confirms\nthe code instead of typing it (RFC 8628 §3.3.1).",
+            "type": "string"
+          }
+        }
+      },
+      "oauth.DeviceTarget": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          },
+          "workspace_id": {
             "type": "string"
           }
         }
@@ -99176,6 +100075,9 @@
           },
           "id_token": {
             "type": "string"
+          },
+          "refresh_expires_at": {
+            "type": "integer"
           },
           "refresh_token": {
             "type": "string"
@@ -108024,6 +108926,31 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/WorkspaceSecret"
+            }
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "workspaces.ListWorkspacesResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantForUser"
             }
           },
           "next_cursor": {
