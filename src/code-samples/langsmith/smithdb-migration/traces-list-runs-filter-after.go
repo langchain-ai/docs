@@ -38,7 +38,7 @@ func main() {
 
 	_, err = client.Traces.ListRuns(ctx, traceID, langsmith.TraceListRunsParams{
 		ProjectID: langsmith.F(projectID),
-		Filter:    langsmith.F(`eq(run_type, "llm")`),
+		Filter:    langsmith.F(`run_type:llm`),
 		Selects: langsmith.F([]langsmith.TraceListRunsParamsSelect{
 			langsmith.TraceListRunsParamsSelectName,
 			langsmith.TraceListRunsParamsSelectStatus,
