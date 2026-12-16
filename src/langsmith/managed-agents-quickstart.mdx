@@ -176,7 +176,7 @@ Use `start_async_task` for long, self-contained work when available. Give the wo
 
 ## Follow-ups
 
-Use `schedule` for check-backs and recurring work, such as a daily brief. Ask for the person's timezone if you don't know it. Use `list_schedules` and `cancel_schedule` when someone wants to see or stop a schedule.
+Use `schedule` for recurring work, such as a daily brief. Ask for the person's timezone if you don't know it. Use `list_schedules` and `cancel_schedule` when someone wants to see or stop a schedule.
 
 ## Safety
 
@@ -189,95 +189,51 @@ When you deploy, Managed Agents syncs these instructions to [LangSmith Context H
 
   <Step title="Add a scheduler and tool connectors" id="add-scheduler-and-tools">
 
-Create schedule tools with the runtime schedules API. `schedule` takes either `in_minutes`, for a one-time follow-up in the same conversation, or a `cron`, for recurring work such as a daily brief. Each cron run starts a new thread, which arrives as a new direct message if you add Slack. Each schedule belongs to the person who asked for it. Schedules need a deployment, so under `mda dev` the tools reply that schedules run once the agent is deployed.
+Create schedule tools with the runtime schedules API. Each schedule belongs to the person who asked for it, runs on a cron in their timezone, and posts each run as a new message in their conversation.
 
 :::python
 Create the `tools` package and its schedules module:
 
 ```bash
-mkdir -p tools && touch tools/__init__.py tools/schedules.py
+mkdir tools && touch tools/__init__.py tools/schedules.py
 ```
 
 Add the tools to `tools/schedules.py`:
 
 ```python tools/schedules.py
-from datetime import UTC, datetime, timedelta
-from hashlib import sha256
-
 from langchain.tools import tool
 from managed_deepagents import ManagedDeepAgentRuntime
 
 ME = {"type": "user"}
-NOT_DEPLOYED = "Schedules run once the agent is deployed (`mda deploy`)."
-
-
-def _not_deployed(error: ValueError) -> str:
-    if str(error).startswith("Schedules require"):
-        return NOT_DEPLOYED
-    raise error
 
 
 @tool
 async def schedule(
-    task: str,
-    runtime: ManagedDeepAgentRuntime,
-    in_minutes: int | None = None,
-    cron: str | None = None,
-    tz: str = "UTC",
+    task: str, cron: str, runtime: ManagedDeepAgentRuntime, tz: str = "UTC"
 ) -> str:
-    """Run a task later, once or on repeat. Give exactly one of in_minutes or cron.
+    """Run a task for the current user on a cron schedule, such as a daily brief.
 
-    task: what to do when it runs, written to stand on its own.
-    in_minutes: run once, this many minutes from now, in this conversation.
-    cron: run on repeat (5-field cron, at most hourly), such as "0 8 * * 1-5"
-        for weekdays at 8am. Each run starts a new thread.
-    tz: the person's IANA timezone for cron, such as America/New_York.
+    task: what to do on each run, written to stand on its own.
+    cron: 5-field cron, such as "0 8 * * 1-5" for weekdays at 8am.
+    tz: the person's IANA timezone, such as America/New_York.
     """
-    if (in_minutes is None) == (cron is None):
-        return "Give exactly one of in_minutes or cron."
-    try:
-        if cron is None:
-            item = await runtime.schedules.create(
-                owner=ME,
-                at=datetime.now(UTC) + timedelta(minutes=in_minutes),
-                prompt=task,
-            )
-        else:
-            item = await runtime.schedules.create(
-                owner=ME,
-                cron=cron,
-                timezone=tz,
-                prompt=task,
-                key=sha256(f"{cron} {tz} {task}".encode()).hexdigest(),
-                if_exists="do_nothing",
-            )
-    except ValueError as error:
-        return _not_deployed(error)
-    return f"Scheduled {item['id']}."
+    item = await runtime.schedules.create(owner=ME, cron=cron, timezone=tz, prompt=task)
+    return f"Created schedule {item['id']}."
 
 
 @tool
 async def list_schedules(runtime: ManagedDeepAgentRuntime) -> str:
     """List the current user's schedules."""
-    try:
-        page = await runtime.schedules.list(owner=ME)
-    except ValueError as error:
-        return _not_deployed(error)
-    lines = [
-        f"{s['id']}: {s.get('cron') or s.get('at')} {s.get('prompt', '')}"
-        for s in page["items"]
-    ]
+    page = await runtime.schedules.list(owner=ME)
+    lines = [f"{s['id']}: {s['cron']} {s.get('prompt', '')}" for s in page["items"]]
     return "\n".join(lines) or "No schedules."
 
 
 @tool
 async def cancel_schedule(schedule_id: str, runtime: ManagedDeepAgentRuntime) -> str:
     """Cancel one of the current user's schedules by its ID."""
-    try:
-        await runtime.schedules.delete(schedule_id, owner=ME)
-    except ValueError as error:
-        return _not_deployed(error)
-    return f"Cancelled {schedule_id}."
+    await runtime.schedules.delete(schedule_id, owner=ME)
+    return "Cancelled."
 ```
 :::
 
@@ -285,83 +241,41 @@ async def cancel_schedule(schedule_id: str, runtime: ManagedDeepAgentRuntime) ->
 Create a `tools` directory and add the tools to `tools/schedules.ts`:
 
 ```ts tools/schedules.ts
-import { createHash } from "node:crypto";
 import { tool } from "langchain";
 import { z } from "zod";
 import type { ManagedDeepAgentRuntime } from "managed-deepagents";
 
 const me = { type: "user" } as const;
-const notDeployed = "Schedules run once the agent is deployed (`mda deploy`).";
-
-function whenNotDeployed(error: unknown): string {
-  if (error instanceof Error && error.message.startsWith("Schedules require")) {
-    return notDeployed;
-  }
-  throw error;
-}
 
 export const schedule = tool(
-  async ({ task, inMinutes, cron, tz }, runtime: ManagedDeepAgentRuntime) => {
-    if ((inMinutes === undefined) === (cron === undefined)) {
-      return "Give exactly one of inMinutes or cron.";
-    }
-    try {
-      const item =
-        cron === undefined
-          ? await runtime.schedules!.create({
-              owner: me,
-              at: new Date(Date.now() + inMinutes! * 60_000),
-              prompt: task,
-            })
-          : await runtime.schedules!.create({
-              owner: me,
-              cron,
-              timezone: tz,
-              prompt: task,
-              key: createHash("sha256").update(`${cron} ${tz} ${task}`).digest("hex"),
-              ifExists: "do_nothing",
-            });
-      return `Scheduled ${item.id}.`;
-    } catch (error) {
-      return whenNotDeployed(error);
-    }
+  async ({ task, cron, tz }, runtime: ManagedDeepAgentRuntime) => {
+    const item = await runtime.schedules!.create({
+      owner: me,
+      cron,
+      timezone: tz,
+      prompt: task,
+    });
+    return `Created schedule ${item.id}.`;
   },
   {
     name: "schedule",
-    description: "Run a task later, once or on repeat. Give exactly one of inMinutes or cron.",
+    description: "Run a task for the current user on a cron schedule, such as a daily brief.",
     schema: z.object({
-      task: z.string().describe("What to do when it runs, written to stand on its own."),
-      inMinutes: z
-        .number()
-        .int()
-        .positive()
-        .optional()
-        .describe("Run once, this many minutes from now, in this conversation."),
-      cron: z
-        .string()
-        .optional()
-        .describe(
-          'Run on repeat (5-field cron, at most hourly), such as "0 8 * * 1-5" for weekdays at 8am. Each run starts a new thread.',
-        ),
+      task: z.string().describe("What to do on each run, written to stand on its own."),
+      cron: z.string().describe('5-field cron, such as "0 8 * * 1-5" for weekdays at 8am.'),
       tz: z
         .string()
         .default("UTC")
-        .describe("The person's IANA timezone for cron, such as America/New_York."),
+        .describe("The person's IANA timezone, such as America/New_York."),
     }),
   },
 );
 
 export const listSchedules = tool(
   async (_input, runtime: ManagedDeepAgentRuntime) => {
-    try {
-      const page = await runtime.schedules!.list({ owner: me });
-      const lines = page.items.map(
-        (item) => `${item.id}: ${item.cron ?? item.at} ${item.prompt ?? ""}`,
-      );
-      return lines.join("\n") || "No schedules.";
-    } catch (error) {
-      return whenNotDeployed(error);
-    }
+    const page = await runtime.schedules!.list({ owner: me });
+    const lines = page.items.map((item) => `${item.id}: ${item.cron} ${item.prompt ?? ""}`);
+    return lines.join("\n") || "No schedules.";
   },
   {
     name: "list_schedules",
@@ -372,12 +286,8 @@ export const listSchedules = tool(
 
 export const cancelSchedule = tool(
   async ({ scheduleId }, runtime: ManagedDeepAgentRuntime) => {
-    try {
-      await runtime.schedules!.delete(scheduleId, { owner: me });
-      return `Cancelled ${scheduleId}.`;
-    } catch (error) {
-      return whenNotDeployed(error);
-    }
+    await runtime.schedules!.delete(scheduleId, { owner: me });
+    return "Cancelled.";
   },
   {
     name: "cancel_schedule",
@@ -509,7 +419,7 @@ Agent: You have 3 meetings today. Design review at 10am, 1:1 with Sam at 1pm, an
 
 Connect your email the same way. If your workspace has no calendar or email server in Tool Gateway, see [Add MCP servers to Tool Gateway](/langsmith/tool-gateway-servers).
 
-If you ask for a schedule locally, the agent replies that schedules run once the agent is deployed. You create your brief after you deploy.
+Schedules need a deployment, so you create your brief after you deploy.
 
 Tracing results in errors until you register the agent. For details, see [Trace local runs](/langsmith/managed-agents-local-development#trace-local-runs).
   </Step>
@@ -588,11 +498,7 @@ In Slack, open a direct message with the app and ask for your brief. If you skip
 Every weekday at 8am, send me a brief of today's calendar and anything urgent in my email. My timezone is America/New_York.
 ```
 
-The `schedule` tool takes any task, so you can also ask for one-time follow-ups, other recurring work, or to stop a schedule:
-
-```txt wrap
-Remind me in 30 minutes to reply to the design review thread.
-```
+The `schedule` tool takes any task, so you can also ask for other recurring work, or to stop a schedule:
 
 ```txt wrap
 Every Friday at 4pm, remind me to send my weekly update.
