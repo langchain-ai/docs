@@ -121,7 +121,7 @@ For every format except the LangSmith trajectory format, each source has a `path
 
 Only sources that point at text have `start` and `end`. They are half-open Unicode code point offsets into the original string, so they can differ from JavaScript string indices for characters such as emoji. A source without them cites the whole value, such as a media part or a non-string tool argument.
 
-Sources for the LangSmith trajectory format use `message` and `block` instead. See [LangSmith trajectory format](#langsmith-trajectory-format). Each [format section](#format-reference) gives example paths.
+Sources for the LangSmith trajectory format use `message` and `block` instead. See [LangSmith trajectory format](#langsmith-trajectory-format). Each [format section](#supported-trajectory-formats) gives example paths.
 
 In an LLM Gateway response, `usage.input_tokens` is the billable input token count, `usage.input_token_details.total_tokens` is the unadjusted count, and `usage.output_tokens` is always 0. See [Limits](#limits) for how billable tokens are counted.
 
@@ -136,41 +136,6 @@ raven-1 detects the format from the shape of `state`, as described in [Format de
 | [OpenAI Responses](#openai-responses) | A list of input items, or a request body with `input` | `path` |
 | [Anthropic Messages](#anthropic-messages) | A list of messages, or a request body with `messages` | `path` |
 | [ATIF](#atif) | An object with `steps` | `path` |
-
-## How raven-1 reads a trajectory
-
-Whatever the format, raven-1 reads up to about 16,000 tokens of each trajectory. For a longer trajectory, LangSmith selects what to keep. raven-1 reads the following:
-
-- **System prompt**: The first system message, such as a Chat Completions `system` or `developer` message, a Responses `instructions` field, or an Anthropic top-level `system`. A system prompt of up to 1,500 characters is shown in full. A longer one is cut to the passages most relevant to your questions. Later system messages are dropped.
-- **Conversation**: User messages, agent text and reasoning, tool calls with their arguments, and tool results, in order. A new turn starts at each user message.
-- **Truncation markers**: When the trajectory does not fit, long items are cut in the middle with a `[… N tokens cut …]` marker, and skipped messages are replaced with a `[… N messages omitted …]` marker.
-
-raven-1 currently answers from text only. Images, audio, and files in the trajectory reach raven-1's inference service, which replaces them with short text placeholders, such as `[image]`, or drops them before the model reads the trajectory. raven-1 does not read tool schemas, model settings, or any field that the format sections below do not list. Evidence can cite only text that raven-1 reads, so an answer about a dropped or cut passage has no evidence.
-
-## Format detection
-
-raven-1 checks the shape of `state` in the following order and uses the first match:
-
-1. **ATIF**: An object with `steps` and no `messages`.
-1. **LangSmith trajectory format**: Any message has a `human`, `ai`, or `unknown` role.
-1. **Anthropic Messages**: An object with a top-level `system` whose messages all have the `user` or `assistant` role. A content block that only Anthropic uses also matches: `tool_use`, `tool_result`, `thinking`, `redacted_thinking`, `document`, `search_result`, `container_upload`, `compaction`, any other `*_tool_use` or `*_tool_result` block, an `image` block with a `source`, or a `text` block in a message whose `type` is `message`. A list that contains a Responses-only item, such as `function_call`, skips this check.
-1. **OpenAI Responses**: An object with `input` and no `messages`. An item type that only Responses uses also matches: `message`, `reasoning`, `function_call`, `function_call_output`, `function_call_result`, `custom_tool_call`, or `custom_tool_call_output`. So does a content part that only Responses uses: `input_text`, `output_text`, `input_image`, or `input_file`.
-1. **OpenAI Chat Completions**: Anything else.
-
-A plain-text conversation of `user` and `assistant` messages matches no specific format, so it is read as Chat Completions. An Anthropic or Responses conversation of plain text is analyzed the same way.
-
-A request fails with a `422` in the following cases:
-
-- **Not a trajectory**: `state` is a bare string.
-- **Nothing to analyze**: The trajectory has no content raven-1 can read, such as only a Responses `reasoning` item without a summary.
-- **Mixed formats**: `state` mixes formats, such as a Responses `input_text` part in an Anthropic conversation or Chat Completions `tool_calls` on a Responses message. raven-1 rejects the request rather than silently dropping the mismatched block or field.
-- **Invalid message**: A message does not match its format, such as a Chat Completions `tool` message without `tool_call_id`.
-
-The error's `detail` starts with the acceptance rule for every format, then lists up to 10 failures, each with its location in `state`.
-
-## Format reference
-
-Each format section lists the fields raven-1 reads and the evidence source fields it returns. For which format raven-1 picks, see [Format detection](#format-detection).
 
 ### LangSmith trajectory format
 
@@ -264,6 +229,37 @@ Send a Harbor [Agent Trajectory Interchange Format](https://github.com/harbor-fr
 | `observation.results`, each with `source_call_id` and `content` | One tool result message per result |
 
 Each step becomes one message, followed by one tool message per observation result. Other fields, such as metrics, `extra`, and nested subagent trajectories, are ignored, so subagent trajectories are not analyzed. Evidence source paths start with `"steps"` and the step index, such as `["steps", 1, "observation", "results", 0, "content"]`. A non-string tool argument is cited by path alone, without offsets.
+
+## Format detection
+
+raven-1 checks the shape of `state` in the following order and uses the first match:
+
+1. **ATIF**: An object with `steps` and no `messages`.
+1. **LangSmith trajectory format**: Any message has a `human`, `ai`, or `unknown` role.
+1. **Anthropic Messages**: An object with a top-level `system` whose messages all have the `user` or `assistant` role. A content block that only Anthropic uses also matches: `tool_use`, `tool_result`, `thinking`, `redacted_thinking`, `document`, `search_result`, `container_upload`, `compaction`, any other `*_tool_use` or `*_tool_result` block, an `image` block with a `source`, or a `text` block in a message whose `type` is `message`. A list that contains a Responses-only item, such as `function_call`, skips this check.
+1. **OpenAI Responses**: An object with `input` and no `messages`. An item type that only Responses uses also matches: `message`, `reasoning`, `function_call`, `function_call_output`, `function_call_result`, `custom_tool_call`, or `custom_tool_call_output`. So does a content part that only Responses uses: `input_text`, `output_text`, `input_image`, or `input_file`.
+1. **OpenAI Chat Completions**: Anything else.
+
+A plain-text conversation of `user` and `assistant` messages matches no specific format, so it is read as Chat Completions. An Anthropic or Responses conversation of plain text is analyzed the same way.
+
+A request fails with a `422` in the following cases:
+
+- **Not a trajectory**: `state` is a bare string.
+- **Nothing to analyze**: The trajectory has no content raven-1 can read, such as only a Responses `reasoning` item without a summary.
+- **Mixed formats**: `state` mixes formats, such as a Responses `input_text` part in an Anthropic conversation or Chat Completions `tool_calls` on a Responses message. raven-1 rejects the request rather than silently dropping the mismatched block or field.
+- **Invalid message**: A message does not match its format, such as a Chat Completions `tool` message without `tool_call_id`.
+
+The error's `detail` starts with the acceptance rule for every format, then lists up to 10 failures, each with its location in `state`.
+
+## How raven-1 reads a trajectory
+
+Whatever the format, raven-1 reads up to about 16,000 tokens of each trajectory. For a longer trajectory, LangSmith selects what to keep. raven-1 reads the following:
+
+- **System prompt**: The first system message, such as a Chat Completions `system` or `developer` message, a Responses `instructions` field, or an Anthropic top-level `system`. A system prompt of up to 1,500 characters is shown in full. A longer one is cut to the passages most relevant to your questions. Later system messages are dropped.
+- **Conversation**: User messages, agent text and reasoning, tool calls with their arguments, and tool results, in order. A new turn starts at each user message.
+- **Truncation markers**: When the trajectory does not fit, long items are cut in the middle with a `[… N tokens cut …]` marker, and skipped messages are replaced with a `[… N messages omitted …]` marker.
+
+raven-1 currently answers from text only. Images, audio, and files in the trajectory reach raven-1's inference service, which replaces them with short text placeholders, such as `[image]`, or drops them before the model reads the trajectory. raven-1 does not read tool schemas, model settings, or any field that the [format sections](#supported-trajectory-formats) do not list. Evidence can cite only text that raven-1 reads, so an answer about a dropped or cut passage has no evidence.
 
 ## Limits
 
