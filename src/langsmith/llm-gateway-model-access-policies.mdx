@@ -10,8 +10,10 @@ import LLMGatewayBetaNote from '/snippets/langsmith/llm-gateway-beta-note.mdx';
 A model access policy defines which providers and models are permitted through the [LLM Gateway](/langsmith/llm-gateway). The gateway blocks requests for providers or models the policy does not include, returning a `403` response with a body that names the blocking policy:
 
 ```json
-{"error":{"code":null,"message":"request blocked by gateway policies: <POLICY_NAME>","param":null,"type":"permission_error"}}
+{"type":"error","error":{"message":"request blocked by gateway policies: <POLICY_NAME>"}}
 ```
+
+When the client and the model use different API formats, such as a Chat Completions request for an Anthropic model, the gateway returns the error in the client's format. An OpenAI-format client receives an `error` object with `type` set to `permission_error`.
 
 If no policy applies, all providers and models are available.
 
@@ -43,9 +45,18 @@ A model access policy lists one or more providers, each with an access mode:
 - **Selected models**: Only the models you specify are permitted. At least one model is required.
 
 Under **Selected models**, the gateway also blocks a request whose model it cannot read, such as a request with no `model` field, a `model` that is not a string, or a `model` field sent twice.
+
 ### Allow saved model configurations
 
-Requests that call a saved [model configuration](/langsmith/llm-gateway-model-configurations) through a `custom/<name>` model ID or a fallback chain are blocked unless the policy lists the **Model configurations** provider. This provider uses the same two access modes, but **Selected** takes configuration names, matched exactly, instead of model IDs. Names resolve in the workspace of the calling API key, so one entry on an organization-level policy applies to each workspace's own configurations.
+A request that calls a saved [model configuration](/langsmith/llm-gateway-model-configurations) as `custom/<name>`, or a route that falls back to one, is blocked unless the policy lists the **Model configurations** provider. This provider uses the same two access modes, but **Selected** takes configuration names, matched exactly, instead of model IDs. Names resolve in the workspace of the calling API key, so one entry on an organization-level policy applies to each workspace's own configurations.
+
+### Check routed models
+
+When a request matches a [model route](/langsmith/llm-gateway-fallbacks), the gateway checks each model it calls against model access policies:
+
+- **Requested model**: The gateway checks the model ID in the request before it calls any model. If a policy blocks it, the request fails with `403` and no fallback runs.
+- **Model aliases**: The gateway does not check the `alias/<name>` ID itself. Model access policies have no entry for aliases.
+- **Route models**: Each fallback or weighted model is checked when the gateway calls it. A provider model needs its provider in the policy, and a saved model configuration needs the **Model configurations** provider. A blocked model returns `403` to the route, which moves on to the next model only if `403` is one of the route's [fallback triggers](/langsmith/llm-gateway-fallbacks#chain-components). Otherwise, the client receives the `403`.
 
 ## Create a model access policy
 
