@@ -15,7 +15,7 @@ raven-1 is in **[beta](/langsmith/release-stages)**. raven-1 is free until Janua
 
 ## Choose where to call raven-1
 
-Both routes reach the same model, accept the same trajectory formats and questions, and return the same answers and evidence:
+Both routes reach the same model and accept the same trajectory formats and questions:
 
 | | LangSmith LLM Gateway | OpenRouter |
 |---|---|---|
@@ -268,7 +268,15 @@ console.log(JSON.stringify(result.answers, null, 2));
 
 </CodeGroup>
 
-OpenRouter returns the same answers and evidence as the LLM Gateway, described in [Read the response](#read-the-response). It adds its own fields, such as `id`, `provider`, and its own `usage` accounting. See OpenRouter's [Decisions API schema reference](https://openrouter.ai/docs/guides/features/decisions-schema).
+OpenRouter returns the same answers and evidence as the LLM Gateway, described in [Read the response](#read-the-response), with one difference in evidence sources. It also adds its own fields, such as `id`, `provider`, and its own `usage` accounting. See OpenRouter's [Decisions API schema reference](https://openrouter.ai/docs/guides/features/decisions-schema).
+
+For the [LangSmith trajectory format](#langsmith-trajectory-format), OpenRouter rewrites each evidence source for compatibility with its SDKs:
+
+- **String content**: `{"message": 3, "block": null, ...}` becomes `{"message": 3, "path": ["content"], ...}`, with the same offsets.
+- **Tool call**: `"content"` and the block index are prepended to the source's `path`, such as `["content", 0, "args", "destination"]`.
+- **Content block with offsets and no `path`**: The source is unchanged.
+
+OpenRouter also returns the original sources in each passage's `native_sources` field. Sources for the other formats are not rewritten.
 
 ## Write questions
 
@@ -301,7 +309,7 @@ For every format except the LangSmith trajectory format, each source has a `path
 
 Only sources that point at text have `start` and `end`. They are half-open Unicode code point offsets into the original string, so they can differ from JavaScript string indices for characters such as emoji. A source without them cites the whole value, such as a media part or a non-string tool argument.
 
-Sources for the LangSmith trajectory format use `message` and `block` instead. See [LangSmith trajectory format](#langsmith-trajectory-format). Each [format section](#supported-trajectory-formats) gives example paths.
+Sources for the LangSmith trajectory format use `message` and `block` instead. See [LangSmith trajectory format](#langsmith-trajectory-format). OpenRouter rewrites these sources, as described in [Call raven-1 through OpenRouter](#call-raven-1-through-openrouter). Each [format section](#supported-trajectory-formats) gives example paths.
 
 In an LLM Gateway response, `usage.input_tokens` is the billable input token count, `usage.input_token_details.total_tokens` is the unadjusted count, and `usage.output_tokens` is always 0. See [Limits](#limits) for how billable tokens are counted.
 
