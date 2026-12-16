@@ -5,7 +5,7 @@ tag: Beta
 description: Call raven-1, LangChain's trajectory model, through the LangSmith LLM Gateway or OpenRouter, and send trajectories in any format it accepts.
 ---
 
-**raven-1** is LangChain's trajectory model. Given an agent [trajectory](/langsmith/observability-concepts#trajectories) and typed questions, it returns an answer to each question, with evidence quoted from the trajectory. You can call raven-1 directly through the [LangSmith LLM Gateway](/langsmith/llm-gateway) or [OpenRouter](https://openrouter.ai) and send it trajectories yourself. A direct call accepts trajectories in five formats, so you can usually send your agent's trajectory without converting it.
+**raven-1** is LangChain's trajectory model. Given an agent [trajectory](/langsmith/observability-concepts#trajectories) and typed questions, it returns an answer to each question, with evidence quoted from the trajectory. You can call raven-1 directly through the [LangSmith LLM Gateway](/langsmith/llm-gateway) or [OpenRouter](https://openrouter.ai) and send it trajectories yourself. A direct call accepts the [LangSmith trajectory format](#langsmith-trajectory-format) and four other formats: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and ATIF. You can usually send your agent's trajectory without converting it.
 
 A direct call is different from a [trajectory model evaluator](/langsmith/online-evaluations-trajectory-model), which you create in the LangSmith UI or with the LangSmith API and SDKs. An evaluator reads each thread's trajectory from LangSmith and sends it to raven-1 in the [LangSmith trajectory format](#langsmith-trajectory-format) for you, so you never send it a trajectory or choose a format. Use a direct call to score trajectories you send yourself, including trajectories that are not stored in LangSmith.
 
@@ -22,16 +22,15 @@ raven-1 is zero data retention (ZDR) compliant. The infrastructure that runs rav
 
 ## Choose where to call raven-1
 
-Both routes reach the same model and accept the same trajectory formats and questions:
+Both routes reach the same model, accept the same trajectory formats and questions, and return the same answers and evidence:
 
 | | LangSmith LLM Gateway | OpenRouter |
 |---|---|---|
-| Endpoint | `https://gateway.smith.langchain.com/v1/systemone` | `https://openrouter.ai/api/alpha/decisions` |
+| Endpoint | `https://gateway.smith.langchain.com/v1/systemone` | `https://openrouter.ai/api/v1/decisions` |
 | Credentials | LangSmith API key and workspace ID | OpenRouter API key |
 | Model ID | `raven-1` | `langchain/raven-1` |
 | Access | Your organization needs raven-1 beta access, and an admin must turn on raven-1 | An OpenRouter account |
 | Billing | Your LangSmith organization | Your OpenRouter account |
-| Response | System One answers, with evidence | OpenRouter [Decisions API](https://openrouter.ai/docs/guides/features/decisions-schema) answers |
 
 ## Call raven-1 through the LLM Gateway
 
@@ -69,9 +68,48 @@ curl https://gateway.smith.langchain.com/v1/systemone \
   }'
 ```
 
-### Read the response
+## Call raven-1 through OpenRouter
 
-The response holds `model`, `answers`, and `usage`. `answers` maps each question ID from your request to its answer:
+OpenRouter serves raven-1 through its [Decisions API](https://openrouter.ai/docs/guides/features/decisions). Send `model`, `state`, and `questions` to the `/api/v1/decisions` endpoint with your OpenRouter API key. `state` and `questions` take the same values as an LLM Gateway call. You do not need a LangSmith account.
+
+The following request sends the same trajectory through OpenRouter. Set `OPENROUTER_API_KEY` to your OpenRouter API key:
+
+```bash
+curl https://openrouter.ai/api/v1/decisions \
+  -H "Authorization: Bearer $OPENROUTER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "langchain/raven-1",
+    "state": [
+      {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+      {"role": "ai", "content": [{"type": "tool_call", "id": "call_1", "name": "search_flights", "args": {"destination": "LIS"}}]},
+      {"role": "tool", "name": "search_flights", "tool_call_id": "call_1", "content": "No seats available on Friday."},
+      {"role": "ai", "content": "There are no seats available on that flight."}
+    ],
+    "questions": {
+      "satisfaction": {
+        "type": "noul",
+        "instructions": "Is the user satisfied?"
+      }
+    }
+  }'
+```
+
+OpenRouter returns the same answers and evidence as the LLM Gateway, described in [Read the response](#read-the-response). It adds its own fields, such as `id`, `provider`, and its own `usage` accounting. See OpenRouter's [Decisions API schema reference](https://openrouter.ai/docs/guides/features/decisions-schema).
+
+## Write questions
+
+A direct call takes 1 to 10 questions, keyed by question ID. Each question takes `type`, `instructions`, and `criteria`. `criteria` replaces the `yes`, `no`, `options`, and `levels` fields used when [creating an evaluator](/langsmith/online-evaluations-trajectory-model#create-the-evaluator-with-the-api-or-sdks):
+
+| Type | Field when creating an evaluator | `criteria` in a direct call |
+|------|----------------------------------|-----------------------------|
+| `noul` | `yes` and `no` | Optional. An object with `true` and `false` descriptions. |
+| `choice` | `options` | Required. An object that maps 2 to 16 option names to their descriptions. |
+| `score` | `levels` | Required. A list of 2 to 16 level descriptions, lowest first. Each level's score is its position in the list. |
+
+## Read the response
+
+Both routes return the same `answers`. `answers` maps each question ID from your request to its answer:
 
 - **`noul`**: `noul`, the probability that the answer is true.
 - **`choice`**: `choice`, the most probable option, with `probabilities` for each option and `confidence`.
@@ -92,46 +130,7 @@ Only sources that point at text have `start` and `end`. They are half-open Unico
 
 Sources for the LangSmith trajectory format use `message` and `block` instead. See [LangSmith trajectory format](#langsmith-trajectory-format). Each [format section](#format-reference) gives example paths.
 
-In `usage`, `input_tokens` is the billable input token count, `input_token_details.total_tokens` is the unadjusted count, and `output_tokens` is always 0. See [Limits](#limits) for how billable tokens are counted.
-
-## Call raven-1 through OpenRouter
-
-OpenRouter serves raven-1 through its [Decisions API](https://openrouter.ai/docs/guides/features/decisions). Send `model`, `state`, and `questions` to the `/api/alpha/decisions` endpoint with your OpenRouter API key. `state` and `questions` take the same values as an LLM Gateway call. You do not need a LangSmith account.
-
-The following request sends the same trajectory through OpenRouter. Set `OPENROUTER_API_KEY` to your OpenRouter API key:
-
-```bash
-curl https://openrouter.ai/api/alpha/decisions \
-  -H "Authorization: Bearer $OPENROUTER_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "langchain/raven-1",
-    "state": [
-      {"role": "human", "content": "Book a flight to Lisbon on Friday."},
-      {"role": "ai", "content": [{"type": "tool_call", "id": "call_1", "name": "search_flights", "args": {"destination": "LIS"}}]},
-      {"role": "tool", "name": "search_flights", "tool_call_id": "call_1", "content": "No seats available on Friday."},
-      {"role": "ai", "content": "There are no seats available on that flight."}
-    ],
-    "questions": {
-      "satisfaction": {
-        "type": "noul",
-        "instructions": "Is the user satisfied?"
-      }
-    }
-  }'
-```
-
-OpenRouter returns answers in its Decisions API response format. For the response fields, see OpenRouter's [Decisions API schema reference](https://openrouter.ai/docs/guides/features/decisions-schema). OpenRouter's Decisions API is in alpha, so its request and response shape may change.
-
-## Write questions
-
-A direct call takes 1 to 10 questions, keyed by question ID. Each question takes `type`, `instructions`, and `criteria`. `criteria` replaces the `yes`, `no`, `options`, and `levels` fields used when [creating an evaluator](/langsmith/online-evaluations-trajectory-model#create-the-evaluator-with-the-api-or-sdks):
-
-| Type | Field when creating an evaluator | `criteria` in a direct call |
-|------|----------------------------------|-----------------------------|
-| `noul` | `yes` and `no` | Optional. An object with `true` and `false` descriptions. |
-| `choice` | `options` | Required. An object that maps 2 to 16 option names to their descriptions. |
-| `score` | `levels` | Required. A list of 2 to 16 level descriptions, lowest first. Each level's score is its position in the list. |
+In an LLM Gateway response, `usage.input_tokens` is the billable input token count, `usage.input_token_details.total_tokens` is the unadjusted count, and `usage.output_tokens` is always 0. See [Limits](#limits) for how billable tokens are counted.
 
 ## Supported trajectory formats
 
