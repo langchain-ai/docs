@@ -7,18 +7,20 @@ import LLMGatewayBetaNote from '/snippets/langsmith/llm-gateway-beta-note.mdx';
 
 <LLMGatewayBetaNote />
 
-A rate limit policy restricts how many **requests** or **tokens** a subject can consume through the [LLM Gateway](/langsmith/llm-gateway) in a short rolling time window. The gateway enforces the limit in real time and blocks any request that would push the subject past it, returning a `429` response with a `Retry-After` header and a body that names the blocking policy:
+A rate limit policy restricts how many **requests** or **tokens** a subject can consume through the [LLM Gateway](/langsmith/llm-gateway) in a fixed time window of one minute or one hour. The gateway enforces the limit in real time and blocks any request that would push the subject past it. A blocked request returns a `429` response with a `Retry-After` header and a body that names the blocking policy:
 
 ```json
 {"type":"error","error":{"message":"request blocked by gateway policies: <POLICY_NAME>"}}
 ```
 
-The `Retry-After` value is the number of seconds until the current window resets. Clients should honor this header and back off before retrying.
+Windows start at the top of each UTC minute or hour. The `Retry-After` value is the number of seconds until the current window resets. When a request exceeds several limits, it is the longest of their waits. Clients should honor this header and back off before retrying.
 
-A blocked request never reaches the provider, so it does not trigger a [fallback chain](/langsmith/llm-gateway-fallbacks), even though `429` is a default fallback trigger.
+A request counts toward a `requests` limit even when the gateway blocks it, so clients that retry without waiting stay blocked until the window resets. Token usage is recorded after a request completes. The request that crosses a `tokens` limit still succeeds, and later requests in the window are blocked.
+
+A blocked request never reaches the provider, so it does not trigger a [fallback chain](/langsmith/llm-gateway-fallbacks), even though `429` is a default fallback trigger. When a chain does run, the gateway checks rate limits again for each fallback attempt, and each attempt counts as a request. A fallback that a rate limit blocks returns `429` to the chain, which moves on to the next model if `429` is one of the chain's triggers, as it is by default.
 
 <Tip>
-Rate limit policies and [spend cap policies](/langsmith/llm-gateway-spend-policies) are complementary and can be applied together: spend caps for cost control, rate limits for throughput and traffic control.
+Rate limit policies and [spend policies](/langsmith/llm-gateway-spend-policies) are complementary and can be applied together: spend caps for cost control, rate limits for throughput and traffic control.
 </Tip>
 
 ## Policy dimensions
@@ -27,7 +29,7 @@ Rate limit policies are evaluated for every incoming request.
 
 | Subject | What it limits | Example |
 | --- | --- | --- |
-| **Organization** | Requests or tokens across all workspaces in the org | "The entire org cannot send more than 5,000 requests per minute" |
+| **Organization** | Requests or tokens across all workspaces in the organization | "The entire organization cannot send more than 5,000 requests per minute" |
 | **User group** | Combined requests or tokens from members of a [user group](/langsmith/user-groups) | Members share the group's request or token allowance |
 | **Workspace** | Requests or tokens within a single [workspace](/langsmith/administration-overview#workspaces) or group of workspaces | "The R&D workspace cannot exceed 1,000,000 tokens per hour" |
 | **User** | Requests or tokens from a single user or group of users (resolved from the API key's identity) | "No individual developer can send more than 100 requests per minute" |
@@ -82,4 +84,5 @@ A rate limit policy can also carry a condition on a custom request header, so tr
 
 - [Spend policies](/langsmith/llm-gateway-spend-policies): set cost caps alongside rate limits.
 - [Header-based policies](/langsmith/llm-gateway-header-policies): split a limit by a custom request header so each header value gets its own allowance.
-- [Data policies](/langsmith/llm-gateway-data-policy): add data policies.
+- [Model access policies](/langsmith/llm-gateway-model-access-policies): control which providers and models each subject can call.
+- [Data policies](/langsmith/llm-gateway-data-policy): redact sensitive data and control trace content.
