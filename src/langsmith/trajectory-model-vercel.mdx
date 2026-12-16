@@ -5,26 +5,62 @@ tag: Beta
 description: Call raven-1, LangChain's trajectory model, through Vercel AI Gateway.
 ---
 
-**raven-1** is LangChain's trajectory model. It answers typed questions about an agent [trajectory](/langsmith/observability-concepts#trajectories). Use [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) to call raven-1 from your application with Vercel credentials.
+**raven-1** is LangChain's trajectory model. Given an agent [trajectory](/langsmith/observability-concepts#trajectories), it answers yes/no, multiple-choice, and score questions. It can identify evidence in the messages and tool calls behind an answer. Use [Vercel AI Gateway](https://vercel.com/docs/ai-gateway) to call raven-1 with Vercel credentials instead of a LangSmith API key.
 
 ## Before you begin
 
-[Create an AI Gateway API key](https://vercel.com/docs/ai-gateway/authentication-and-byok) and set it as `AI_GATEWAY_API_KEY`. On Vercel, you can also use [OIDC authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok/oidc).
+[Create a Vercel AI Gateway API key](https://vercel.com/docs/ai-gateway/authentication-and-byok) and set it as `AI_GATEWAY_API_KEY`. On Vercel deployments, you can also use [OIDC authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok/oidc).
+
+<Note>
+The `experimental_decide` function requires version 7.0.128 or later of the `ai` package. See [Vercel AI SDK setup](https://vercel.com/docs/ai-gateway/sdks-and-apis/ai-sdk#installation).
+</Note>
 
 ## Send a request
 
-To call raven-1 with the [Vercel AI SDK](https://vercel.com/docs/ai-gateway/sdks-and-apis/ai-sdk):
+Pass `langchain/raven-1` as `model`, the content to evaluate as `state`, and a keyed object as `questions`. The following example from the [raven-1 model listing](https://vercel.com/ai-gateway/models/langchain/raven-1) checks whether a support agent issued a refund:
 
-1. Use `experimental_decide` from the `ai` package, version 7.0.128 or later.
-1. Set `model` to `langchain/raven-1` and pass the content to evaluate as `state`.
-1. Use `questions` to define the checks. For example, a `boolean` question can ask whether an agent issued a refund.
-1. Read the answer in `result.answers` under the key you used in `questions`.
+```typescript
+import { experimental_decide as decide } from 'ai';
 
-For a runnable example, see the [raven-1 model listing](https://vercel.com/ai-gateway/models/langchain/raven-1). For an HTTP client, see Vercel's [OpenAI-compatible Decisions API](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions) at `https://ai-gateway.vercel.sh/v1/decisions`. Its request and response schemas differ from the AI SDK's.
+const result = await decide({
+  model: 'langchain/raven-1',
+  state: 'The support agent issued a full refund to the customer.',
+  questions: {
+    refunded: {
+      type: 'boolean',
+      instructions: 'Was a refund issued?',
+    },
+  },
+});
+
+console.log(result.answers.refunded);
+```
+
+For an HTTP client, send a `POST` request to `https://ai-gateway.vercel.sh/v1/decisions` with a bearer token. Unlike the AI SDK, the [OpenAI-compatible Decisions API](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions) takes the content in `input` and the questions in an array. Use the `predicate` type for a yes/no question on that endpoint.
+
+## Write questions
+
+Each question has an `instructions` field that tells the model what to check. In the AI SDK, set `type` based on the answer you need:
+
+- **`boolean`**: Ask a yes/no question. The answer gives the probability that the answer is yes.
+- **`choice`**: Ask the model to select one option. Provide the option names and descriptions in `criteria`.
+- **`score`**: Ask the model to rate the input on an ordered scale. Provide the scale labels in `criteria`, from lowest to highest.
+
+For examples of each type, see [Vercel's question types](https://vercel.com/docs/ai-gateway/modalities/decision#question-types).
+
+## Read the response
+
+The AI SDK keys `result.answers` by the question IDs you send. In the refund example, `result.answers.refunded` contains the answer, and its `probability` gives the likelihood of a yes answer on a scale from zero to one. The HTTP API instead returns an `answers` array in question order.
+
+## Limits and pricing
+
+Vercel lists a context limit of 5 million tokens for raven-1. Check the model listing for current pricing and availability.
 
 ## Data handling
 
-Vercel AI Gateway does not retain request or response content after a request completes. It logs request metadata, such as the model, token usage, and duration. This policy covers Vercel AI Gateway itself, not the upstream model provider. See [what Vercel AI Gateway logs](https://vercel.com/docs/ai-gateway/faq#what-does-ai-gateway-log-about-my-requests) and the provider terms in the model listing.
+Vercel AI Gateway does not retain request or response content after a request completes. It logs request metadata, such as the model, token usage, and duration. This policy covers Vercel AI Gateway itself, not the upstream model provider. See [what Vercel AI Gateway logs](https://vercel.com/docs/ai-gateway/faq#what-does-ai-gateway-log-about-my-requests).
+
+Use of raven-1 is subject to LangChain's [terms of service](https://www.langchain.com/standard-terms-of-service) and [privacy policy](https://www.langchain.com/privacy-policy).
 
 ## See also
 
