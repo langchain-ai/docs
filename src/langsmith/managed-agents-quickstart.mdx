@@ -1,13 +1,13 @@
 ---
 title: Get started locally
 sidebarTitle: Get started locally
-description: Create and deploy your first managed agent, a persistent team agent in Slack, with the mda CLI.
+description: Create and deploy your first managed agent, a persistent agent that sends you a daily brief in Slack, with the mda CLI.
 ---
 
 import ManagedDeepAgentsPublicBetaNote from '/snippets/langsmith/managed-agents-public-beta-note.mdx';
 import ManagedDeepAgentsPrerequisites from '/snippets/langsmith/managed-agents-prerequisites.mdx';
 
-Create and deploy your first managed agent: a persistent team agent in Slack. Scaffold a project, configure the model and instructions, add memory, a browser, tools, and a background subagent, test in [LangSmith Studio](/langsmith/studio), and deploy with the [`mda` CLI](/langsmith/managed-agents-cli). LangSmith Managed Agents supplies the [Deep Agents harness](/oss/deepagents/overview) and hosted runtime.
+Create and deploy your first managed agent: a persistent agent that sends you a daily brief in Slack, built from your own calendar and email. Scaffold a project, configure the model and instructions, add a schedule tool and [Tool Gateway](/langsmith/tool-gateway) tools, test in [LangSmith Studio](/langsmith/studio), and deploy with the [`mda` CLI](/langsmith/managed-agents-cli). LangSmith Managed Agents supplies the [Deep Agents harness](/oss/deepagents/overview) and hosted runtime.
 
 After this quickstart, explore [LangSmith Managed Agents patterns](/langsmith/managed-agents-patterns) to add Slack watch mode, memory-backed goals, heartbeats, dreaming, adoptable playbooks, or parallel subagents.
 
@@ -17,7 +17,10 @@ After this quickstart, explore [LangSmith Managed Agents patterns](/langsmith/ma
 
 <ManagedDeepAgentsPrerequisites />
 
-To deploy to Slack, you also need a Slack workspace where you can install apps.
+You also need:
+
+- A LangSmith Plus or Enterprise plan, for [Tool Gateway](/langsmith/tool-gateway). The agent reads your apps through it.
+- A Slack workspace where you can install apps. The agent posts each brief there.
 
 ## Add the `langchain-managed-deep-agents` skill
 
@@ -172,71 +175,25 @@ Open `instructions.md` and describe how the agent should behave:
 ```markdown instructions.md
 # Persistent Agent
 
-You are a work assistant that a team shares in Slack. Each person's goals,
-memory, and logins are their own.
+You send each person a short daily brief in Slack, built from their own apps.
 
-- Keep replies short and lead with the answer.
-- Save each person's preferences and decisions in /memories/user/, and check
-  there before you ask them something again.
-- Use your Tool Gateway tools for people's apps, such as Gmail, Calendar, or
-  Linear. Use the browser only for what those tools don't cover.
-- Hand research and other long tasks to the researcher subagent so you can
-  keep talking, then report what it found.
-- When someone asks for recurring work, such as a morning brief, create a
-  schedule with the schedule tool.
-- Before you send, buy, book, or delete anything, say what you will do and
-  wait for a yes.
+- When someone asks for a brief or other recurring work, create it with the
+  schedule tool, using a cron and their timezone. Ask for their timezone if you
+  don't know it.
+- Use your Tool Gateway tools to read their calendar, email, and other apps.
+  Search those tools before you say you can't do something.
+- Keep each brief short and lead with what needs attention today.
+- Use list_schedules and cancel_schedule when someone wants to see or stop a
+  brief.
 ```
 
 When you deploy, Managed Agents syncs these instructions to [LangSmith Context Hub](/langsmith/managed-agents-context-hub), where you can update them without redeploying the agent.
 
   </Step>
 
-  <Step title="Add memory and a browser" id="add-memory-and-browser">
+  <Step title="Add a scheduler and tool connectors" id="add-scheduler-and-tools">
 
-Create a memory file at the project root. A user layer gives each person their own memory at `/memories/user/`:
-
-:::python
-```python memory.py
-from managed_deepagents import MemoryLayer, define_memory
-
-memory = define_memory(user=MemoryLayer())
-```
-:::
-
-:::js
-```ts memory.ts
-import { defineMemory, memoryLayer } from "managed-deepagents";
-
-export const memory = defineMemory({ user: memoryLayer() });
-```
-:::
-
-In Slack, the agent uses a person's memory in direct messages with them. Under `mda dev`, Studio gets your own user memory. For layers and policies, see [Memory](/langsmith/managed-agents-memory).
-
-Then declare a browser at the project root. With user scope, each person gets their own browser, so a website login carries across their conversations:
-
-:::python
-```python browser.py
-from managed_deepagents import define_browser
-
-browser = define_browser(scope="user", idle_ttl_seconds=600)
-```
-:::
-
-:::js
-```ts browser.ts
-import { defineBrowser } from "managed-deepagents";
-
-export const browser = defineBrowser({ scope: "user", idleTtlSeconds: 600 });
-```
-:::
-
-  </Step>
-
-  <Step title="Add tools and a background subagent" id="add-tools-and-subagent">
-
-Create a `schedule` tool that lets the agent schedule recurring work for the person it is talking to. When someone asks in Slack, the schedule posts each run back to that conversation.
+Create schedule tools with the runtime schedules API. Each schedule belongs to the person who asked for it, runs on a cron in their timezone, and posts each run as a new message in their conversation.
 
 :::python
 Create the `tools` package and its schedules module:
@@ -245,64 +202,107 @@ Create the `tools` package and its schedules module:
 mkdir tools && touch tools/__init__.py tools/schedules.py
 ```
 
-Add the tool to `tools/schedules.py`:
-:::
+Add the tools to `tools/schedules.py`:
 
-:::js
-Create a `tools` directory and add the tool to `tools/schedules.ts`:
-:::
-
-:::python
 ```python tools/schedules.py
 from langchain.tools import tool
 from managed_deepagents import ManagedDeepAgentRuntime
 
+ME = {"type": "user"}
+
 
 @tool
 async def schedule(
-    prompt: str, cron: str, runtime: ManagedDeepAgentRuntime, timezone: str = "UTC"
+    task: str, cron: str, runtime: ManagedDeepAgentRuntime, tz: str = "UTC"
 ) -> str:
-    """Run a prompt for the current user on a cron schedule."""
-    item = await runtime.schedules.create(
-        owner={"type": "user"},
-        cron=cron,
-        timezone=timezone,
-        prompt=prompt,
-    )
+    """Run a task for the current user on a cron schedule, such as a daily brief.
+
+    task: what to do on each run, written to stand on its own.
+    cron: 5-field cron, such as "0 8 * * 1-5" for weekdays at 8am.
+    tz: the person's IANA timezone, such as America/New_York.
+    """
+    item = await runtime.schedules.create(owner=ME, cron=cron, timezone=tz, prompt=task)
     return f"Created schedule {item['id']}."
+
+
+@tool
+async def list_schedules(runtime: ManagedDeepAgentRuntime) -> str:
+    """List the current user's schedules."""
+    page = await runtime.schedules.list(owner=ME)
+    lines = [f"{s['id']}: {s['cron']} {s.get('prompt', '')}" for s in page["items"]]
+    return "\n".join(lines) or "No schedules."
+
+
+@tool
+async def cancel_schedule(schedule_id: str, runtime: ManagedDeepAgentRuntime) -> str:
+    """Cancel one of the current user's schedules by its ID."""
+    await runtime.schedules.delete(schedule_id, owner=ME)
+    return "Cancelled."
 ```
 :::
 
 :::js
+Create a `tools` directory and add the tools to `tools/schedules.ts`:
+
 ```ts tools/schedules.ts
 import { tool } from "langchain";
 import { z } from "zod";
 import type { ManagedDeepAgentRuntime } from "managed-deepagents";
 
+const me = { type: "user" } as const;
+
 export const schedule = tool(
-  async ({ prompt, cron, timezone }, runtime: ManagedDeepAgentRuntime) => {
+  async ({ task, cron, tz }, runtime: ManagedDeepAgentRuntime) => {
     const item = await runtime.schedules!.create({
-      owner: { type: "user" },
+      owner: me,
       cron,
-      timezone,
-      prompt,
+      timezone: tz,
+      prompt: task,
     });
     return `Created schedule ${item.id}.`;
   },
   {
     name: "schedule",
-    description: "Run a prompt for the current user on a cron schedule.",
+    description: "Run a task for the current user on a cron schedule, such as a daily brief.",
     schema: z.object({
-      prompt: z.string(),
-      cron: z.string(),
-      timezone: z.string().default("UTC"),
+      task: z.string().describe("What to do on each run, written to stand on its own."),
+      cron: z.string().describe('5-field cron, such as "0 8 * * 1-5" for weekdays at 8am.'),
+      tz: z
+        .string()
+        .default("UTC")
+        .describe("The person's IANA timezone, such as America/New_York."),
     }),
+  },
+);
+
+export const listSchedules = tool(
+  async (_input, runtime: ManagedDeepAgentRuntime) => {
+    const page = await runtime.schedules!.list({ owner: me });
+    const lines = page.items.map((item) => `${item.id}: ${item.cron} ${item.prompt ?? ""}`);
+    return lines.join("\n") || "No schedules.";
+  },
+  {
+    name: "list_schedules",
+    description: "List the current user's schedules.",
+    schema: z.object({}),
+  },
+);
+
+export const cancelSchedule = tool(
+  async ({ scheduleId }, runtime: ManagedDeepAgentRuntime) => {
+    await runtime.schedules!.delete(scheduleId, { owner: me });
+    return "Cancelled.";
+  },
+  {
+    name: "cancel_schedule",
+    description: "Cancel one of the current user's schedules by its ID.",
+    schema: z.object({ scheduleId: z.string() }),
   },
 );
 ```
 :::
 
-Then give the agent [Tool Gateway](/langsmith/tool-gateway) tools. The [me kit](/langsmith/tool-gateway-tool-kits#use-the-me-kit) serves every tool each person can use, such as Gmail, GitHub, or Linear, and runs each call with that person's own connected account:
+Then connect the agent to [Tool Gateway](/langsmith/tool-gateway). The [me kit](/langsmith/tool-gateway-tool-kits#use-the-me-kit) serves every tool each person can use, such as Gmail, Google Calendar, or Linear, and runs each call with that person's own connected account:
 
 :::python
 ```python tools/mcp.py
@@ -338,28 +338,20 @@ export const mcp = defineMcp({
 ```
 :::
 
-Tool Gateway is available on Plus and Enterprise plans. On other plans, the agent starts without these tools, because a load error does not stop it. Outside the GCP US region, use your region's LangSmith API URL in `url`. For saved kits and profiles, see [Use Tool Gateway tools](/langsmith/managed-agents-mcp-connectors#use-tool-gateway-tools).
+Outside the GCP US region, use your region's LangSmith API URL in `url`. For saved kits and profiles, see [Use Tool Gateway tools](/langsmith/managed-agents-mcp-connectors#use-tool-gateway-tools).
 
-Then add the tool and an async `researcher` subagent to the agent. An async subagent runs on its own thread while the agent keeps talking, and reports back when it finishes:
+Finally, add the schedule tools to the agent:
 
 :::python
 ```python agent.py
 from managed_deepagents import define_deep_agent
 
-from tools.schedules import schedule
+from tools.schedules import cancel_schedule, list_schedules, schedule
 
 agent = define_deep_agent(
     name="persistent-agent",
     model="langsmith:moonshotai/kimi-k3",  # keep the model you chose
-    tools=[schedule],
-    subagents=[
-        {
-            "name": "researcher",
-            "description": "Investigates one question in depth in the background.",
-            "system_prompt": "Answer the question you are given. Check sources rather than guessing, and cite them.",
-            "async": True,
-        },
-    ],
+    tools=[schedule, list_schedules, cancel_schedule],
 )
 ```
 :::
@@ -368,25 +360,17 @@ agent = define_deep_agent(
 ```ts agent.ts
 import { defineDeepAgent } from "managed-deepagents";
 
-import { schedule } from "./tools/schedules";
+import { cancelSchedule, listSchedules, schedule } from "./tools/schedules";
 
 export const agent = defineDeepAgent({
   name: "persistent-agent",
   model: "langsmith:moonshotai/kimi-k3", // keep the model you chose
-  tools: [schedule],
-  subagents: [
-    {
-      name: "researcher",
-      description: "Investigates one question in depth in the background.",
-      systemPrompt: "Answer the question you are given. Check sources rather than guessing, and cite them.",
-      async: true,
-    },
-  ],
+  tools: [schedule, listSchedules, cancelSchedule],
 });
 ```
 :::
 
-Replace the generated `agent.py` or `agent.ts` with this definition. If you chose another model, keep your own `model`. The agent name is also the default deployment name. For more options, see [Subagents](/langsmith/managed-agents-subagents) and [Create schedules at runtime](/langsmith/managed-agents-schedules#create-schedules-at-runtime).
+The agent loads the Tool Gateway tools from `tools/mcp` on its own, so they do not go in `tools`. For more options, see [Create schedules at runtime](/langsmith/managed-agents-schedules#create-schedules-at-runtime) and [Tools](/langsmith/managed-agents-tools).
 
   </Step>
 
@@ -425,23 +409,17 @@ uv run mda dev
 In Studio, send:
 
 ```txt wrap
-Remember that I prefer answers as three short bullet points.
+What's on my calendar today?
 ```
 
-Then start a new thread and send:
-
-```txt wrap
-Look into the main announcements from the latest LangChain release in the background, and tell me when you are done.
-```
-
-The agent should start the `researcher` subagent and keep the conversation open, then reply with three bullet points that cite sources.
+The agent searches its Tool Gateway tools for a calendar tool and calls it. The first time, the call returns a sign-in link instead: open it, connect your account, and ask again. Connect your email the same way. If your workspace has no calendar or email server in Tool Gateway, see [Add MCP servers to Tool Gateway](/langsmith/tool-gateway-servers).
 
 Tracing results in errors until you register the agent. For details, see [Trace local runs](/langsmith/managed-agents-local-development#trace-local-runs).
   </Step>
 
-  <Step title="Add Slack (optional)" id="add-slack">
+  <Step title="Add Slack" id="add-slack">
 
-To use the agent in Slack, add a [Slack channel](/langsmith/managed-agents-channels-slack):
+The agent posts each brief in Slack. Add a [Slack channel](/langsmith/managed-agents-channels-slack):
 
 :::python
 ```bash
@@ -465,7 +443,9 @@ uv run mda channels init slack
 </CodeGroup>
 :::
 
-The command adds a Slack channel declaration in `channels/`, so the deployed agent answers in Slack without a Slack app manifest or bot tokens. To skip Slack, go to the next step and chat with the deployed agent in Studio instead.
+The command adds a Slack channel declaration in `channels/`, so the deployed agent answers in Slack without a Slack app manifest or bot tokens.
+
+Without Slack, the agent still deploys and you can chat with it in Studio, but each scheduled brief runs in a new thread on the deployment instead of reaching you in Slack.
 
   </Step>
 
@@ -497,21 +477,29 @@ uv run mda deploy
 </CodeGroup>
 :::
 
-If you added Slack, deploy also connects it. If deploy asks how to set up the Slack app, choose the recommended option. Deploy opens Slack in your browser: authorize LangSmith, then install the app. If your Slack workspace requires an admin to approve apps, deploy waits for that approval.
+Deploy also connects Slack. If deploy asks how to set up the Slack app, choose the recommended option. Deploy opens Slack in your browser: authorize LangSmith, then install the app. If your Slack workspace requires an admin to approve apps, deploy waits for that approval.
 
 Managed Agents packages the project and runs it as a hosted deployment on [LangSmith Agent Server](/langsmith/agent-server). When deployment finishes, the CLI prints a **Dashboard** link, where you manage the deployment, and a **Chat in Studio** link, where you test the deployed agent. For deployment options and secrets handling, see [Deploy a Managed Agent](/langsmith/managed-agents-deploy).
 
   </Step>
 
-  <Step title="Message the agent" id="message-the-agent">
+  <Step title="Get your daily brief" id="get-your-daily-brief">
 
-In Slack, open a direct message with the app and send the following. If you skipped Slack, send it from the **Chat in Studio** link instead:
+In Slack, open a direct message with the app and send:
 
 ```txt wrap
-Every weekday at 9am, send me a short brief on LangChain news.
+Every weekday at 8am, send me a brief of today's calendar and anything urgent in my email. My timezone is America/New_York.
 ```
 
-The agent should call the `schedule` tool and confirm the schedule. In Slack, each weekday run posts the brief to this conversation. Memory from `mda dev` stays local, so the deployed agent learns your preferences again. To inspect each run, use [LangSmith observability](/langsmith/observability-quickstart).
+The agent calls the `schedule` tool with a cron and your timezone, then confirms. Each weekday at 8am, the brief posts as a new message in this conversation. You connected your calendar and email in the local test, so the brief can read them. If it needs an app you have not connected, the brief includes a sign-in link instead.
+
+To check or stop your briefs, ask the agent:
+
+```txt wrap
+What briefs do I have? Cancel the daily one.
+```
+
+To inspect each run, use [LangSmith observability](/langsmith/observability-quickstart). To extend the agent, add [memory](/langsmith/managed-agents-memory) so it learns each person's preferences, a [browser](/langsmith/managed-agents-browser-use) for sites without tools, or [subagents](/langsmith/managed-agents-subagents) for longer research.
 
   </Step>
 </Steps>
