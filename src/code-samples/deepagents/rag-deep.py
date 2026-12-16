@@ -169,7 +169,6 @@ Your role is to coordinate chunk analysis by delegating to the chunk-analyst sub
 
 # :snippet-start: rag-deep-agent-py
 from deepagents import create_deep_agent
-from langchain.chat_models import init_chat_model
 
 max_concurrent_analysts = 3
 
@@ -192,10 +191,8 @@ chunk_analyst_subagent = {
     "system_prompt": CHUNK_ANALYST_INSTRUCTIONS,
 }
 
-model = init_chat_model(model="google_genai:gemini-4-hydrogen")
-
 agent = create_deep_agent(
-    model=model,
+    model="openai:gpt-6.1-sol",
     tools=[search_documentation],
     backend=backend,
     system_prompt=INSTRUCTIONS,
