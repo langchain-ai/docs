@@ -1,0 +1,475 @@
+---
+title: Call raven-1 directly
+sidebarTitle: Call raven-1 directly
+tag: Beta
+description: Call raven-1, LangChain's trajectory model, through the LangSmith LLM Gateway or OpenRouter, and send trajectories in any format it accepts.
+---
+
+**raven-1** is LangChain's trajectory model. Given an agent [trajectory](/langsmith/observability-concepts#trajectories) and typed questions, it returns an answer to each question, with evidence quoted from the trajectory. You can call raven-1 directly through the [LangSmith LLM Gateway](/langsmith/llm-gateway) or [OpenRouter](https://openrouter.ai) and send it trajectories yourself. A direct call accepts the [LangSmith trajectory format](#langsmith-trajectory-format) and four other formats: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and ATIF.
+
+A direct call is different from a [trajectory model evaluator](/langsmith/online-evaluations-trajectory-model), which you create in the LangSmith UI or with the LangSmith API and SDKs. An evaluator reads each thread's trajectory from LangSmith and sends it to raven-1 in the [LangSmith trajectory format](#langsmith-trajectory-format) for you, so you never send it a trajectory or choose a format. Use a direct call to score trajectories you send yourself, including trajectories that are not stored in LangSmith.
+
+<Note>
+raven-1 is in **[beta](/langsmith/release-stages)**. raven-1 is free until January 1, 2027, 00:00 UTC. For LangSmith base rates, see [LangSmith pricing](https://www.langchain.com/pricing).
+</Note>
+
+## Choose where to call raven-1
+
+Both routes reach the same model and accept the same trajectory formats and questions:
+
+| | LangSmith LLM Gateway | OpenRouter |
+|---|---|---|
+| Endpoint | `https://gateway.smith.langchain.com/v1/systemone` | `https://openrouter.ai/api/v1/decisions` |
+| Credentials | LangSmith API key and workspace ID | OpenRouter API key |
+| Model ID | `raven-1` | `langchain/raven-1` |
+| Access | Your organization needs raven-1 beta access, and an admin must turn on raven-1 | An OpenRouter account |
+| Billing | Your LangSmith organization | Your OpenRouter account |
+
+## Call raven-1 through the LLM Gateway
+
+Send an HTTP request to the gateway's `/v1/systemone` endpoint, with the trajectory in the request's `state` field and your questions in `questions`.
+
+Direct calls require the following:
+
+- **Beta access**: Your organization must have access to the raven-1 beta.
+- **Organization setting**: An [organization admin](/langsmith/rbac#organization-admin) must [turn on raven-1](/langsmith/online-evaluations-trajectory-model#turn-on-raven-1).
+- **US gateway**: Only the US gateway, `https://gateway.smith.langchain.com`, serves raven-1. [Regional gateways](/langsmith/llm-gateway-how-it-works#use-a-regional-gateway) do not.
+
+Without beta access or the organization setting, the gateway returns a `404` saying the model is not available.
+
+The following request asks raven-1 a question about a trajectory in the LangSmith trajectory format. Set `LANGSMITH_API_KEY` to your LangSmith API key and `LANGSMITH_WORKSPACE_ID` to the ID of your workspace. The Python example uses the `requests` package, and the TypeScript example uses the built-in `fetch`:
+
+<CodeGroup>
+
+```bash cURL
+curl https://gateway.smith.langchain.com/v1/systemone \
+  -H "Authorization: Bearer $LANGSMITH_API_KEY" \
+  -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "raven-1",
+    "state": [
+      {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+      {"role": "ai", "content": [{"type": "tool_call", "id": "call_1", "name": "search_flights", "args": {"destination": "LIS"}}]},
+      {"role": "tool", "name": "search_flights", "tool_call_id": "call_1", "content": "No seats available on Friday."},
+      {"role": "ai", "content": "There are no seats available on that flight."}
+    ],
+    "questions": {
+      "flight_found": {"type": "noul", "instructions": "Did the agent find an available flight?"}
+    }
+  }'
+```
+
+```python Python
+import os
+
+import requests
+
+response = requests.post(
+    "https://gateway.smith.langchain.com/v1/systemone",
+    headers={
+        "Authorization": f"Bearer {os.environ['LANGSMITH_API_KEY']}",
+        "X-Tenant-Id": os.environ["LANGSMITH_WORKSPACE_ID"],
+    },
+    json={
+        "model": "raven-1",
+        "state": [
+            {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+            {
+                "role": "ai",
+                "content": [
+                    {
+                        "type": "tool_call",
+                        "id": "call_1",
+                        "name": "search_flights",
+                        "args": {"destination": "LIS"},
+                    }
+                ],
+            },
+            {
+                "role": "tool",
+                "name": "search_flights",
+                "tool_call_id": "call_1",
+                "content": "No seats available on Friday.",
+            },
+            {"role": "ai", "content": "There are no seats available on that flight."},
+        ],
+        "questions": {
+                  "flight_found": {
+                "type": "noul",
+                "instructions": "Did the agent find an available flight?",
+            },
+        },
+    },
+)
+response.raise_for_status()
+print(response.json()["answers"])
+```
+
+```typescript TypeScript
+const response = await fetch("https://gateway.smith.langchain.com/v1/systemone", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.LANGSMITH_API_KEY}`,
+    "X-Tenant-Id": process.env.LANGSMITH_WORKSPACE_ID!,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "raven-1",
+    state: [
+      { role: "human", content: "Book a flight to Lisbon on Friday." },
+      {
+        role: "ai",
+        content: [
+          {
+            type: "tool_call",
+            id: "call_1",
+            name: "search_flights",
+            args: { destination: "LIS" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        name: "search_flights",
+        tool_call_id: "call_1",
+        content: "No seats available on Friday.",
+      },
+      { role: "ai", content: "There are no seats available on that flight." },
+    ],
+    questions: {
+      flight_found: {
+        type: "noul",
+        instructions: "Did the agent find an available flight?",
+      },
+    },
+  }),
+});
+if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+const result = await response.json();
+console.log(JSON.stringify(result.answers, null, 2));
+```
+
+</CodeGroup>
+
+## Call raven-1 through OpenRouter
+
+OpenRouter serves raven-1 through its [Decisions API](https://openrouter.ai/docs/guides/features/decisions). Send `model`, `state`, and `questions` to the `/api/v1/decisions` endpoint with your OpenRouter API key. `state` and `questions` take the same values as an LLM Gateway call. You do not need a LangSmith account.
+
+The following request sends the same trajectory and question through OpenRouter. Set `OPENROUTER_API_KEY` to your OpenRouter API key:
+
+<CodeGroup>
+
+```bash cURL
+curl https://openrouter.ai/api/v1/decisions \
+  -H "Authorization: Bearer $OPENROUTER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "langchain/raven-1",
+    "state": [
+      {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+      {"role": "ai", "content": [{"type": "tool_call", "id": "call_1", "name": "search_flights", "args": {"destination": "LIS"}}]},
+      {"role": "tool", "name": "search_flights", "tool_call_id": "call_1", "content": "No seats available on Friday."},
+      {"role": "ai", "content": "There are no seats available on that flight."}
+    ],
+    "questions": {
+      "flight_found": {"type": "noul", "instructions": "Did the agent find an available flight?"}
+    }
+  }'
+```
+
+```python Python
+import os
+
+import requests
+
+response = requests.post(
+    "https://openrouter.ai/api/v1/decisions",
+    headers={
+        "Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}",
+    },
+    json={
+        "model": "langchain/raven-1",
+        "state": [
+            {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+            {
+                "role": "ai",
+                "content": [
+                    {
+                        "type": "tool_call",
+                        "id": "call_1",
+                        "name": "search_flights",
+                        "args": {"destination": "LIS"},
+                    }
+                ],
+            },
+            {
+                "role": "tool",
+                "name": "search_flights",
+                "tool_call_id": "call_1",
+                "content": "No seats available on Friday.",
+            },
+            {"role": "ai", "content": "There are no seats available on that flight."},
+        ],
+        "questions": {
+                  "flight_found": {
+                "type": "noul",
+                "instructions": "Did the agent find an available flight?",
+            },
+        },
+    },
+)
+response.raise_for_status()
+print(response.json()["answers"])
+```
+
+```typescript TypeScript
+const response = await fetch("https://openrouter.ai/api/v1/decisions", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "langchain/raven-1",
+    state: [
+      { role: "human", content: "Book a flight to Lisbon on Friday." },
+      {
+        role: "ai",
+        content: [
+          {
+            type: "tool_call",
+            id: "call_1",
+            name: "search_flights",
+            args: { destination: "LIS" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        name: "search_flights",
+        tool_call_id: "call_1",
+        content: "No seats available on Friday.",
+      },
+      { role: "ai", content: "There are no seats available on that flight." },
+    ],
+    questions: {
+      flight_found: {
+        type: "noul",
+        instructions: "Did the agent find an available flight?",
+      },
+    },
+  }),
+});
+if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+const result = await response.json();
+console.log(JSON.stringify(result.answers, null, 2));
+```
+
+</CodeGroup>
+
+OpenRouter returns the same answers and evidence as the LLM Gateway, described in [Read the response](#read-the-response), with one difference in evidence sources. It also adds its own fields, such as `id`, `provider`, and its own `usage` accounting. See OpenRouter's [Decisions API schema reference](https://openrouter.ai/docs/guides/features/decisions-schema).
+
+For the [LangSmith trajectory format](#langsmith-trajectory-format), OpenRouter rewrites each evidence source for compatibility with its SDKs:
+
+- **String content**: `{"message": 3, "block": null, ...}` becomes `{"message": 3, "path": ["content"], ...}`, with the same offsets.
+- **Tool call**: `"content"` and the block index are prepended to the source's `path`, such as `["content", 0, "args", "destination"]`.
+- **Content block with offsets and no `path`**: The source is unchanged.
+
+OpenRouter also returns the original sources in each passage's `native_sources` field. Sources for the other formats are not rewritten.
+
+## Write questions
+
+A direct call takes 1 to 10 questions, keyed by question ID. Each question takes `type`, `instructions`, and `criteria`. `criteria` replaces the `yes`, `no`, `options`, and `levels` fields used when [creating an evaluator](/langsmith/online-evaluations-trajectory-model#create-the-evaluator-with-the-api-or-sdks):
+
+| Type | Field when creating an evaluator | `criteria` in a direct call |
+|------|----------------------------------|-----------------------------|
+| `noul` | `yes` and `no` | Optional. An object with `true` and `false` descriptions. |
+| `choice` | `options` | Required. An object that maps 2 to 16 option names to their descriptions. |
+| `score` | `levels` | Required. A list of 2 to 16 level descriptions, lowest first. Each level's score is its position in the list. |
+
+## Read the response
+
+Both routes return the same `answers`. `answers` maps each question ID from your request to its answer:
+
+- **`noul`**: `noul`, the probability that the answer is true.
+- **`choice`**: `choice`, the most probable option, with `probabilities` for each option and `confidence`.
+- **`score`**: `score`, the expected zero-based level index, with `probabilities` for each level, `confidence`, and a `legend` that maps each level index to its description.
+
+Noul answers are clamped between 0.01 and 0.99, and probabilities, confidence, and scores are rounded to two decimals.
+
+Each answer can also include `evidence`, a list of passages quoted from the trajectory. Each passage has the following fields:
+
+- **`text`**: The quoted excerpt.
+- **`score`**: The passage's evidence score. Higher scores mean stronger evidence.
+- **`start`** and **`end`**: Offsets into the text raven-1 read, which is built from your trajectory as described in [How raven-1 reads a trajectory](/langsmith/online-evaluations-trajectory-model#how-raven-1-reads-a-trajectory). They do not point into your `state`. To find the passage in your input, use `sources`.
+- **`sources`**: Where the excerpt came from in the `state` you sent.
+
+For every format except the LangSmith trajectory format, each source has a `path` of keys and indices into `state` exactly as you sent it. The path starts with the message, item, or step index, preceded by the wrapper key (`messages`, `input`, or `steps`) when `state` is an object. For example, `{"path": [3, "content", 0, "text"], "start": 2, "end": 10}` cites part of the first content part of message 3 in a Chat Completions list. A top-level field has a one-segment path, such as `["system"]` for an Anthropic system prompt. To resolve a source, walk the JSON you sent along its path.
+
+Only sources that point at text have `start` and `end`. They are half-open Unicode code point offsets into the original string, so they can differ from JavaScript string indices for characters such as emoji. A source without them cites the whole value, such as a media part or a non-string tool argument.
+
+Sources for the LangSmith trajectory format use `message` and `block` instead. See [LangSmith trajectory format](#langsmith-trajectory-format). OpenRouter rewrites these sources, as described in [Call raven-1 through OpenRouter](#call-raven-1-through-openrouter). Each [format section](#supported-trajectory-formats) gives example paths.
+
+In an LLM Gateway response, `usage.input_tokens` is the billable input token count, `usage.input_token_details.total_tokens` is the unadjusted count, and `usage.output_tokens` is always 0. See [Limits](#limits) for how billable tokens are counted.
+
+## Supported trajectory formats
+
+raven-1 detects the format from the shape of `state`, as described in [Format detection](#format-detection). It then converts the trajectory to the LangSmith trajectory format before reading it, as described in [How raven-1 reads a trajectory](/langsmith/online-evaluations-trajectory-model#how-raven-1-reads-a-trajectory).
+
+| Format | Send `state` as | Evidence source fields |
+|--------|-----------------|-----------------------|
+| [LangSmith trajectory format](#langsmith-trajectory-format) | A list of messages, or an object with `messages` | `message` and `block` |
+| [OpenAI Chat Completions](#openai-chat-completions) | A list of messages, or a request body with `messages` | `path` |
+| [OpenAI Responses](#openai-responses) | A list of input items, or a request body with `input` | `path` |
+| [Anthropic Messages](#anthropic-messages) | A list of messages, or a request body with `messages` | `path` |
+| [ATIF](#atif) | An object with `steps` | `path` |
+
+### LangSmith trajectory format
+
+Trajectory model evaluators send each thread's trajectory to raven-1 in this format. To use it in a direct call, send `state` as a list of messages or as an object with a `messages` list. raven-1 ignores the object's other fields.
+
+Each message takes the following fields. Other fields are ignored.
+
+- **`role`**: `human`, `ai`, `system`, `tool`, or `unknown`. Required.
+- **`content`**: A string, or a list of content blocks. Required.
+- **`name`**: On a tool message, the tool that produced it.
+- **`id`**: The provider's message ID, when recorded.
+- **`tool_call_id`**: On a tool message, the `id` of the `tool_call` block it answers.
+
+raven-1 reads the following content blocks:
+
+- **`text`**: Its `text`.
+- **`reasoning`**: Its `reasoning`, or `text` when `reasoning` is absent, shown as the agent's reasoning.
+- **`tool_call`** and **`invalid_tool_call`**: Its `name` and `args`.
+- **`image`**: Replaced with the text `[image]` in `human` and `tool` messages. Images in `ai` messages are dropped.
+
+Other blocks, including `audio`, `video`, and `file`, are not shown. Messages with the `unknown` role are not shown. A `text` or `reasoning` value that is not a string is rejected with a `422`.
+
+Evidence sources give the `message` index and the `block` index, which is `null` for string content. A source inside a tool call also gives the `path` of the field it quotes within the block, such as `["args", "destination"]`. Unlike the other formats, this `path` is relative to the block, not to `state`. Text and reasoning sources include `start` and `end` offsets into the original string.
+
+### OpenAI Chat Completions
+
+Send the `messages` list of a Chat Completions request, or the full request body. Fields other than `messages`, such as `model` and `tools`, are ignored.
+
+| Role | Fields read | Read as |
+|------|-------------|---------|
+| `system`, `developer` | `content`, as a string or `text` parts | System message |
+| `user` | `content`, as a string or `text`, `image_url`, `input_audio`, and `file` parts | User message |
+| `assistant` | `content` (a string, or `text` and `refusal` parts), `refusal`, `tool_calls` (`function` and `custom`), `function_call`, and `audio` | Agent message |
+| `tool` | `content` and `tool_call_id`, which is required | Tool result |
+| `function` | `content` and `name` | Tool result |
+
+The model reads each media part as a short text placeholder instead of its content:
+
+- **Image URL**: `[image: https://example.com/a.png]`. A URL longer than 30 characters is cut and ends in `…`.
+- **Base64 image**: Its type and size, such as `[image: image/png, 82 KB base64 omitted]`.
+- **Audio**: Its format and size, such as `[audio: mp3, 9 KB base64 omitted]`.
+- **File**: Its `filename` and `file_id`, plus type and size for inline data, such as `[file: report.pdf]`.
+- **Assistant audio reply**: Its `transcript`, or `[audio reply]` without one.
+
+A tool call's `arguments` are parsed as JSON when they encode an object. Evidence source paths start with the message index, such as `[3, "content"]` or `[1, "content", 0, "text"]`, with `"messages"` first when `state` is a request body. A source in a tool call points at the call's `name` or `arguments`, such as `[2, "tool_calls", 0, "function", "arguments"]`, with offsets into the `arguments` string as sent. A media placeholder's source points at its part, such as `[0, "content", 1]`, without offsets. String `content` that looks like JSON is read as literal text.
+
+If you are starting from LangChain message objects, convert them first with `convert_to_openai_messages`. LangChain's native dump format uses `type` instead of `role` and is rejected with a `422`.
+
+### OpenAI Responses
+
+Send a list of input items, or an object with `input` and optional `instructions`, such as a full request body. A string `input` is read as one user message. History from the OpenAI Agents SDK for JavaScript (`result.history`) is also accepted, including `function_call_result` items and `callId` in place of `call_id`.
+
+| Item | Fields read | Read as |
+|------|-------------|---------|
+| Top-level `instructions` | The string | System message |
+| `message`, or an item with only `role` and `content` | `role` (`user`, `assistant`, `system`, or `developer`) and `content`, as a string or `input_text`, `output_text`, `text`, and `refusal` parts | User, agent, or system message |
+| `reasoning` | The `text` of each `summary` and `content` entry | Agent reasoning |
+| `function_call` | `call_id`, `name`, and `arguments` | Tool call |
+| `custom_tool_call` | `call_id`, `name`, and `input` | Tool call |
+| `function_call_output`, `function_call_result`, `custom_tool_call_output` | `call_id` and `output` | Tool result |
+| Any other item, such as `web_search_call` | `type` | Agent message showing the type, such as `[web_search_call]` |
+
+Encrypted reasoning content is not read. Other content parts, such as `input_image` and `input_file`, are replaced with their type, such as `[input_image]`. Evidence source paths start with the item index, such as `[4, "output"]`, with `"input"` first when `state` is an object, such as `["input", 4, "output"]`. A source in `instructions` has the path `["instructions"]`, and a source in a string `input` has `["input"]`. Offsets into a call's `arguments` count characters in the string as sent.
+
+### Anthropic Messages
+
+Send the `messages` of an Anthropic Messages request as a list, or an object with `messages` and optional `system`, such as the full request body.
+
+| Field or block | Read as |
+|----------------|---------|
+| Top-level `system`, as a string or `text` blocks | System message |
+| `user` and `assistant` messages, with `content` as a string or blocks | User and agent messages |
+| `text` | Text |
+| `thinking` | Agent reasoning |
+| `tool_use`, with `id`, `name`, and `input` | Tool call |
+| `tool_result`, with `tool_use_id` and `content` as a string or blocks | Its own tool result message, not a new user turn |
+| Any other block, such as `image`, `document`, or `redacted_thinking` | Its type, such as `[image]` |
+
+Evidence source paths start with the message index, such as `[2, "content", 0, "content"]`, with `"messages"` first when `state` is an object. A source in a string system prompt has the path `["system"]`, and a source in a system text block has a path such as `["system", 0, "text"]`. A non-string tool argument, such as a number in a `tool_use` block's `input`, is cited by path alone, without offsets.
+
+### ATIF
+
+Send a Harbor [Agent Trajectory Interchange Format](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) (ATIF) export, such as a `trajectory.json`, as `state`.
+
+| Step field | Read as |
+|------------|---------|
+| `source` (`system`, `user`, or `agent`) | The message's role |
+| `reasoning_content` | Reasoning |
+| `message`, as a string or `text`, `image`, and `audio` parts | Text, with images and audio replaced with `[image]` and `[audio]` |
+| `tool_calls`, each with `tool_call_id`, `function_name`, and `arguments` as an object | Tool calls. `null` means the step made none. |
+| `observation.results`, each with `source_call_id` and `content` | One tool result message per result |
+
+Each step becomes one message, followed by one tool message per observation result. Other fields, such as metrics, `extra`, and nested subagent trajectories, are ignored, so subagent trajectories are not analyzed. Evidence source paths start with `"steps"` and the step index, such as `["steps", 1, "observation", "results", 0, "content"]`. A non-string tool argument is cited by path alone, without offsets.
+
+## Format detection
+
+raven-1 checks the shape of `state` in the following order and uses the first match:
+
+1. **ATIF**: An object with `steps` and no `messages`.
+1. **LangSmith trajectory format**: Any message has a `human`, `ai`, or `unknown` role.
+1. **Anthropic Messages**: An object with a top-level `system` whose messages all have the `user` or `assistant` role. A content block that only Anthropic uses also matches: `tool_use`, `tool_result`, `thinking`, `redacted_thinking`, `document`, `search_result`, `container_upload`, `compaction`, any other `*_tool_use` or `*_tool_result` block, an `image` block with a `source`, or a `text` block in a message whose `type` is `message`. A list that contains a Responses-only item, such as `function_call`, skips this check.
+1. **OpenAI Responses**: An object with `input` and no `messages`. An item type that only Responses uses also matches: `message`, `reasoning`, `function_call`, `function_call_output`, `function_call_result`, `custom_tool_call`, or `custom_tool_call_output`. So does a content part that only Responses uses: `input_text`, `output_text`, `input_image`, or `input_file`.
+1. **OpenAI Chat Completions**: Anything else.
+
+A plain-text conversation of `user` and `assistant` messages matches no specific format, so it is read as Chat Completions. An Anthropic or Responses conversation of plain text is analyzed the same way.
+
+A request fails with a `422` in the following cases:
+
+- **Not a trajectory**: `state` is a bare string.
+- **Nothing to analyze**: The trajectory has no content raven-1 can read, such as only a Responses `reasoning` item without a summary.
+- **Mixed formats**: `state` mixes formats, such as a Responses `input_text` part in an Anthropic conversation or Chat Completions `tool_calls` on a Responses message. raven-1 rejects the request rather than silently dropping the mismatched block or field.
+- **Invalid message**: A message does not match its format, such as a Chat Completions `tool` message without `tool_call_id`.
+
+The error's `detail` starts with the acceptance rule for every format, then lists up to 10 failures, each with its location in `state`.
+
+## Limits
+
+- **Questions**: 1 to 10 per request, and at most 500 tokens per question, including its instructions and criteria. Requests past either limit are rejected with a 422.
+- **Trajectory length**: raven-1 reads up to about 16,000 tokens of each trajectory. Longer trajectories are shortened, as described in [How raven-1 reads a trajectory](/langsmith/online-evaluations-trajectory-model#how-raven-1-reads-a-trajectory).
+- **Request size**: 40 MB. Larger requests are rejected with a 413.
+- **Model**: An unknown `model` value is rejected with a 422. If the model backend cannot be reached, the LLM Gateway returns a 502.
+- **Billing**: In an LLM Gateway response, `usage.input_tokens` is the billable token count: input tokens beyond 200,000 are billed at one fifth of the full rate. The unadjusted count is in `usage.input_token_details.total_tokens`.
+
+## Data handling
+
+raven-1 is zero data retention (ZDR) compliant. The infrastructure that runs raven-1 does not store the trajectories, questions, or answers it processes. raven-1 is hosted in the United States by LangChain and its [subprocessors](https://trust.langchain.com/subprocessors), so data you send to raven-1 is processed in the US, whichever way you call it.
+
+- **LLM Gateway**: Like other gateway requests, direct calls are traced to your workspace's gateway project. Trace content is off by default, so these traces record only metadata unless a data policy turns on [Store trace content](/langsmith/llm-gateway-data-policy#store-trace-content).
+- **OpenRouter**: OpenRouter's [data policies](https://openrouter.ai/docs/guides/privacy/data-collection) also apply.
+
+For what raven-1 stores, training, and compliance, see [raven-1 security](/langsmith/online-evaluations-trajectory-model-security).
+
+## See also
+
+- [Set up trajectory model online evaluators](/langsmith/online-evaluations-trajectory-model): Evaluate LangSmith threads with raven-1 without writing code.
+- [Decision models in the LLM Gateway](/langsmith/llm-gateway-decision-models): Call TypeSafe and OpenAI decision models through the LLM Gateway.
+- [Authenticate to the LLM Gateway](/langsmith/llm-gateway-authentication): API key types and the headers each client sends.
+- [OpenRouter Decisions API](https://openrouter.ai/docs/guides/features/decisions): OpenRouter's guide to decision models.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/trajectory-model-direct-calls.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
