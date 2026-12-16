@@ -9,7 +9,7 @@ Use this skill when the product is `langchainjs`
 (`langchain-ai/langchainjs`, tags `langchain@...`).
 
 Changelog only (`update_kind: changelog`). One draft PR per published
-`langchain@` version.
+major/minor `langchain@X.Y.0` version (patch releases are not eligible).
 
 ## Sources of truth
 

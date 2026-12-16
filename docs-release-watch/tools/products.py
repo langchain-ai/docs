@@ -5,8 +5,9 @@ extending coverage. For monorepo release feeds that publish several packages,
 set ``release_tag_prefix`` so the agent only considers that package's tags.
 
 Products with ``update_kind: "changelog"`` ship curated docs changelog entries
-(one draft PR per published version). Other products ship feature docs updates
-(one draft PR per feature).
+(one draft PR per published version). Set ``changelog_skip_patch_releases`` to
+skip ``X.Y.Z`` tags where ``Z != 0`` (major/minor only). Other products ship
+feature docs updates (one draft PR per feature).
 """
 
 from __future__ import annotations
@@ -124,6 +125,8 @@ PRODUCTS: dict[str, dict[str, Any]] = {
         "language_scope": "python",
         "memory_file": "/memories/agent/langchain-changelog.md",
         "changelog_min_age_days": 1,
+        # Docs changelog only for major/minor (X.Y.0); skip patch releases.
+        "changelog_skip_patch_releases": True,
     },
     "langchainjs": {
         "display_name": "LangChain JS",
@@ -142,6 +145,7 @@ PRODUCTS: dict[str, dict[str, Any]] = {
         "language_scope": "js",
         "memory_file": "/memories/agent/langchainjs-changelog.md",
         "changelog_min_age_days": 1,
+        "changelog_skip_patch_releases": True,
     },
     "langgraph": {
         "display_name": "LangGraph Python",
@@ -162,6 +166,7 @@ PRODUCTS: dict[str, dict[str, Any]] = {
         "language_scope": "python",
         "memory_file": "/memories/agent/langgraph-changelog.md",
         "changelog_min_age_days": 1,
+        "changelog_skip_patch_releases": True,
     },
     "langgraphjs": {
         "display_name": "LangGraph JS",
@@ -180,6 +185,7 @@ PRODUCTS: dict[str, dict[str, Any]] = {
         "language_scope": "js",
         "memory_file": "/memories/agent/langgraphjs-changelog.md",
         "changelog_min_age_days": 1,
+        "changelog_skip_patch_releases": True,
     },
     "deepagents-changelog": {
         "display_name": "Deep Agents changelog",
@@ -198,6 +204,7 @@ PRODUCTS: dict[str, dict[str, Any]] = {
         "language_scope": "python",
         "memory_file": "/memories/agent/deepagents-changelog.md",
         "changelog_min_age_days": 1,
+        "changelog_skip_patch_releases": True,
     },
     "deepagentsjs-changelog": {
         "display_name": "Deep Agents JS changelog",
@@ -216,6 +223,7 @@ PRODUCTS: dict[str, dict[str, Any]] = {
         "language_scope": "js",
         "memory_file": "/memories/agent/deepagentsjs-changelog.md",
         "changelog_min_age_days": 1,
+        "changelog_skip_patch_releases": True,
     },
 }
 

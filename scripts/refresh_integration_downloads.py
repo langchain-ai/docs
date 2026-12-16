@@ -48,6 +48,9 @@ page sets those frontmatter keys; otherwise Vectorstore + Downloads.
 Other components use Integration + Downloads. Both featured and all-models
 tables share columns.
 
+A table is written only when a page under src/ imports its snippet, so no
+table is kept up to date for a component index that does not show it.
+
 Usage (from repo root):
 
     uv run python scripts/refresh_integration_downloads.py
@@ -184,6 +187,17 @@ def _load_external_docs() -> dict[str, Any]:
         return {}
     data = yaml.safe_load(_EXTERNAL_DOCS_PATH.read_text(encoding="utf-8"))
     return data if isinstance(data, dict) else {}
+
+
+_SNIPPET_IMPORT_RE = re.compile(r"/snippets/oss/([\w-]+-(?:downloads|featured))\.mdx")
+
+
+def imported_snippets(src_dir: Path) -> set[str]:
+    """Return the downloads and featured snippet names that a file under src/ imports."""
+    names: set[str] = set()
+    for path in src_dir.rglob("*.mdx"):
+        names.update(_SNIPPET_IMPORT_RE.findall(path.read_text(encoding="utf-8")))
+    return names
 
 
 def _snippet_path(language: str, component: str, kind: str) -> Path:
@@ -814,10 +828,20 @@ def main() -> int:
     )
 
     package_cache: dict[tuple[str, str], int] = {}
+    imported = imported_snippets(_REPO_ROOT / "src")
 
     for language in languages:
         for component in components:
             if not (_integrations_dir(language) / component).is_dir():
+                continue
+            if not any(
+                _snippet_path(language, component, kind).stem in imported
+                for kind in ("all", "featured")
+            ):
+                print(
+                    f"skip: no page imports a table for {language}/{component}",
+                    file=sys.stderr,
+                )
                 continue
             rows = _collect_rows(language, component, package_cache)
             if not rows:
@@ -834,8 +858,14 @@ def main() -> int:
                 tables["featured"] = _render_table(language, component, featured)
 
             for kind, table in tables.items():
+                path = _snippet_path(language, component, kind)
+                if path.stem not in imported:
+                    print(
+                        f"skip: no page imports {path.relative_to(_REPO_ROOT)}",
+                        file=sys.stderr,
+                    )
+                    continue
                 if args.write:
-                    path = _snippet_path(language, component, kind)
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text(table, encoding="utf-8")
                     count = len(featured) if kind == "featured" else len(rows)
