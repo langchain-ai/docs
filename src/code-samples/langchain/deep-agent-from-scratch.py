@@ -22,8 +22,8 @@ from langsmith.sandbox._exceptions import SandboxAuthenticationError
 # Per-run name so Python/TS CI jobs do not collide on "langchain-docs".
 SANDBOX_NAME = f"langchain-docs-{uuid7().hex[:8]}"
 
-# Multi-workspace service keys need an explicit tenant header. Sandboxes
-# does not read LANGSMITH_WORKSPACE_ID on its own. Kept in :remove-start so
+# Multi-workspace service keys need an explicit tenant header. Pass it
+# through the public `headers` option of `Sandboxes`. Kept in :remove-start so
 # published snippets omit it. Hardcoded to the workspace that owns the
 # docs-test-ci sandbox snapshot used below.
 _workspace_id = "b04e3bfa-9f9f-44fb-b9d4-ece483bcfbcf"

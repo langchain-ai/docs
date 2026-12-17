@@ -15,22 +15,25 @@ import { Client } from "langsmith";
 
 const { sandboxes } = new Client();
 // :remove-start:
+import { Sandboxes } from "langsmith/sandbox";
+
 // Per-run name so Python/TS CI jobs do not collide on "langchain-docs".
 const SANDBOX_NAME = `langchain-docs-${Date.now().toString(36)}-${Math.random()
   .toString(36)
   .slice(2, 8)}`;
 
-// Multi-workspace service keys need an explicit tenant header. The sandbox surface
-// does not read LANGSMITH_WORKSPACE_ID on its own. Kept in :remove-start so
+// Multi-workspace service keys need an explicit tenant header. Pass it
+// through the public `headers` option of `Sandboxes`. Kept in :remove-start so
 // published snippets omit it. Hardcoded to the workspace that owns the
 // docs-test-ci sandbox snapshot used below.
 const workspaceId = "b04e3bfa-9f9f-44fb-b9d4-ece483bcfbcf";
-const headers = (sandboxes as unknown as { _defaultHeaders: Record<string, string> })
-  ._defaultHeaders;
-headers["X-Tenant-Id"] = workspaceId;
-headers["x-tenant-id"] = workspaceId;
+const workspaceSandboxes = new Sandboxes({
+  client: new Client(),
+  headers: { "X-Tenant-Id": workspaceId, "x-tenant-id": workspaceId },
+});
 
-const workspaceCreateSandbox = sandboxes.createSandbox.bind(sandboxes);
+const workspaceCreateSandbox =
+  workspaceSandboxes.createSandbox.bind(workspaceSandboxes);
 sandboxes.createSandbox = ((
   snapshotIdOrOptions?: unknown,
   options: Record<string, unknown> = {},
@@ -101,7 +104,7 @@ function sandboxIdentifiers(sb: unknown): Array<string> {
 
 async function namedSandboxes() {
   try {
-    const listed = await sandboxes.listSandboxes();
+    const listed = await workspaceSandboxes.listSandboxes();
     return Array.from(listed).filter(
       (sb) => (sb as { name?: string }).name === SANDBOX_NAME,
     );
@@ -118,7 +121,7 @@ async function deleteNamedSandboxes() {
   for (const existing of await namedSandboxes()) {
     for (const identifier of sandboxIdentifiers(existing)) {
       try {
-        await sandboxes.deleteSandbox(identifier);
+        await workspaceSandboxes.deleteSandbox(identifier);
         break;
       } catch {
         // Try the next identifier form.
@@ -126,7 +129,7 @@ async function deleteNamedSandboxes() {
     }
   }
   try {
-    await sandboxes.deleteSandbox(SANDBOX_NAME);
+    await workspaceSandboxes.deleteSandbox(SANDBOX_NAME);
   } catch {
     // Already gone or still deleting.
   }
