@@ -170,7 +170,7 @@ SmithDB requires GKE Standard. Terraform rejects `enable_smithdb` on Autopilot, 
 | `smithdb_migration_enabled` | `false` | no | Backfill historical data from ClickHouse. Requires `smithdb_ingestion_enabled`. Also runs an in-chart Postgres for migration task state. On chart 0.16, requires Helm chart version 0.16.6 or later. |
 | `smithdb_migration_start_time` | `""` | no | Backfill start time in RFC 3339 format, for example `2026-01-01T00:00:00Z`. Empty keeps the chart default window. Not available on chart 0.16. |
 | `smithdb_query_enabled` | `false` | no | Serve UI and API reads from SmithDB. Requires `smithdb_ingestion_enabled`. |
-| `smithdb_metastore_source` | `create` | no | `create` (dedicated Cloud SQL instance) or `external` (bring your own, for example AlloyDB behind the Auth Proxy). Must be a dedicated, empty database, never the LangSmith operational Postgres. |
+| `smithdb_metastore_source` | `create` | no | `create` (dedicated Cloud SQL instance) or `external` (bring your own, for example AlloyDB behind the Auth Proxy). Must be an empty database on a dedicated PostgreSQL instance, separate from the LangSmith operational instance. |
 | `smithdb_metastore_database_version` | `POSTGRES_18` | no | Cloud SQL version for the metastore. SmithDB requires PostgreSQL 18 or later. |
 | `smithdb_metastore_tier` | `null` | no | Cloud SQL machine tier for a created metastore. `null` follows `smithdb_sizing`: `db-custom-2-8192` for `minimal`, `db-custom-4-16384` for `small`, `db-custom-6-32768` for `medium`, and `db-custom-10-65536` for `large`. On chart 0.16, the default is `db-custom-2-8192`. |
 | `smithdb_metastore_disk_size` | `50` | no | Metastore disk size in GB. Autoresize is on, so this is a floor. |

@@ -2,9 +2,9 @@
 from deepagents import create_deep_agent
 from deepagents.backends.langsmith import LangSmithSandbox
 from langchain_core.runnables import RunnableConfig
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
-client = SandboxClient()
+sandboxes = Sandboxes()
 
 
 async def agent(config: RunnableConfig):
@@ -12,13 +12,13 @@ async def agent(config: RunnableConfig):
     sandbox_name = f"thread-{thread_id}"
     existing = [
         sb
-        for sb in client.list_sandboxes()
+        for sb in sandboxes.list_sandboxes()
         if getattr(sb, "name", None) == sandbox_name
     ]
     if existing:
         ls_sandbox = existing[0]
     else:
-        ls_sandbox = client.create_sandbox(
+        ls_sandbox = sandboxes.create_sandbox(
             name=sandbox_name,
             idle_ttl_seconds=3600,  # TTL: clean up when idle
         )

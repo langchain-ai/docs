@@ -11,7 +11,9 @@ Two update kinds:
   versions (shorter minimum age from the registry, often 1 day), walk
   candidates **oldest-first**, skip chore-only versions in memory, curate
   **one `<Update>` entry** for the first shippable version, and open **one
-  Linear DOC ticket and one draft PR per shipped version**.
+  Linear DOC ticket and one draft PR per shipped version**. LangChain,
+  LangGraph, and Deep Agents changelog products also skip patch releases
+  (only ``X.Y.0`` tags are eligible); Managed Agents still includes patches.
 
 The 30-day cap keeps first runs from backfilling older history.
 
@@ -31,12 +33,12 @@ The 30-day cap keeps first runs from backfilling older history.
 | Product | Tag filter | Changelog path | Schedule (Mon/Wed/Fri, PT) |
 | --- | --- | --- | --- |
 | Managed Agents | `vX.Y.Z` | `src/snippets/langsmith/managed-agents-changelog.mdx` | 11:00 |
-| LangChain Python | `langchain==` | `src/oss/python/releases/changelog.mdx` | 11:20 |
-| LangChain JS | `langchain@` | `src/oss/javascript/releases/changelog.mdx` | 11:40 |
-| LangGraph Python | bare `X.Y.Z` | `src/oss/python/releases/changelog.mdx` | 12:00 |
-| LangGraph JS | `@langchain/langgraph@` | `src/oss/javascript/releases/changelog.mdx` | 12:20 |
-| Deep Agents Python changelog | `deepagents==` | `src/oss/python/releases/changelog.mdx` | 12:40 |
-| Deep Agents JS changelog | `deepagents@` | `src/oss/javascript/releases/changelog.mdx` | 13:00 |
+| LangChain Python | `langchain==` (major/minor `X.Y.0` only) | `src/oss/python/releases/changelog.mdx` | 11:20 |
+| LangChain JS | `langchain@` (major/minor `X.Y.0` only) | `src/oss/javascript/releases/changelog.mdx` | 11:40 |
+| LangGraph Python | bare `X.Y.0` only | `src/oss/python/releases/changelog.mdx` | 12:00 |
+| LangGraph JS | `@langchain/langgraph@` (major/minor `X.Y.0` only) | `src/oss/javascript/releases/changelog.mdx` | 12:20 |
+| Deep Agents Python changelog | `deepagents==` (major/minor `X.Y.0` only) | `src/oss/python/releases/changelog.mdx` | 12:40 |
+| Deep Agents JS changelog | `deepagents@` (major/minor `X.Y.0` only) | `src/oss/javascript/releases/changelog.mdx` | 13:00 |
 
 To add another product: register it in `tools/products.py`, add
 `skills/<name>/SKILL.md`, and add a `schedules/` prompt.
