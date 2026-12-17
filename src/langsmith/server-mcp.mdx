@@ -17,9 +17,7 @@ The protocol revisions, tool fields, result format, session behavior, and `Origi
 
 LangSmith Managed Agents deployments run on Agent Server, so they expose the same `/mcp` endpoint. For Managed Agents URL discovery and identity headers, see [Connect MCP clients to a managed agent](/langsmith/managed-agents-mcp-endpoint).
 
-You can set up [custom authentication middleware](/langsmith/custom-auth) to authenticate a user with an MCP server to get access to user-scoped tools within your LangSmith deployment.
-
-An example architecture for this flow:
+Use [custom authentication](/langsmith/custom-auth) to identify the caller on Agent Server. After authorization, your graph can use that identity to look up a separate token for the MCP server:
 
 ```mermaid
 sequenceDiagram
@@ -39,11 +37,9 @@ sequenceDiagram
   LangGraph  -->> AuthProv: 5. Fetch user info
   AuthProv   -->> LangGraph: 6. Confirm validity
 
-  %% Fetch user tokens from secret store
-  LangGraph  ->> SecretStore: 6a. Fetch user tokens
-  SecretStore -->> LangGraph: 6b. Return tokens
-
   Note over LangGraph: 7. Apply access control (@auth.on.*)
+  LangGraph  ->> SecretStore: 7a. Fetch MCP token by user identity
+  SecretStore -->> LangGraph: 7b. Return MCP token
 
   %% MCP round-trip
   Note over LangGraph: 8. Build MCP client with user token
@@ -259,41 +255,29 @@ For more details, see the [low-level concepts guide](/oss/langgraph/graph-api#st
 
 ## Use user-scoped MCP tools in your deployment
 
-<Tip>
-**Prerequisites**
-You have added your own [custom auth middleware](/langsmith/custom-auth) that populates the `langgraph_auth_user` object, making it accessible through configurable context for every node in your graph.
-</Tip>
+To connect to an MCP server on behalf of the caller, use the [authenticated user in your graph node](/langsmith/custom-auth#enable-agent-authentication) to look up a per-user token. Do not take the user ID from the `context` that the MCP client sends.
 
-To make user-scoped tools available to your LangSmith deployment, start with implementing a snippet like the following:
+Implement `token_for` to retrieve a bearer token from your secret store for the given identity. If no token exists, raise an error. Replace the URL with your MCP server URL. The node returns the names of the tools available to the user in the `tool_names` state field:
 
 ```python
 from fastmcp.client import Client
 from langchain.mcp import MCPAdapter
+from langgraph.runtime import Runtime
 
 
-async def mcp_tools_node(state, config):
-    user = config["configurable"].get("langgraph_auth_user")
-    # user includes github_token, email, etc.
+async def mcp_tools_node(state, runtime: Runtime):
+    user = runtime.server_info.user if runtime.server_info else None
+    if not user or not user.is_authenticated or not user.identity:
+        raise PermissionError("Authentication required")
 
-    async with MCPAdapter(
-        Client(
-            "https://my-github-mcp-server/mcp",  # (1)
-            auth=user["github_token"],  # (2)
-        )
-    ) as adapter:
-        tools = await adapter.list_tools()  # (3)
-
-    # Your tool-calling logic here
-
-    tool_messages = ...
-    return {"messages": tool_messages}
+    token = token_for(user.identity)
+    client = Client("https://my-github-mcp-server/mcp", auth=token)
+    async with MCPAdapter(client) as adapter:
+        tools = await adapter.list_tools()
+        return {"tool_names": [tool.name for tool in tools]}
 ```
 
-1. Your MCP server URL. A URL target uses Streamable HTTP.
-2. Pass a bearer token with `auth=` on `Client`. For non-bearer headers (such as `x-api-key`), use `StreamableHttpTransport(url, headers=...)` instead. See [Authentication](/oss/langchain/mcp/auth).
-3. Discover tools from the MCP server.
-
-_This can also be done by [rebuilding your graph at runtime](/langsmith/graph-rebuild) to have a different configuration for a new run_
+For other headers such as `x-api-key`, see [MCP authentication](/oss/langchain/mcp/auth). To set up the connection once per run instead of once per node call, use a [graph factory](/langsmith/graph-rebuild).
 
 ## Session behavior
 
