@@ -17,7 +17,9 @@ The files contain queries, not telemetry. You need permission to configure colle
 
 ## Instance vitals
 
-Scrape `/metrics` once per pod on two services:
+Datadog and Grafana share nine charts for API health, ingestion, and automation. Grafana also includes 11 expandable rows for troubleshooting.
+
+For the nine overview charts, scrape `/metrics` once per pod on two services:
 
 - **Backend** on port `1984`: API and automation metrics.
 - **Platform backend** on port `1986`: Ingestion queue metrics.
@@ -31,22 +33,39 @@ If you already collect these metrics, reuse those targets.
     3. Create a dashboard and import the Instance vitals Datadog JSON. Select one **cluster** (`kube_cluster_name`) and **namespace** (`kube_namespace`). If your tags differ, edit the dashboard variables to match.
   </Tab>
   <Tab title="Grafana">
-    1. Use the [Prometheus scrape configuration](/langsmith/export-backend#metrics). Keep the `namespace` and `service` labels and the latency histogram buckets.
+    1. Use the [Prometheus scrape configuration](/langsmith/export-backend#metrics). Keep the `namespace`, `service`, and `pod` labels and the latency histogram buckets.
     2. In Grafana, select **Dashboards** > **New** > **Import**, upload the Instance vitals Grafana JSON, and select **Import**.
     3. Select the **Prometheus** data source and **Namespace** for one installation. If multiple clusters share the same namespace in that data source, add a cluster filter to each query before comparing values.
     4. Set **Backend service** to the exact Kubernetes Service name for the backend on port `1984`. The default is `langsmith-backend`.
   </Tab>
 </Tabs>
 
-Read the three rows together. For example, if traces arrive late but API latency stays low, check whether ingestion tasks are waiting longer or retrying.
+Compare the overview charts over the same interval. For example, if traces arrive late but API latency stays low, check whether ingestion tasks are waiting longer or retrying.
 
-| Row | What to check |
+| Area | What to check |
 | --- | --- |
 | API | Compare responses per second, HTTP 5xx responses per second, and p95 request latency over the same interval. |
 | Ingestion | Compare pending tasks with the age of the oldest pending task. Age resets on retry, so also check [tasks awaiting retry](/langsmith/self-host-smithdb-metrics#langsmith_asynq_ingestion_queue_retry). |
 | Automation | Compare waiting and running jobs. Scheduled jobs are due later. If the backlog keeps growing, check [automation rules metrics](/langsmith/self-host-run-rules-metrics). |
 
 Each replica reports the same queue depth. The dashboards take the maximum across replicas rather than adding the values.
+
+### Investigate an issue in Grafana
+
+Collapse **Overview** to see the other rows, then expand the row for the component you want to investigate. For example, if API latency increases, expand **Application** to check traffic by route and **Kubernetes** to check CPU and memory by pod.
+
+Each query filters by `namespace`. For external services, label the metrics with the namespace of the installation they serve or adjust the queries to match your labels. A panel shows **No data** if Prometheus has no matching series.
+
+| Row | Metric source |
+| --- | --- |
+| Application and Workers | Backend and platform backend targets from the overview |
+| Prometheus | Scrape health metrics for targets with a `service` label |
+| Kubernetes | `kube-state-metrics` and the kubelet's cAdvisor metrics |
+| PostgreSQL and Redis | `postgres_exporter` and `redis_exporter`, respectively |
+| ClickHouse | Native ClickHouse metrics, profile events, and asynchronous metrics |
+| SmithDB and migration | [SmithDB services](#smithdb) and the migration process while it runs |
+| Ingress | `ingress-nginx` controller metrics |
+| Sandboxes | [Sandbox host metrics](#sandboxes) |
 
 ## SmithDB and Sandboxes
 
