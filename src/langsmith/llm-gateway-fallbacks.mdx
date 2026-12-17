@@ -1,17 +1,32 @@
 ---
-title: Model fallbacks
-description: Automatically retry a request against backup models when the primary model rate-limits, errors, or returns another configured status code.
+title: Model routing
+description: Define model aliases, distribute requests across weighted models, and retry failed requests against backup models in the LLM Gateway.
 ---
 
 import LLMGatewayBetaNote from '/snippets/langsmith/llm-gateway-beta-note.mdx';
 
 <LLMGatewayBetaNote />
 
-Model fallbacks in the LLM Gateway allow you to retry a request against one or more backup models when the primary model returns a configured error, such as a rate limit or provider outage.
+A model route tells the [LLM Gateway](/langsmith/llm-gateway) which models can serve a request. Routes keep your application working when a provider fails, and let you change models without changing code. For example, when a provider returns a rate limit error, the gateway can retry the request on a backup model from another provider. Your application sends the same request either way.
 
-Define the fallback order once in LangSmith, and then continue using the standard LLM Gateway endpoint and model ID in your application.
+A route applies to every caller in its workspace, and uses one of two strategies:
+
+- **Priority fallback**: The gateway calls one primary model and tries backup models in a fixed order only when an attempt fails. Use it to keep requests succeeding through provider outages and rate limits.
+- **[Weighted load balancing](#split-traffic-with-weighted-load-balancing)**: The gateway spreads requests across a pool of models in proportion to their weights. Use it to shift a share of traffic to a new model, or to spread load across providers.
+
+A route can match a model ID your application already sends, or a [model alias](#use-a-model-alias): a name you define that points to the route instead of to one provider.
+
+## Before you begin
+
+To create and manage model routes, you need:
+
+- **A paid plan, on LangSmith Cloud.** The **Model Routing** tab is not available on the Developer plan.
+- **The `organization:gateway:manage` permission.** Organization Admins and Organization Operators have it by default. See [Organization roles](/langsmith/rbac#organization-roles).
+- **Model aliases and weighted load balancing enabled for your organization**, to use those features. Each is enabled separately. Without them, **A new alias** and **Weighted load balancing** are unavailable, and you can create priority fallback routes for existing model IDs.
 
 ## Understand fallback behavior
+
+When an attempt fails, the gateway moves the request to the next model in the route. This section covers the settings that control when that happens, which models the gateway skips, and what it returns.
 
 ### Chain components
 
@@ -22,7 +37,6 @@ A model fallback chain has:
 - **Fallback triggers**: the HTTP status codes that move the request to the next model. The defaults cover rate-limit, overload, server, and request timeout errors, such as `408`, `429`, `500`, and `503`.
 - **A time to first output**: how long each attempt can wait before the gateway moves to the next model. It is on by default at 120 seconds, and each attempt gets a fresh timer. Streaming requests in a [unified API format](/langsmith/llm-gateway-api-formats) wait for the first output. Non-streaming requests and [direct model access](/langsmith/llm-gateway-direct-model-access) requests wait for response headers.
 - **A model cooldown** (optional): how many failures make the gateway skip a model, and for how long. It is off by default. See [Model cooldowns](#model-cooldowns) to learn more.
-
 
 <Tip>
 Two statuses behave differently with fallbacks:
@@ -44,7 +58,7 @@ The last model in a chain is always called, even while it is cooling down.
 
 For each request:
 
-1. The gateway matches the request's provider-prefixed model ID to a fallback chain and calls the primary model.
+1. The gateway matches the model ID to a route and calls its primary model. For an alias, the first model in the chain is the primary.
 1. If the attempt fails with a trigger status, times out, or hits a transport error, the gateway calls the next fallback in order.
 1. The gateway repeats the previous step until one of the following:
    - A model succeeds.
@@ -68,39 +82,57 @@ Each provider call contributes to [spend policies](/langsmith/llm-gateway-spend-
 
 Fallbacks can use a different provider and API format than the primary model. The gateway translates requests and responses between [supported API formats](/langsmith/llm-gateway-api-formats). For example, an Anthropic primary can fall back to an OpenAI model without client-side changes.
 
-Fallback chains apply to Chat Completions, Responses, and Messages requests, on both the unified endpoints and direct model access paths. Other endpoints, such as embeddings and Gemini `generateContent` requests through direct model access, call the requested model without a fallback.
+Fallback chains for existing model IDs apply to Chat Completions, Responses, and Messages requests on both the standard and direct model access paths. Other endpoints, such as embeddings and Gemini `generateContent` requests through direct model access, call the requested model without a fallback.
 
-## Create a fallback chain
+## Create a model route
 
-<Warning>
-Creating and managing fallback chains requires `organization:gateway:manage` permission. Organization Admins and Organization Operators have it by default. For what each organization role can do, see [Organization roles](/langsmith/rbac#organization-roles).
-</Warning>
+To create a route:
 
-To create a fallback chain:
-
-1. Go to **LLM Gateway**, and select the **Model Fallbacks** tab.
-1. Click **+ Fallback Chain**.
-1. Select the **Workspace** where the chain applies.
-1. Select the primary provider and model. Requests to this provider-prefixed model ID use the chain when the primary attempt fails.
-1. Under **Fallbacks**, add one to five backup models in the order the gateway should try them. Choose a provider and model directly, select an existing model configuration, or create a custom model configuration.
-1. Under **Fallback triggers**, review the status codes that send the request to the next model. Adjust them as needed.
-1. (Optional) Adjust [**Time to first output**](#chain-components), in seconds. Leave the field blank to remove the timeout.
-1. (Optional) Turn on [**Model cooldown**](#model-cooldowns), and set how long to skip a model and how many failures start a cooldown.
-1. Click **Create chain**.
+1. In **LLM Gateway** > **Model Routing**, select **+ Model route**.
+1. Select the **Workspace** where the route applies.
+1. Choose what the route matches:
+   - **An existing model name**: requests for a model ID your application already sends.
+   - **A new alias**: requests for a new model ID that you name. See [Use a model alias](#use-a-model-alias).
+1. Set the routing strategy to **Priority fallback** or [**Weighted load balancing**](#split-traffic-with-weighted-load-balancing).
+1. Under **Request Model**, select the requested model or saved model configuration. Alternatively, if routing to an alias, enter the alias name.
+1. Add the models that serve the route. Each can be a provider model or a saved [model configuration](/langsmith/model-configurations).
+   - **Priority fallback**: Click **Add a fallback** to add one to five backup models in the order the gateway should try them. For an alias, the first model you add is the primary.
+   - **Weighted load balancing**: Add up to five models and [set a weight for each](#split-traffic-with-weighted-load-balancing).
+1. (Optional) Expand **Fallback Settings** and review the [fallback triggers, time to first output](#chain-components), and [model cooldown](#model-cooldowns).
+1. Click **Create route**.
 
 <Tip>
 A provider and model can have at most one fallback chain in each workspace. To change its behavior, edit the existing chain.
 </Tip>
 
+### Use a model alias
+
+A model alias is a workspace-specific model ID that points to a route rather than directly to a provider. Use an alias to change which models serve your requests without changing the model ID in your application.
+
+Alias names must be unique in the workspace, ignoring case.
+
+To call an alias, set `model` to `alias/<name>` in a request to a [standard LLM Gateway endpoint](/langsmith/llm-gateway-api-formats#compare-api-formats). Use an API key scoped to the workspace where you created the alias.
+
+### Split traffic with weighted load balancing
+
+Weighted load balancing selects the first model to try in proportion to each model's weight. Use it to shift traffic between models without changing the model ID that clients send. If a fallback trigger fires, the gateway tries another model from the same pool.
+
+When you select **Weighted load balancing**, the route form differs from priority fallback in these ways:
+
+- **Weights**: Add up to five distinct models. Assign each a whole-number weight from 1 to 1,000. The weights are relative and do not need to add up to 100.
+- **Session Affinity** (optional): Turn it on to try models in the same order for requests with the same [session or thread ID](/langsmith/llm-gateway-coding-agents#group-calls-into-conversation-threads). It is off by default. Requests without an ID get a fresh draw even when affinity is on.
+
+For an existing model ID, the pool must include the requested model. The gateway does not automatically try that model first. For an alias, every model comes from the pool you configure.
+
 ## Test a fallback chain
 
-The Simulator sends a request through a fallback chain with a behavior you choose for each model, such as a rate limit or an outage. This way, you can check the chain's routing and added latency before a provider fails in production.
+The **Route Simulator** tests an enabled workspace route with a behavior you choose for each model, such as a rate limit or an outage. For weighted routes, it tries models in the configured order. It does not test the live traffic split or session affinity.
 
-To test a chain:
+To test a route:
 
-1. Go to **LLM Gateway**, and select the **Model Fallbacks** tab.
-1. On the chain's row, click **Open in Simulator →**.
-1. Under **Simulate provider behaviour**, choose a behavior for each model in the chain (Healthy, Timeout, Rate limit, or Outage).
+1. Go to **LLM Gateway** > **Model Routing**.
+1. Select the play icon on the route's row to open the **Route Simulator**.
+1. Under **Simulate Provider Behavior**, choose a behavior for each model (Healthy, Timeout, Rate limit, or Outage).
 1. Click **Run request**.
 
 The results show which model served the request, then list each attempt with its status and duration. Below the attempts are the number of **Fallback hops**, the **Latency added** by failed attempts, and the request's total **Tokens**. **View trace** opens the request's gateway trace, which includes the failed attempts and the attempt that served the request.
@@ -143,7 +175,7 @@ To give one prompt fallback behavior that differs from other traffic to the same
 To configure fallbacks for a prompt:
 
 1. In **Settings** > **Model configurations**, [create a model configuration](/langsmith/model-configurations#create-a-configuration) for the provider and model you want the prompt to use. Note the configuration's name, `<config_name>`, which the next two steps use. An organization-scoped configuration reads the provider key from organization secrets, so if the key is a workspace secret, create a workspace configuration.
-1. [Create a fallback chain](#create-a-fallback-chain) in the same workspace. For the primary model, select your configuration from the **Model configurations** section at the end of the model list, rather than its underlying provider and model. The chain's primary model is `custom/<config_name>`, separate from any chain on the underlying model.
+1. [Create a priority fallback route](#create-a-model-route) in the same workspace. For the primary model, select your configuration from the **Model configurations** section at the end of the model list, rather than its underlying provider and model. The chain's primary model is `custom/<config_name>`, separate from any chain on the underlying model.
 1. [Create a prompt](/langsmith/create-a-prompt) in the Playground. Click the current model's name to open **Model Configuration**, and select **LangSmith Gateway** as the **Provider**. Type `custom/<config_name>` in the **Model** field, and click **Apply**. Click **Start** to check that the prompt runs. Click **Save**, and name the prompt.
 1. In your application, [pull the prompt with its model](/langsmith/manage-prompts-programmatically#pull-a-prompt). In Python, set `include_model=True` when calling `client.pull_prompt`.
 

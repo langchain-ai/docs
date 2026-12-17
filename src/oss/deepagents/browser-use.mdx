@@ -3,6 +3,8 @@ title: Browser use
 description: Give a deep agent a browser so it can take actions on websites and test web apps end to end.
 ---
 
+import SandboxSdkVersionNote from '/snippets/langsmith/sandbox-sdk-version-note.mdx';
+
 Browser use gives a deep agent a browser that it controls through tools. The agent opens pages, reads what renders, clicks, types, and takes screenshots. Use it for work that happens on the web:
 
 - **Actions with no public API**: Book a restaurant reservation, complete a checkout, or research a topic by following links across sites.
@@ -260,6 +262,8 @@ Replace `QA_START_COMMAND` with your app's start command. The examples expect it
 
 The code starts the app, waits for it to respond, and opens the browser. The agent then interacts with the UI through `execute`. Download screenshots before cleanup: deleting the sandbox deletes its files.
 
+<SandboxSdkVersionNote />
+
 :::python
 Install the host-side packages:
 
@@ -273,10 +277,10 @@ from pathlib import Path
 
 from deepagents import create_deep_agent
 from deepagents.backends.langsmith import LangSmithSandbox
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
-client = SandboxClient()
-sandbox = client.create_sandbox(snapshot_id=os.environ["QA_SNAPSHOT_ID"])
+sandboxes = Sandboxes()
+sandbox = sandboxes.create_sandbox(snapshot_id=os.environ["QA_SNAPSHOT_ID"])
 backend = LangSmithSandbox(sandbox=sandbox)
 
 try:
@@ -315,26 +319,26 @@ try:
         raise RuntimeError(image.error)
     Path("qa.png").write_bytes(image.content)
 finally:
-    client.delete_sandbox(sandbox.name)
-    client.close()
+    sandboxes.delete_sandbox(sandbox.name)
+    sandboxes.close()
 ```
 :::
 
 :::js
-Install the host-side packages. The LangSmith version range matches this Deep Agents backend; `ws` supports nonblocking app startup:
+Install the host-side packages. The LangSmith version range provides `client.sandboxes` and satisfies the Deep Agents peer dependency; `ws` supports nonblocking app startup:
 
 ```bash
-npm install deepagents@^1.15.1 langsmith@^0.9.0 @langchain/openai ws
+npm install deepagents@^1.15.1 langsmith@^0.16.0 @langchain/openai ws
 ```
 
 ```ts
 import { writeFile } from "node:fs/promises";
 
 import { createDeepAgent, LangSmithSandbox } from "deepagents";
-import { SandboxClient } from "langsmith/sandbox";
+import { Client } from "langsmith";
 
-const client = new SandboxClient();
-const sandbox = await client.createSandbox(process.env.QA_SNAPSHOT_ID!);
+const { sandboxes } = new Client();
+const sandbox = await sandboxes.createSandbox(process.env.QA_SNAPSHOT_ID!);
 const backend = new LangSmithSandbox({ sandbox });
 
 try {
@@ -378,7 +382,7 @@ try {
 }
 ```
 
-`backend.close()` deletes the wrapped JavaScript sandbox, so no additional `client.deleteSandbox()` call is needed.
+`backend.close()` deletes the wrapped JavaScript sandbox, so no additional `sandboxes.deleteSandbox()` call is needed.
 :::
 
 The examples disable Chrome's internal sandbox with `--no-sandbox` for root-run sandbox images. The disposable LangSmith sandbox supplies the outer isolation boundary. For images that support Chrome's internal sandbox, omit that flag.
