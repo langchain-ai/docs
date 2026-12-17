@@ -18,7 +18,7 @@ for await (const t of client.traces.query({
 // :remove-end:
 const response = await client.traces.listRuns(traceId, {
   project_id: project.id,
-  filter: 'eq(run_type, "llm")',
+  filter: 'run_type:llm',
   selects: ["NAME", "STATUS"],
 });
 const llmRuns = response.items ?? [];
