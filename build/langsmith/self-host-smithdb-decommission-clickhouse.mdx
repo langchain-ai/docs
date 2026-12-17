@@ -26,7 +26,7 @@ Decommissioning moves through four stages. Each stage is harder to undo than the
 Confirm each of the following before you change any ClickHouse settings:
 
 - **SDK and API migration**: All clients, including SDKs, scripts, and direct API calls, are [migrated](/langsmith/smithdb-sdk-migration) to the v2 endpoints. As an organization admin, open the organization settings, go to **Settings** > **Deprecated API Usage**, and confirm it shows no callers. This report covers every workspace in the organization. If your installation has more than one organization, check each one. The report lists callers seen in the last 7 days, so a job that runs less often, such as a monthly report, appears only after its next run.
-- **LangSmith version**: The installation runs LangSmith 0.18, deployed with the latest 0.18 Helm chart. To upgrade, see [Upgrade an installation](/langsmith/self-host-upgrades). LangSmith 0.19 does not support ClickHouse, so complete the removal on 0.18 before you upgrade to 0.19.
+- **LangSmith version**: The installation runs LangSmith 0.18, deployed with the latest 0.18 Helm chart, 0.18.34 or later. To upgrade, see [Upgrade an installation](/langsmith/self-host-upgrades). LangSmith 0.19 does not support ClickHouse, so complete the removal on 0.18 before you upgrade to 0.19.
 - **SmithDB cutover**: You completed [Install LangSmith with SmithDB](/langsmith/self-host-smithdb-install) through [Switch queries to SmithDB](/langsmith/self-host-smithdb-install#step-6-switch-queries-to-smithdb). Your Helm values set `smithdb.langsmith.ingestion.enabled` and `smithdb.langsmith.query.enabled` to `true`, and `smithdb.langsmith.migration.enabled` to `false`.
 - **Historical migration**: If you migrated ClickHouse history, the migration Job reports the Kubernetes condition `Complete`. See [Wait for completion](/langsmith/self-host-smithdb-migrate#wait-for-completion). History that is not in SmithDB, because you did not [migrate it](/langsmith/self-host-smithdb-migrate) or the migration did not finish, is lost when you delete the ClickHouse data.
 - **SmithDB monitoring and health**: The [SmithDB dashboards](/langsmith/self-host-observability-dashboards) and the [recommended alerts](/langsmith/self-host-smithdb-alerts) are set up. SmithDB has been healthy for at least one full peak cycle, and no less than 24 hours: no firing alerts, pod restarts, or `OOMKilled` events.
@@ -52,15 +52,16 @@ If the query returns no row or `NULL`, the backfill has not finished. Wait and r
 
 ### Step 2. Stop ClickHouse reads
 
-Add the following entry to the top-level `commonEnv` list in your Helm values. Do not use `smithdb.commonEnv`, which applies only to SmithDB workloads. Keep the existing entries, because Helm replaces a list rather than merging it. Then, apply the release:
+Set `clickhouse.query.enabled` to `false` in your Helm values and apply the release:
 
 ```yaml
-commonEnv:
-  - name: CLICKHOUSE_QUERY_ENABLED
-    value: "false"
+clickhouse:
+  enabled: true
+  query:
+    enabled: false
 ```
 
-From this point, LangSmith no longer queries ClickHouse, and deprecated endpoints return HTTP `501`. ClickHouse keeps receiving writes. To undo this step, remove the entry and apply the release again.
+From this point, LangSmith no longer queries ClickHouse, and deprecated endpoints return HTTP `501`. ClickHouse keeps receiving writes. To undo this step, set `clickhouse.query.enabled` to `true` and apply the release again.
 
 To confirm that ClickHouse reads are off, run the following command. Replace `LANGSMITH_HOST` with the hostname of your LangSmith installation:
 
@@ -79,7 +80,7 @@ The output must match the following:
 }
 ```
 
-If `ch_query_enabled` is still `true`, check that the entry is in the top-level `commonEnv` list and that you applied the release. Do not continue until the output matches.
+If `ch_query_enabled` is still `true`, check that `clickhouse.query.enabled` is `false` and that you applied the release. Do not continue until the output matches.
 
 ### Step 3. Wait for 7 days with no reads
 
