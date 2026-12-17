@@ -7,7 +7,9 @@ import LLMGatewayBetaNote from '/snippets/langsmith/llm-gateway-beta-note.mdx';
 
 <LLMGatewayBetaNote />
 
-Direct model access exposes each provider API through a provider-specific gateway path. The gateway still handles authentication, provider secrets, policies, and tracing, but it does not translate the request and response into another provider's API format.
+Direct model access exposes provider APIs through provider-specific gateway paths without translating the request or response. The gateway authenticates each request and supplies the provider credentials.
+
+Model calls, such as chat, embeddings, and Gemini cache creation, also run through gateway policies and appear in traces. Other supported routes pass through to the provider, including model listing, file and batch operations, Gemini cache reads and updates, and [Gemini Decisions](/langsmith/llm-gateway-decision-models#use-gemini-decisions). Passthrough requests still require gateway authentication, but the gateway does not enforce policies, record token usage, or create LangSmith traces for them. Paths the gateway does not support return `501`.
 
 Direct model access is the path [LangChain and Deep Agents](#configure-langchain-and-deep-agents) use by default. For other clients, use it when you want a provider's native request and response behavior. To call models across providers in one API format, use the [standard endpoint](/langsmith/llm-gateway-api-formats) instead.
 
@@ -21,9 +23,12 @@ Append a provider path to your [regional gateway](/langsmith/llm-gateway-how-it-
 | AWS Bedrock | `/bedrock` |
 | Azure Foundry | `/azure` |
 | Baseten | `/baseten` |
+| DeepSeek | `/deepseek` |
 | Fireworks | `/fireworks` |
 | Google Gemini | `/gemini` |
 | Gemini Enterprise Agent Platform (Vertex AI) | `/vertex` |
+| Groq | `/groq` |
+| Mistral | `/mistral` |
 | OpenAI | `/openai` |
 | ScaleDown | `/scaledown` |
 | TypeSafe | `/typesafe` |
@@ -51,7 +56,7 @@ export GEMINI_API_KEY="$LANGSMITH_API_KEY"
 export GOOGLE_API_KEY="$LANGSMITH_API_KEY"
 ```
 
-The gateway resolves the actual provider key provider secrets, so the provider key does not need to be stored locally.
+The gateway resolves the actual provider key from your workspace provider secrets, so you do not need to store the provider key locally.
 
 <CodeGroup>
 
@@ -91,6 +96,30 @@ print(message.content[0].text)
 </CodeGroup>
 
 Direct paths use the provider's native model name without a provider prefix.
+
+## Call native Chat Completions endpoints
+
+The DeepSeek, Groq, and Mistral paths accept only Chat Completions requests. Use the provider's model ID without a prefix:
+
+| Provider | Chat Completions endpoint |
+| --- | --- |
+| DeepSeek | `POST /deepseek/v1/chat/completions` |
+| Groq | `POST /groq/v1/chat/completions` or `POST /groq/openai/v1/chat/completions` |
+| Mistral | `POST /mistral/v1/chat/completions` |
+
+The Groq SDK appends `/openai/v1` to its base URL, so set the SDK's base URL to the `/groq` path.
+
+Add the corresponding [provider key](/langsmith/llm-gateway-provider-authentication#add-a-provider-key) to your workspace. These requests run through gateway policies and appear in traces.
+
+## Call the native Gemini API
+
+For native Gemini generation, use `POST /gemini/v1/models/{model}:generateContent` or `POST /gemini/v1beta/models/{model}:generateContent`. Both versions also accept the `streamGenerateContent` action. Set [`GOOGLE_API_KEY` as a workspace secret](/langsmith/llm-gateway-provider-authentication#add-a-provider-key). Authenticate to the gateway with your LangSmith API key.
+
+### Use explicit context caching
+
+Explicit context caching stores context in Gemini so later requests can reuse it. Create a cache with `POST /gemini/v1beta/cachedContents`. Pass the returned cache name in `cachedContent` on a `generateContent` request for the same model. A cache works only with the model that created it, so requests that reference a cache never fall back to another model in a [model route](/langsmith/llm-gateway-fallbacks).
+
+Cache creation runs through gateway policies and appears in traces. If an applicable [data protection policy](/langsmith/llm-gateway-data-policy) enables detection, cache creation returns `501` because the gateway cannot redact stored content consistently. List, get, update, and delete requests for caches pass through to Google with your workspace key. The gateway does not enforce policies or create LangSmith traces for these operations.
 
 ## Create embeddings
 
