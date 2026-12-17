@@ -32,7 +32,7 @@ Follow [Google Developer Documentation Style Guide](https://developers.google.co
 - Use markdown in description fields
 - Use `/python/` or `/javascript/` in links (resolved by build pipeline)
 - Use model aliases: use full identifiers (e.g., `claude-sonnet-4-6`)
-- Use `>=` in prose for version minimums: write "v0.153.4 or later"; reserve `>=` for package specifiers in code (`langsmith>=0.3.13`)
+- Use `>=` in prose for version minimums: write "v0.153.4 or newer"; reserve `>=` for package specifiers in code (`langsmith>=0.3.13`)
 - Use "→" to separate UI navigation steps: write "Go to **Settings** > **API Keys**"
 - State LangChain prices in dollars or other currencies, such as the price of an LSU, a plan, or a seat: link to the pricing page (`https://www.langchain.com/pricing`) instead, because prices change outside the docs release cycle. Usage rates stated in LSU are fine. Cloud-provider cost estimates for infrastructure you run, such as the BYOC data plane cost pages, are not LangChain pricing
 - Use FontAwesome icon names
@@ -71,12 +71,12 @@ Before writing or updating model references, verify current model IDs against th
 
 ### Version requirements
 
-Write version minimums as "<version> or later" in prose. Reserve `>=` for package specifiers, where it is literal install syntax and belongs in backticks.
+Write version minimums as "<version> or newer" in prose. Reserve `>=` for package specifiers, where it is literal install syntax and belongs in backticks.
 
-- Tools, CLIs, runtimes, servers, and Helm charts: "Codex CLI v0.153.4 or later", "Node.js 22.x or later", "Helm chart version 0.12.33 or later".
+- Tools, CLIs, runtimes, servers, and Helm charts: "Codex CLI v0.153.4 or newer", "Node.js 22.x or newer", "Helm chart version 0.12.33 or newer".
 - Package specifiers: `langsmith>=0.3.13`, `langchain>=1.0.0`. Readers paste these into an install command, so keep the operator.
 
-Keep a `v` prefix when the page or the upstream project already uses one. Do not add one to a package specifier. When another requirement follows the version, set it off with a comma so it does not read as part of the constraint ("v0.153.4 or later, with plugin hooks enabled").
+Keep a `v` prefix when the page or the upstream project already uses one. Do not add one to a package specifier. When another requirement follows the version, set it off with a comma so it does not read as part of the constraint ("v0.153.4 or newer, with plugin hooks enabled").
 
 This rule covers version numbers only. Leave `>=` as is in numeric parameter constraints ("Must be >= 0") and in comparison-operator reference tables.
 
