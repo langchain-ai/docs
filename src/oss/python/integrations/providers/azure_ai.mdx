@@ -224,6 +224,110 @@ The backend defaults to [`DefaultAzureCredential`](https://learn.microsoft.com/e
 
 For more information, see [Backend integrations](/oss/integrations/backends). See the [package repository](https://github.com/langchain-ai/langchain-azure/tree/main/libs/azure-storage) for full usage details and security guidance.
 
+### Azure Files
+
+> [Azure Files](https://learn.microsoft.com/azure/aks/azure-files-csi) provides fully managed cloud file shares accessible over NFS 4.1. Mounting an Azure Files `ReadWriteMany` (RWX) persistent volume on Azure Kubernetes Service (AKS) gives Deep Agents a real POSIX filesystem that survives pod restarts and supports multi-agent handoffs across nodes without an extra storage SDK.
+
+Use **Azure Files** with `FilesystemBackend` when agents need a mounted POSIX directory (for example, `git` repositories, shell tools, or shared review artifacts across Kubernetes pods). Use **Azure Blob Storage (`AzureBlobBackend`)** above when you want virtual object-store persistence without mounting a volume.
+
+**StorageClass and PVC (AKS):**
+
+Use `PremiumV2_LRS` (SSD Provisioned v2) on AKS with Kubernetes 1.35 or later, or `Premium_LRS` on earlier versions:
+
+```yaml
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: azurefiles-deepagents-nfs
+provisioner: file.csi.azure.com
+reclaimPolicy: Retain
+volumeBindingMode: Immediate
+allowVolumeExpansion: true
+parameters:
+  protocol: nfs
+  skuName: PremiumV2_LRS
+  provisionedIops: "10000"
+  provisionedBandwidth: "250"
+mountOptions:
+  - nconnect=4
+  - noatime
+  - actimeo=30
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: deepagents-workspace
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: azurefiles-deepagents-nfs
+  resources:
+    requests:
+      storage: 100Gi
+```
+
+**Mount the RWX claim in a non-root pod:**
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: deepagent-worker
+spec:
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  containers:
+    - name: agent
+      image: my-registry/deepagent:latest
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - name: workspace
+          mountPath: /mnt/azurefiles
+          subPath: agents/session-1
+  volumes:
+    - name: workspace
+      persistentVolumeClaim:
+        claimName: deepagents-workspace
+```
+
+**Configure `CompositeBackend`:**
+
+Route shared workspace directories to the mounted volume with `virtual_mode=True` while keeping internal Deep Agents state ephemeral in `StateBackend`:
+
+```python
+from deepagents import create_deep_agent
+from deepagents.backends import CompositeBackend, FilesystemBackend, StateBackend
+
+agent = create_deep_agent(
+    backend=CompositeBackend(
+        default=StateBackend(),
+        routes={
+            "/workspace/": FilesystemBackend(
+                root_dir="/mnt/azurefiles/workspace", virtual_mode=True
+            ),
+            "/reviews/": FilesystemBackend(
+                root_dir="/mnt/azurefiles/reviews", virtual_mode=True
+            ),
+        },
+    )
+)
+```
+
+Operational considerations for mounted NFS workspaces:
+
+- **Keep package installs off NFS**: Bake Python virtual environments or `node_modules` into the container image or install them in pod-local `/tmp` rather than onto the shared file share.
+- **Keep internal state in `StateBackend`**: Using `StateBackend` as the `CompositeBackend` default keeps `/large_tool_results/` and `/conversation_history/` out of shared project folders.
+- **Isolate untrusted shell execution**: Use a [sandbox backend](/oss/deepagents/sandboxes) instead of host shell access when running untrusted agent-generated code.
+
+For more information, see [Deep Agents backends](/oss/deepagents/backends).
+
 ## Memory
 
 ### Microsoft Foundry memory
