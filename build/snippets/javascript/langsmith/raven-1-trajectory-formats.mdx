@@ -1,0 +1,125 @@
+## Supported trajectory formats
+
+raven-1 detects the format from the shape of `state`, as described in [Format detection](#format-detection). It then converts the trajectory to the LangSmith trajectory format before reading it.
+
+| Format | Send `state` as | Evidence source fields |
+|--------|-----------------|-----------------------|
+| [LangSmith trajectory format](#langsmith-trajectory-format) | A list of messages, or an object with `messages` | `message` and `block` |
+| [OpenAI Chat Completions](#openai-chat-completions) | A list of messages, or a request body with `messages` | `path` |
+| [OpenAI Responses](#openai-responses) | A list of input items, or a request body with `input` | `path` |
+| [Anthropic Messages](#anthropic-messages) | A list of messages, or a request body with `messages` | `path` |
+| [ATIF](#atif) | An object with `steps` | `path` |
+
+### LangSmith trajectory format
+
+Trajectory model evaluators send each thread's trajectory to raven-1 in this format. To use it in a direct call, send `state` as a list of messages or as an object with a `messages` list. raven-1 ignores the object's other fields.
+
+Each message takes the following fields. Other fields are ignored.
+
+- **`role`**: `human`, `ai`, `system`, `tool`, or `unknown`. Required.
+- **`content`**: A string, or a list of content blocks. Required.
+- **`name`**: On a tool message, the tool that produced it.
+- **`id`**: The provider's message ID, when recorded.
+- **`tool_call_id`**: On a tool message, the `id` of the `tool_call` block it answers.
+
+raven-1 reads the following content blocks:
+
+- **`text`**: Its `text`.
+- **`reasoning`**: Its `reasoning`, or `text` when `reasoning` is absent, shown as the agent's reasoning.
+- **`tool_call`** and **`invalid_tool_call`**: Its `name` and `args`.
+- **`image`**: Replaced with the text `[image]` in `human` and `tool` messages. Images in `ai` messages are dropped.
+
+Other blocks, including `audio`, `video`, and `file`, are not shown. Messages with the `unknown` role are not shown. A `text` or `reasoning` value that is not a string is rejected with a `422`.
+
+Evidence sources give the `message` index and the `block` index, which is `null` for string content. A source inside a tool call also gives the `path` of the field it quotes within the block, such as `["args", "destination"]`. Unlike the other formats, this `path` is relative to the block, not to `state`. Text and reasoning sources include `start` and `end` offsets into the original string.
+
+### OpenAI Chat Completions
+
+Send the `messages` list of a Chat Completions request, or the full request body. Fields other than `messages`, such as `model` and `tools`, are ignored.
+
+| Role | Fields read | Read as |
+|------|-------------|---------|
+| `system`, `developer` | `content`, as a string or `text` parts | System message |
+| `user` | `content`, as a string or `text`, `image_url`, `input_audio`, and `file` parts | User message |
+| `assistant` | `content` (a string, or `text` and `refusal` parts), `refusal`, `tool_calls` (`function` and `custom`), `function_call`, and `audio` | Agent message |
+| `tool` | `content` and `tool_call_id`, which is required | Tool result |
+| `function` | `content` and `name` | Tool result |
+
+The model reads each media part as a short text placeholder instead of its content:
+
+- **Image URL**: `[image: https://example.com/a.png]`. A URL longer than 30 characters is cut and ends in `…`.
+- **Base64 image**: Its type and size, such as `[image: image/png, 82 KB base64 omitted]`.
+- **Audio**: Its format and size, such as `[audio: mp3, 9 KB base64 omitted]`.
+- **File**: Its `filename` and `file_id`, plus type and size for inline data, such as `[file: report.pdf]`.
+- **Assistant audio reply**: Its `transcript`, or `[audio reply]` without one.
+
+A tool call's `arguments` are parsed as JSON when they encode an object. Evidence source paths start with the message index, such as `[3, "content"]` or `[1, "content", 0, "text"]`, with `"messages"` first when `state` is a request body. A source in a tool call points at the call's `name` or `arguments`, such as `[2, "tool_calls", 0, "function", "arguments"]`, with offsets into the `arguments` string as sent. A media placeholder's source points at its part, such as `[0, "content", 1]`, without offsets. String `content` that looks like JSON is read as literal text.
+
+If you are starting from LangChain message objects, convert them first with `convert_to_openai_messages`. LangChain's native dump format uses `type` instead of `role` and is rejected with a `422`.
+
+### OpenAI Responses
+
+Send a list of input items, or an object with `input` and optional `instructions`, such as a full request body. A string `input` is read as one user message. History from the OpenAI Agents SDK for JavaScript (`result.history`) is also accepted, including `function_call_result` items and `callId` in place of `call_id`.
+
+| Item | Fields read | Read as |
+|------|-------------|---------|
+| Top-level `instructions` | The string | System message |
+| `message`, or an item with only `role` and `content` | `role` (`user`, `assistant`, `system`, or `developer`) and `content`, as a string or `input_text`, `output_text`, `text`, and `refusal` parts | User, agent, or system message |
+| `reasoning` | The `text` of each `summary` and `content` entry | Agent reasoning |
+| `function_call` | `call_id`, `name`, and `arguments` | Tool call |
+| `custom_tool_call` | `call_id`, `name`, and `input` | Tool call |
+| `function_call_output`, `function_call_result`, `custom_tool_call_output` | `call_id` and `output` | Tool result |
+| Any other item, such as `web_search_call` | `type` | Agent message showing the type, such as `[web_search_call]` |
+
+Encrypted reasoning content is not read. Other content parts, such as `input_image` and `input_file`, are replaced with their type, such as `[input_image]`. Evidence source paths start with the item index, such as `[4, "output"]`, with `"input"` first when `state` is an object, such as `["input", 4, "output"]`. A source in `instructions` has the path `["instructions"]`, and a source in a string `input` has `["input"]`. Offsets into a call's `arguments` count characters in the string as sent.
+
+### Anthropic Messages
+
+Send the `messages` of an Anthropic Messages request as a list, or an object with `messages` and optional `system`, such as the full request body.
+
+| Field or block | Read as |
+|----------------|---------|
+| Top-level `system`, as a string or `text` blocks | System message |
+| `user` and `assistant` messages, with `content` as a string or blocks | User and agent messages |
+| `text` | Text |
+| `thinking` | Agent reasoning |
+| `tool_use`, with `id`, `name`, and `input` | Tool call |
+| `tool_result`, with `tool_use_id` and `content` as a string or blocks | Its own tool result message, not a new user turn |
+| Any other block, such as `image`, `document`, or `redacted_thinking` | Its type, such as `[image]` |
+
+Evidence source paths start with the message index, such as `[2, "content", 0, "content"]`, with `"messages"` first when `state` is an object. A source in a string system prompt has the path `["system"]`, and a source in a system text block has a path such as `["system", 0, "text"]`. A non-string tool argument, such as a number in a `tool_use` block's `input`, is cited by path alone, without offsets.
+
+### ATIF
+
+Send a Harbor [Agent Trajectory Interchange Format](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md) (ATIF) export, such as a `trajectory.json`, as `state`.
+
+| Step field | Read as |
+|------------|---------|
+| `source` (`system`, `user`, or `agent`) | The message's role |
+| `reasoning_content` | Reasoning |
+| `message`, as a string or `text`, `image`, and `audio` parts | Text, with images and audio replaced with `[image]` and `[audio]` |
+| `tool_calls`, each with `tool_call_id`, `function_name`, and `arguments` as an object | Tool calls. `null` means the step made none. |
+| `observation.results`, each with `source_call_id` and `content` | One tool result message per result |
+
+Each step becomes one message, followed by one tool message per observation result. Other fields, such as metrics, `extra`, and nested subagent trajectories, are ignored, so subagent trajectories are not analyzed. Evidence source paths start with `"steps"` and the step index, such as `["steps", 1, "observation", "results", 0, "content"]`. A non-string tool argument is cited by path alone, without offsets.
+
+## Format detection
+
+raven-1 checks the shape of `state` in the following order and uses the first match:
+
+1. **ATIF**: An object with `steps` and no `messages`.
+1. **LangSmith trajectory format**: Any message has a `human`, `ai`, or `unknown` role.
+1. **Anthropic Messages**: An object with a top-level `system` whose messages all have the `user` or `assistant` role. A content block that only Anthropic uses also matches: `tool_use`, `tool_result`, `thinking`, `redacted_thinking`, `document`, `search_result`, `container_upload`, `compaction`, any other `*_tool_use` or `*_tool_result` block, an `image` block with a `source`, or a `text` block in a message whose `type` is `message`. A list that contains a Responses-only item, such as `function_call`, skips this check.
+1. **OpenAI Responses**: An object with `input` and no `messages`. An item type that only Responses uses also matches: `message`, `reasoning`, `function_call`, `function_call_output`, `function_call_result`, `custom_tool_call`, or `custom_tool_call_output`. A content part that only Responses uses also matches: `input_text`, `output_text`, `input_image`, or `input_file`.
+1. **OpenAI Chat Completions**: Anything else.
+
+A plain-text conversation of `user` and `assistant` messages matches no specific format, so it is read as Chat Completions. An Anthropic or Responses conversation of plain text is analyzed the same way.
+
+A request fails with a `422` in the following cases:
+
+- **Not a trajectory**: `state` is a bare string.
+- **Nothing to analyze**: The trajectory has no content raven-1 can read, such as only a Responses `reasoning` item without a summary.
+- **Mixed formats**: `state` mixes formats, such as a Responses `input_text` part in an Anthropic conversation or Chat Completions `tool_calls` on a Responses message. raven-1 rejects the request rather than silently dropping the mismatched block or field.
+- **Invalid message**: A message does not match its format, such as a Chat Completions `tool` message without `tool_call_id`.
+
+The error's `detail` starts with the acceptance rule for every format, then lists up to 10 failures, each with its location in `state`.
