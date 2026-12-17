@@ -180,7 +180,7 @@ These are the rules that need reading:
 - **Link text** that does not describe its destination, and two different labels
   pointing at the same anchor.
 - **Version minimums written with `>=` in prose.** The convention is "v0.153.4 or
-  later"; `>=` belongs only in package specifiers such as `langsmith>=0.3.13`.
+  newer"; `>=` belongs only in package specifiers such as `langsmith>=0.3.13`.
 
 Measure before reporting a convention violation. If you are about to say a
 heading form or phrasing is wrong, grep the repository for how often it already
