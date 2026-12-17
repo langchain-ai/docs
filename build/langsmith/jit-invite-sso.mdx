@@ -1,0 +1,231 @@
+---
+title: Manage user access in SSO organizations
+sidebarTitle: User access in SSO organizations
+description: Control how users join a LangSmith organization that uses SSO with JIT provisioning, invites, and default organization and workspace roles.
+---
+
+LangSmith provides flexible controls for managing how users join your [organization](/langsmith/administration-overview#organizations) when using [Single Sign-On (SSO) authentication](/langsmith/authentication-methods). You can independently enable or disable both Just-In-Time (JIT) provisioning and user invites to match your organization's security and onboarding requirements.
+
+When SSO is enabled, you have two independent settings: [JIT provisioning](#jit-provisioning) automatically adds users when they sign in via SSO, while [invites](#invites) allow administrators to invite users manually before they can access the organization. [Configure these settings](#configuration-scenarios) in any combination to control your user onboarding workflow.
+
+This page explains how the settings work and how to configure them.
+
+## Settings
+
+You can control the following two settings independently to manage how users join your organization.
+
+### JIT provisioning
+
+The `jit_provisioning_enabled` setting controls automatic user provisioning. When enabled, users who authenticate via your SSO provider are automatically added to your [organization](/langsmith/administration-overview#organizations) with a default [organization role](/langsmith/rbac#organization-roles). They also receive a default workspace role in each default workspace. For more details, refer to [Configure default SSO settings](#configure-default-sso-settings). When disabled, users must be explicitly invited or added via [SCIM](#scim-integration) before they can access the organization.
+
+### Invites
+
+The `invites_enabled` setting controls manual user invitations. When enabled, [organization administrators](/langsmith/administration-overview#organization-roles) can send invitations to users before they sign in. Invited users can claim their invite when signing in via SSO. When disabled, manual invitations are not allowed and users can only join via JIT provisioning or [SCIM](#scim-integration).
+
+### Update settings
+
+You can update these settings in the LangSmith UI or with the LangSmith API:
+
+<Tabs>
+<Tab title="UI" icon="layout">
+
+In the [LangSmith UI](https://smith.langchain.com?utm_source=docs&utm_medium=cta&utm_campaign=langsmith-signup&utm_content=langsmith-jit-invite-sso):
+
+1. Navigate to **Settings** > **Organization** > **Access and Security** > **General**.
+1. Toggle **Enable JIT provisioning** and **Allow invites** as needed.
+1. [Configure SSO default workspaces and roles](#configure-default-sso-settings) in **Settings** > **Login & Provisioning** > **SSO**.
+
+</Tab>
+<Tab title="API" icon="code">
+
+Update organization settings programmatically using the [Update organization info](/langsmith/smith-api/orgs/update-current-organization-info) endpoint:
+
+```bash
+curl -X PATCH https://api.smith.langchain.com/api/v1/organizations/current/info \
+  -H "Authorization: Bearer $LANGSMITH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "jit_provisioning_enabled": true,
+    "invites_enabled": true
+  }'
+```
+
+Response includes updated current organization configuration:
+
+```json
+{
+  "id": "org-uuid",
+  "display_name": "My Organization",
+  "jit_provisioning_enabled": true,
+  "invites_enabled": true,
+  "sso_login_slug": "my-org",
+  ...
+}
+```
+
+</Tab>
+</Tabs>
+
+<Note>
+Consider the following if you are using [LangSmith self-hosted](/langsmith/self-hosted):
+
+- The JIT provisioning and the invites settings only apply to the default organization (identified by `default_sso_provision=true`). Other organizations must use invites in self-hosted.
+- The environment variable `SELF_HOSTED_JIT_PROVISIONING_ENABLED` can globally override the JIT provisioning setting. When set to `false`, JIT provisioning is disabled for all organizations regardless of their individual settings.
+- For additional self-hosted user management customizations, refer to [Customize user management](/langsmith/self-host-user-management).
+</Note>
+
+## How user access works
+
+When a user attempts to sign in via SSO, LangSmith follows this decision flow:
+
+
+1. User authenticates with SSO provider.
+1. LangSmith checks if user already has organization access:
+    ```
+    ├─ YES → User is signed in
+    └─ NO → Continue to step 3
+    ```
+1. Check if invites are enabled **and** a pending invite exists:
+    ```
+   ├─ YES → Provision into organization with invite's organization role; provision into workspaces if invite included workspaces
+   └─ NO → Continue to step 4
+    ```
+1. Check if JIT provisioning is enabled:
+    ```
+   ├─ YES → Automatically provision user with default SSO roles and workspaces
+   └─ NO → Deny access (user must be added via SCIM or by administrator)
+    ```
+
+<Note>
+When both JIT provisioning and invites are enabled, **invites take precedence**. If a user has a pending invitation, they are added with the invite's contents, not the default SSO settings.
+</Note>
+
+## Configuration scenarios
+
+### Open access (both enabled)
+
+**Configuration:**
+- ✓ JIT Provisioning enabled
+- ✓ Invites enabled
+
+**Behavior:**
+- Users can sign in immediately via SSO and are auto-provisioned.
+- Admins can send invites to assign specific roles or workspaces.
+- Invited users get the invite configuration; non-invited users get default SSO configuration.
+
+**Example:**
+```
+User alex@company.com signs in via SSO:
+  - No invite exists → Added to default workspaces with Viewer role
+
+User billy@company.com signs in via SSO:
+  - Invite exists for Editor role in "Production" workspace → Added only to "Production" workspace with Editor role (invite takes precedence)
+```
+
+### JIT only (invites disabled)
+
+**Configuration:**
+- ✓ JIT Provisioning enabled
+- ✗ Invites disabled
+
+**Behavior:**
+- All users who authenticate via SSO are automatically provisioned.
+- Admins cannot send invitations.
+- New members receive the default organization role and the default workspace role in each selected workspace.
+
+### Invite only (JIT disabled)
+
+**Configuration:**
+- ✗ JIT Provisioning disabled
+- ✓ Invites enabled
+
+**Behavior:**
+- Users must be invited before they can access the organization.
+- Users without invites are denied access even with valid SSO credentials.
+- Fine-grained control over who can access the organization.
+
+**Example:**
+```
+User alex@company.com signs in via SSO:
+  - Has pending invite → Successfully joins organization
+
+User billy@company.com signs in via SSO:
+  - No invite → Access denied (must request invite from administrator)
+```
+
+### Closed access (both disabled)
+
+**Configuration:**
+- ✗ JIT Provisioning disabled
+- ✗ Invites disabled
+
+**Behavior:**
+- SSO users cannot join the organization automatically.
+- Invitations cannot be sent.
+- Users must be provisioned through SCIM or directly by an administrator once they are already part of the organization via SCIM.
+
+## User access quick reference
+
+| JIT enabled | Invites enabled | Pending invite | Result |
+|-------------|-----------------|----------------|---------|
+| ✓ | ✓ | Yes | Invite claimed (invite configuration used) |
+| ✓ | ✓ | No | Auto-provisioned (default SSO configuration) |
+| ✓ | ✗ | N/A | Auto-provisioned (default SSO configuration) |
+| ✗ | ✓ | Yes | Invite claimed |
+| ✗ | ✓ | No | **Access denied** - must be invited |
+| ✗ | ✗ | N/A | **Access denied** - must use [SCIM](#scim-integration) or admin |
+
+## Configure default SSO settings
+
+The SSO defaults set the initial roles and workspaces for new members added through [JIT provisioning](#jit-provisioning). [Pending invites take precedence](#how-user-access-works).
+
+Changing the defaults does not change the organization role of existing members or their role in workspaces they already belong to. While JIT provisioning is enabled, existing members join any newly added default workspace, with the default workspace role, the next time they sign in through SSO.
+
+Changing the defaults requires `organization:authentication:manage` and `organization:access-control:manage`. To configure them after setting up your SSO provider:
+
+1. Go to **Settings** > **Login & Provisioning** > **SSO** and open your provider's settings.
+1. Set **Default organization role**. Choose a built-in or [custom organization role](/langsmith/rbac#custom-roles), except Organization Admin or Organization Operator.
+1. Set **Default workspace role** to the [workspace role](/langsmith/rbac#workspace-roles) new members receive in each selected workspace.
+1. Set **Default workspaces** to the workspaces new members join automatically.
+
+If you do not configure a default organization role, new members provisioned through SSO receive [Organization User](/langsmith/rbac#organization-user). To restore this default, select **Organization User**.
+
+## SCIM integration
+
+If your organization uses [SCIM](/langsmith/user-management#set-up-scim-for-your-organization) (System for Cross-domain Identity Management), users can be automatically provisioned and managed through your identity provider. SCIM provides an additional mechanism for user management that works alongside JIT and invite settings.
+
+<Note>
+SCIM group membership overrides manually assigned roles or roles assigned via JIT provisioning. If you're using SCIM, consider disabling JIT provisioning to avoid conflicts.
+</Note>
+
+## SSO Groups Sync
+
+[SSO Groups Sync](/langsmith/user-management#sso-groups-sync-alternative) is an alternative to SCIM. At sign-in, it reads group memberships from the SSO token and assigns organization and workspace roles using the SCIM naming convention.
+
+**Precedence with JIT, invites, and SCIM:**
+
+- **SCIM-managed assignments**: SSO Groups Sync leaves these assignments unchanged.
+- **Manual or JIT assignments**: A matching IdP role group can replace the existing organization or workspace role. From then on, SSO Groups Sync manages the assignment.
+- **SSO Groups Sync assignments**: LangSmith reevaluates these assignments at sign-in and can revoke access the groups no longer grant.
+
+We recommend choosing one of SCIM or SSO Groups Sync per organization, not both, to avoid confusing precedence behavior. For configuration and tradeoffs, refer to [SSO Groups Sync](/langsmith/user-management#sso-groups-sync-alternative).
+
+## Related documentation
+
+- [Set up SSO with OAuth2.0 and OIDC](/langsmith/self-host-sso) (Self-hosted)
+- [Set up SAML SSO](/langsmith/user-management#set-up-saml-sso-for-your-organization) (Cloud)
+- [Set up OIDC SSO](/langsmith/user-management#set-up-oidc-sso-for-your-organization) (Cloud)
+- [Set up SCIM](/langsmith/user-management#set-up-scim-for-your-organization)
+- [User management](/langsmith/user-management)
+- [Role-based access control](/langsmith/rbac)
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/jit-invite-sso.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
