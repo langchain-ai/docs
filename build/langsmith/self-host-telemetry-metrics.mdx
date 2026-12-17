@@ -1,0 +1,357 @@
+---
+title: Operational telemetry metrics reference
+sidebarTitle: Telemetry metrics reference
+description: Review which operational metrics LangChain retains from self-hosted LangSmith, what they reveal, and how to control exports.
+---
+
+Self-hosted LangSmith sends operational metrics to `https://beacon.langchain.com` once a minute over HTTPS using the OpenTelemetry Protocol (OTLP). Online installations send metrics by default. Offline installations do not send them.
+
+**What leaves your environment?** Metrics include counts, sizes, durations, status values, and attributes such as database names. They do not include prompts, completions, trace contents, or database records. See the [example outbound payload](/langsmith/self-host-egress#operational-metrics).
+
+**What does LangChain keep?** This reference lists the metrics and [attributes](#attributes) that the collector retains, not the full outbound payload. For example, your instance can send a request `path`, but the collector removes it after receipt.
+
+<Note>
+Self-hosted LangSmith v0.19 is available as a release candidate. If you run v0.18, your instance does not send the installation ID, installation name, or metrics marked v0.19 in the **Since** column.
+</Note>
+
+## How metrics are collected
+
+LangSmith services record metrics as they handle requests and jobs. The `queue` deployment collects datastore metrics every minute. Use these signals to narrow down a problem with LangChain support.
+
+| Symptom | Signals to compare |
+| --- | --- |
+| Slow ingestion | Compare pending tasks and retries with busy and total worker slots in [Queues](#queues). |
+| Slow queries | Compare [LangSmith request latency](#langsmith-services) with [SmithDB](#smithdb) admission waits and rejections. |
+| Database bottlenecks | Check [PostgreSQL](#postgresql) connections, locks, and I/O times. |
+| Memory pressure | Compare [Redis](#redis) evictions with memory usage, or check [SmithDB](#smithdb) pod memory against its limit. |
+| Storage pressure | Check [ClickHouse](#clickhouse) free disk space or the [SmithDB](#smithdb) compaction backlog. |
+| Stalled migration | Compare completed tasks and migrated rows in [SmithDB migration](#smithdb-migration). |
+| Failed or delayed evaluations | Check [automation rule](#automation-rules) outcomes and pickup latency. |
+
+## Monitor your instance locally
+
+Instance admins can check **Settings** > **Infrastructure** > **Instance** and download a support bundle. The [built-in health charts](/langsmith/self-host-instance-health) use data that stays in your installation.
+
+For alerts and historical trends, collect [Prometheus metrics](/langsmith/export-backend#metrics) from service endpoints or use the [Datadog and Grafana dashboards](/langsmith/self-host-observability-dashboards). Local names can differ. For example, the local `langsmith_asynq_ingestion_worker_slots` gauge corresponds to `self_hosted_langsmith_asynq_ingestion_worker_slots` in this reference.
+
+## Frequently asked questions
+
+**How do I turn off metrics without blocking billing?**
+
+Set `config.telemetry.metrics` to `false` in your Helm values or [disable metrics for one datastore](/langsmith/self-host-egress#disable-metrics-for-one-datastore). Logs and traces have separate settings. Blocking the entire Beacon host also blocks [required license and billing requests](/langsmith/self-host-egress#billing-telemetry) for online installations.
+
+**Does a missing metric mean zero?**
+
+No. Zero means the service reported a value. If a metric is missing, check your LangSmith version, enabled services, and database settings. For example, PostgreSQL versions before 16 lack `pg_stat_io`.
+
+**Can LangSmith collect metrics from managed databases?**
+
+LangSmith queries the configured PostgreSQL database and the Redis instance for queues. Your database role and the commands your provider allows determine which metrics LangSmith can collect.
+
+**How can I check collection?**
+
+On LangSmith v0.19 or later, search the `queue` logs for `Metrics scrape failed` to identify datastore collection errors. A successful scrape does not confirm delivery to Beacon. If you contact support, include the affected component, time range, and LangSmith version.
+
+## Attributes
+
+The collector uses these resource attributes to identify your installation:
+
+- **`env` and `self_hosted.env`**: The collector copies the original `env` (default `ls_self_hosted`) to `self_hosted.env` and sets `env` to `self_hosted`.
+- **`customer.id` and `customer.name`**: The collector derives these values from your license. LangSmith v0.18 and earlier can also include them in the outbound payload.
+- **`installation.id` and `installation.name`**: LangSmith v0.19 and later send the installation ID and, if you set `config.installationName`, the installation name.
+
+The collector keeps only these data point attributes:
+
+`app_name`, `cmd`, `collector`, `component`, `dbname`, `error_type`, `fault`, `file_type`, `job_kind`, `kind`, `level`, `maxmemory_policy`, `method`, `mode`, `name`, `op`, `outcome`, `pointer_type`, `quantile`, `queue_name`, `reason`, `redis_mode`, `redis_version`, `replica`, `resource_name`, `resource_type`, `result`, `role`, `rule_owner`, `source`, `state`, `status`, `status_code`, `store_type`, `unit_kind`, `value`, `version`, `wait_event_type`, and `workload_kind`.
+
+## Metrics
+
+Download the <a href="/langsmith/self-host-telemetry-metrics.json" target="_blank" rel="noopener noreferrer">metric inventory by component (JSON)</a> for a security review.
+
+A **gauge** reports a current value, a **counter** tracks increments, and a **histogram** shows a distribution. **Since** lists the minimum LangSmith version where known. A blank or absent column does not imply that every version exports the metric.
+
+### LangSmith services
+
+HTTP traffic, connection pools, and ingestion counts from the LangSmith API and ingestion services.
+
+| Metric | Type | Description |
+| --- | --- | --- |
+| `self_hosted_langsmith_app_info` | Gauge | Service information, one series per LangSmith service. |
+| `self_hosted_langsmith_http_exceptions_total` | Counter | Total count of exceptions raised while handling requests. |
+| `self_hosted_langsmith_http_requests_latency_seconds` | Histogram | Histogram of request processing time in seconds. |
+| `self_hosted_langsmith_http_requests_size_bytes` | Histogram | Request size in bytes. |
+| `self_hosted_langsmith_http_requests_total` | Counter | Total count of HTTP requests. |
+| `self_hosted_langsmith_http_responses_total` | Counter | Total count of HTTP responses by status code. |
+| `self_hosted_langsmith_http_requests_in_progress` | Gauge | Requests currently being processed. |
+| `self_hosted_langsmith_pg_pool_idle` | Gauge | Idle connections in the service's PostgreSQL connection pool. |
+| `self_hosted_langsmith_pg_pool_used` | Gauge | Used connections in the service's PostgreSQL connection pool. |
+| `self_hosted_langsmith_runs_batch_count` | Histogram | Runs processed per ingestion batch. |
+| `self_hosted_langsmith_upserted_feedbacks` | Counter | Total count of upserted feedback. |
+| `self_hosted_langsmith_upserted_runs` | Counter | Total count of upserted runs. |
+
+### Queues
+
+Depth of the Redis-backed queues that LangSmith workers consume.
+
+| Metric | Type | Since | Description |
+| --- | --- | --- | --- |
+| `self_hosted_langsmith_asynq_ingestion_queue_pending` | Gauge | | Tasks in the pending state of the run ingestion queue. |
+| `self_hosted_langsmith_asynq_ingestion_queue_active` | Gauge | | Tasks in the active state of the run ingestion queue. |
+| `self_hosted_langsmith_asynq_ingestion_queue_scheduled` | Gauge | | Tasks in the scheduled state of the run ingestion queue. |
+| `self_hosted_langsmith_asynq_ingestion_queue_retry` | Gauge | | Tasks in the retry state of the run ingestion queue. |
+| `self_hosted_langsmith_asynq_ingestion_queue_archived` | Gauge | | Tasks in the archived state of the run ingestion queue. |
+| `self_hosted_langsmith_asynq_ingestion_worker_slots` | Gauge | v0.19 | Task slots of the live workers that take the run ingestion queue. |
+| `self_hosted_langsmith_asynq_ingestion_worker_slots_busy` | Gauge | v0.19 | Task slots in use on the workers that take the run ingestion queue. |
+| `self_hosted_langsmith_asynq_adhoc_queue_pending` | Gauge | | Tasks in the pending state of the background job queue. |
+| `self_hosted_langsmith_asynq_adhoc_queue_active` | Gauge | | Tasks in the active state of the background job queue. |
+| `self_hosted_langsmith_asynq_adhoc_queue_scheduled` | Gauge | | Tasks in the scheduled state of the background job queue. |
+| `self_hosted_langsmith_asynq_adhoc_queue_retry` | Gauge | | Tasks in the retry state of the background job queue. |
+| `self_hosted_langsmith_asynq_github_outcomes_queue_pending` | Gauge | | Tasks in the pending state of the GitHub outcomes queue. |
+| `self_hosted_langsmith_asynq_github_outcomes_queue_active` | Gauge | | Tasks in the active state of the GitHub outcomes queue. |
+| `self_hosted_langsmith_asynq_github_outcomes_queue_scheduled` | Gauge | | Tasks in the scheduled state of the GitHub outcomes queue. |
+| `self_hosted_langsmith_asynq_github_outcomes_queue_retry` | Gauge | | Tasks in the retry state of the GitHub outcomes queue. |
+| `self_hosted_langsmith_asynq_taskset_queue_pending` | Gauge | | Tasks in the pending state of the task set queue. |
+| `self_hosted_langsmith_asynq_taskset_queue_active` | Gauge | | Tasks in the active state of the task set queue. |
+| `self_hosted_langsmith_asynq_taskset_queue_scheduled` | Gauge | | Tasks in the scheduled state of the task set queue. |
+| `self_hosted_langsmith_asynq_taskset_queue_retry` | Gauge | | Tasks in the retry state of the task set queue. |
+| `self_hosted_langsmith_saq_queue_active` | Gauge | | Active jobs in each Python worker queue. |
+| `self_hosted_langsmith_saq_queue_scheduled` | Gauge | | Scheduled jobs in each Python worker queue. |
+| `self_hosted_langsmith_saq_queue_queued` | Gauge | | Queued jobs in each Python worker queue. |
+
+### Automation rules
+
+Health of [automation rules](/langsmith/rules) and online evaluators. For what each metric measures and how to read it, see [Essential automation rules metrics](/langsmith/self-host-run-rules-metrics).
+
+| Metric | Type | Description |
+| --- | --- | --- |
+| `self_hosted_langsmith_run_rules_apply_run_rule_results_total` | Counter | Automation rule attempts by result, error type, and fault. |
+| `self_hosted_langsmith_run_rules_apply_run_rule_duration_seconds` | Histogram | Time of one automation rule attempt, from job start to its result. |
+| `self_hosted_langsmith_run_rules_window_lag_seconds` | Histogram | Time from the end of the rule window to the start of a live attempt. |
+| `self_hosted_langsmith_run_rules_run_pickup_latency_seconds` | Histogram | Time from a run, thread, or trajectory becoming eligible to a rule picking it up. For threads and trajectories, the project's idle window is excluded. |
+| `self_hosted_langsmith_run_rules_bookmark_write_failures_total` | Counter | Failed Redis writes of skipped rule bookmarks. |
+| `self_hosted_langsmith_run_rules_applier_runs_processed_total` | Counter | Runs, threads, or trajectories handed to a rule applier. |
+| `self_hosted_langsmith_run_rules_applier_results_total` | Counter | Rule applier runs by batch outcome. |
+| `self_hosted_langsmith_run_rules_applier_duration_seconds` | Histogram | Time of one rule applier run, by batch outcome. |
+| `self_hosted_langsmith_run_rules_applier_run_outcomes_total` | Counter | Outcomes of a rule applier run per run, thread, or trajectory. |
+| `self_hosted_langsmith_run_rules_code_evaluator_feedback_truncated_total` | Counter | Code evaluator rule applications whose feedback fetch hit the row limit. |
+| `self_hosted_langsmith_run_rules_code_evaluator_result_failures_total` | Counter | Code evaluator results that did not succeed, by result status. |
+| `self_hosted_langsmith_run_rules_code_evaluator_missing_at_dispatch_total` | Counter | Code evaluator rules that reached dispatch without their code. |
+
+### SmithDB
+
+<Note>
+SmithDB and SmithDB migration metrics require LangSmith v0.18 (Helm chart version 0.18.0) or later. Earlier versions do not send them.
+</Note>
+
+When `smithdb.enabled` is `true`, LangSmith collects metrics from each SmithDB component. For local monitoring, see [SmithDB metrics](/langsmith/self-host-smithdb-metrics).
+
+| Metric | Type | Since | Description |
+| --- | --- | --- | --- |
+| `self_hosted_smithdb_up` | Gauge | v0.18 | SmithDB service metrics scrape availability status. |
+| `self_hosted_smithdb_last_scrape_duration_seconds` | Gauge | v0.18 | Duration of the last SmithDB service scrape. |
+| `self_hosted_smithdb_last_scrape_error` | Gauge | v0.18 | Error status of the last SmithDB service scrape. |
+| `self_hosted_smithdb_instance_up` | Gauge | v0.18 | SmithDB component availability status. |
+| `self_hosted_smithdb_sys_jemalloc_resident_bytes` | Gauge | v0.18 | Bytes in physically resident jemalloc pages. |
+| `self_hosted_smithdb_semaphore_permits_in_use` | Gauge | v0.18 | SmithDB semaphore permits currently in use. |
+| `self_hosted_smithdb_semaphore_max_permits` | Gauge | v0.18 | SmithDB semaphore configured max permits. |
+| `self_hosted_smithdb_ingest_flush_count` | Counter | v0.18 | Ingest flush count by level and status. |
+| `self_hosted_smithdb_ingest_flush_reason` | Counter | v0.18 | Ingest flush reason count by level. |
+| `self_hosted_smithdb_ingest_pending_segment_entry_count` | Gauge | v0.18 | Pending ingest segment entries not yet flushed. |
+| `self_hosted_smithdb_metrics_ingest_pending_bytes` | Gauge | v0.18 | Decoded metric bytes awaiting admission, buffered, or flushing. |
+| `self_hosted_smithdb_query_admission_queue_length` | Gauge | v0.18 | Queries waiting for admission. |
+| `self_hosted_smithdb_query_admission_queue_rejections` | Counter | v0.18 | Queries rejected by the admission queue. |
+| `self_hosted_smithdb_compaction_queue_job_count` | Gauge | v0.18 | Compaction queue job count by kind and status. |
+| `self_hosted_smithdb_compaction_queue_oldest_pending_created_at_seconds` | Gauge | v0.18 | Unix time the oldest pending compaction job was enqueued; zero when none are pending. |
+| `self_hosted_smithdb_compaction_queue_jobs_skipped_capacity` | Counter | v0.18 | Compaction jobs skipped for capacity. |
+| `self_hosted_smithdb_compaction_jobs_scheduled` | Counter | v0.18 | Compaction jobs scheduled by kind. |
+| `self_hosted_smithdb_compaction_jobs_executed` | Counter | v0.18 | Compaction jobs executed by kind and status. |
+| `self_hosted_smithdb_compaction_job_completion` | Counter | v0.18 | Compaction jobs completed by kind and status. |
+| `self_hosted_smithdb_compaction_worker_capacity_used` | Gauge | v0.18 | Compaction worker in-flight capacity by job kind. |
+| `self_hosted_smithdb_compaction_worker_capacity_limit` | Gauge | v0.18 | Compaction worker configured capacity limit in bytes. |
+| `self_hosted_smithdb_compaction_worker_running_tasks` | Gauge | v0.18 | Compaction worker running tasks by job kind. |
+| `self_hosted_smithdb_tt_queue_segment_count` | Gauge | v0.19 | Segments waiting in the trace tree LSM queue. |
+| `self_hosted_smithdb_tt_queue_total_size_bytes` | Gauge | v0.19 | Bytes waiting in the trace tree LSM queue. |
+| `self_hosted_smithdb_ss_queue_segment_count` | Gauge | v0.19 | Segments waiting in the session stats LSM queue. |
+| `self_hosted_smithdb_ss_queue_total_size_bytes` | Gauge | v0.19 | Bytes waiting in the session stats LSM queue. |
+| `self_hosted_smithdb_tr_queue_segment_count` | Gauge | v0.19 | Segments waiting in the trace LSM queue. |
+| `self_hosted_smithdb_tr_queue_total_size_bytes` | Gauge | v0.19 | Bytes waiting in the trace LSM queue. |
+| `self_hosted_smithdb_run_queue_segment_count` | Gauge | v0.19 | Segments waiting in the run LSM queue. |
+| `self_hosted_smithdb_run_queue_total_size_bytes` | Gauge | v0.19 | Bytes waiting in the run LSM queue. |
+| `self_hosted_smithdb_pod_memory_resident_max_bytes` | Gauge | v0.19 | Resident memory of the component's fullest SmithDB pod, in bytes. |
+| `self_hosted_smithdb_pod_memory_limit_bytes` | Gauge | v0.19 | Largest memory limit of the component's SmithDB pods, in bytes. |
+| `self_hosted_smithdb_node_memory_max_bytes` | Gauge | v0.19 | Total memory limit of the component's SmithDB pods, in bytes. |
+| `self_hosted_smithdb_server_request_duration_distribution` | Histogram | v0.19 | Distribution of the time SmithDB takes to answer a request, by status. |
+| `self_hosted_smithdb_object_store_op_duration_distribution` | Histogram | v0.19 | Distribution of the time of SmithDB object storage operations. |
+| `self_hosted_smithdb_ingest_batch_latency_distribution` | Histogram | v0.19 | Distribution of the time from receiving an ingest batch to flushing it. |
+| `self_hosted_smithdb_ingest_flush_duration_distribution` | Histogram | v0.19 | Distribution of the time SmithDB ingestion takes to flush. |
+| `self_hosted_smithdb_compaction_job_latency_distribution` | Histogram | v0.19 | Distribution of the time a SmithDB compaction job takes. |
+| `self_hosted_smithdb_query_max_mem_used_distribution` | Histogram | v0.19 | Distribution of the peak memory a SmithDB query uses. |
+| `self_hosted_smithdb_object_store_ops` | Counter | v0.18 | Object store operations by store type, operation and result. |
+| `self_hosted_smithdb_object_store_op_duration_seconds` | Counter | v0.18 | Total object store operation time by store type, operation and result. |
+| `self_hosted_smithdb_ingest_batches` | Counter | v0.18 | Ingest batches processed. |
+| `self_hosted_smithdb_ingest_batch_latency_seconds` | Counter | v0.18 | Total time from ingest batch received to flush completed. |
+| `self_hosted_smithdb_ingest_flush_tasks` | Counter | v0.18 | Timed ingest flush tasks by level. |
+| `self_hosted_smithdb_ingest_flush_duration_seconds` | Counter | v0.18 | Total ingest flush time by level. |
+| `self_hosted_smithdb_ingest_rows_flushed` | Counter | v0.18 | Ingest rows flushed by level and status. |
+| `self_hosted_smithdb_metrics_ingest_requests` | Counter | v0.18 | Metric ingest requests by status. |
+| `self_hosted_smithdb_metrics_ingest_request_duration_seconds` | Counter | v0.18 | Total metric ingest request time from enqueue to flush completion by status. |
+| `self_hosted_smithdb_metrics_ingest_flushes` | Counter | v0.18 | Metric ingest flushes by status. |
+| `self_hosted_smithdb_metrics_ingest_flush_duration_seconds` | Counter | v0.18 | Total metric ingest flush time by status. |
+| `self_hosted_smithdb_metrics_ingest_rows_flushed` | Counter | v0.18 | Metric ingest rows flushed by status. |
+| `self_hosted_smithdb_query_admission_waits` | Counter | v0.18 | Queries that waited for admission. |
+| `self_hosted_smithdb_query_admission_queue_duration_seconds` | Counter | v0.18 | Total time queries waited for admission. |
+| `self_hosted_smithdb_compaction_job_latency_seconds` | Counter | v0.18 | Total compaction job time from creation to completion by kind and status. |
+| `self_hosted_smithdb_server_requests` | Counter | v0.18 | SmithDB server requests by status. |
+| `self_hosted_smithdb_server_request_duration_seconds` | Counter | v0.18 | Total SmithDB server request time by status. |
+
+### SmithDB migration
+
+LangSmith collects migration metrics while `smithdb.langsmith.migration.enabled` is `true`, which also requires `smithdb.enabled` unless you migrate into a BYOC data plane. When no migration pod is running, only `self_hosted_smithdb_migration_pod_up` (as `0`), `self_hosted_smithdb_migration_last_scrape_duration_seconds`, and `self_hosted_smithdb_migration_last_scrape_error` are sent. The other migration metrics are sent only while a migration pod is up.
+
+| Metric | Type | Description |
+| --- | --- | --- |
+| `self_hosted_smithdb_migration_last_scrape_duration_seconds` | Gauge | Duration of the last SmithDB migration scrape. |
+| `self_hosted_smithdb_migration_last_scrape_error` | Gauge | Error status of the last SmithDB migration scrape. |
+| `self_hosted_smithdb_migration_pod_up` | Gauge | SmithDB migration pod availability status. |
+| `self_hosted_smithdb_migration_jobs` | Gauge | SmithDB migration jobs by kind and status. |
+| `self_hosted_smithdb_migration_tasks` | Gauge | SmithDB migration tasks by kind and status. |
+| `self_hosted_smithdb_migration_run_tasks_completed` | Counter | SmithDB run migration tasks completed. |
+| `self_hosted_smithdb_migration_run_task_planned_rows_migrated` | Counter | Planned rows of completed SmithDB run migration tasks. |
+| `self_hosted_smithdb_migration_sys_jemalloc_resident_bytes` | Gauge | Bytes in physically resident jemalloc pages of the migration pod. |
+| `self_hosted_smithdb_migration_sys_jemalloc_allocated_bytes` | Gauge | Bytes allocated by jemalloc in the migration pod. |
+| `self_hosted_smithdb_migration_sys_jemalloc_active_bytes` | Gauge | Bytes in active jemalloc pages of the migration pod. |
+| `self_hosted_smithdb_migration_object_store_ops` | Counter | Migration object store operations by store type, operation and result. |
+| `self_hosted_smithdb_migration_object_store_transfer_bytes` | Counter | Migration object store bytes transferred by store type, operation and result. |
+| `self_hosted_smithdb_migration_vortex_files_written` | Counter | Vortex files written by the migration by file type. |
+| `self_hosted_smithdb_migration_vortex_file_bytes_written` | Counter | Vortex file bytes written by the migration by file type. |
+
+### PostgreSQL
+
+| Metric | Type | Since | Description |
+| --- | --- | --- | --- |
+| `self_hosted_pg_up` | Gauge | | PostgreSQL instance availability status. |
+| `self_hosted_pg_last_scrape_duration_seconds` | Gauge | | Duration of the last scrape operation. |
+| `self_hosted_pg_last_scrape_error` | Gauge | | Error status of the last scrape. |
+| `self_hosted_pg_scrape_collector_success` | Gauge | | Whether a collector scrape was successful. |
+| `self_hosted_pg_static` | Gauge | | Version string as reported by postgres. |
+| `self_hosted_pg_settings_max_connections` | Gauge | | Maximum number of connections configured. |
+| `self_hosted_pg_stat_activity_count` | Gauge | | Number of connections in this state. |
+| `self_hosted_pg_stat_database_blks_hit` | Counter | | Number of buffer cache hits. |
+| `self_hosted_pg_stat_database_blks_read` | Counter | | Number of disk blocks read. |
+| `self_hosted_pg_wal_size_bytes` | Gauge | | Size of WAL segments. The database role needs `EXECUTE` permission on `pg_ls_waldir()`. |
+| `self_hosted_pg_database_connection_limit` | Gauge | | Connection limit set for the database. |
+| `self_hosted_pg_database_size_bytes` | Gauge | | Disk space used by the database. |
+| `self_hosted_pg_stat_database_deadlocks` | Counter | | Number of deadlocks detected. |
+| `self_hosted_pg_locks_count` | Gauge | | Number of locks. |
+| `self_hosted_pg_stat_database_xact_commit` | Counter | | Number of committed transactions. |
+| `self_hosted_pg_stat_database_xact_rollback` | Counter | | Number of rolled back transactions. |
+| `self_hosted_pg_stat_database_conflicts` | Counter | | Number of database conflicts. |
+| `self_hosted_pg_settings_track_io_timing` | Gauge | v0.19 | Whether `track_io_timing` is on. The I/O time metrics are zero when it is off. |
+| `self_hosted_pg_stat_database_temp_files` | Counter | v0.19 | Number of temporary files created by queries. |
+| `self_hosted_pg_stat_database_temp_bytes` | Counter | v0.19 | Bytes written to temporary files by queries. |
+| `self_hosted_pg_stat_database_blk_read_time_seconds` | Counter | v0.19 | Time spent reading data file blocks. |
+| `self_hosted_pg_stat_database_blk_write_time_seconds` | Counter | v0.19 | Time spent writing data file blocks. |
+| `self_hosted_pg_stat_io_reads` | Counter | v0.19 | Read operations across the server. Requires PostgreSQL 16 or later. |
+| `self_hosted_pg_stat_io_writes` | Counter | v0.19 | Write operations across the server. Requires PostgreSQL 16 or later. |
+| `self_hosted_pg_stat_io_extends` | Counter | v0.19 | Relation extend operations across the server. Requires PostgreSQL 16 or later. |
+| `self_hosted_pg_stat_io_read_time_seconds` | Counter | v0.19 | Time spent in read operations. Requires PostgreSQL 16 or later. |
+| `self_hosted_pg_stat_io_write_time_seconds` | Counter | v0.19 | Time spent in write operations. Requires PostgreSQL 16 or later. |
+| `self_hosted_pg_stat_wal_bytes` | Counter | v0.19 | Bytes of WAL generated. Requires PostgreSQL 14 or later. |
+| `self_hosted_pg_oldest_transaction_age_seconds` | Gauge | v0.19 | Age of the oldest open transaction. |
+| `self_hosted_pg_idle_in_transaction_max_age_seconds` | Gauge | v0.19 | Longest time a connection has been idle in a transaction. |
+| `self_hosted_pg_active_sessions` | Gauge | v0.19 | Active sessions by wait event type. `CPU` means running with no wait event. |
+| `self_hosted_pg_xid_age` | Gauge | v0.19 | Highest frozen transaction ID age across all databases on the server. |
+| `self_hosted_pg_replication_lag_seconds` | Gauge | v0.19 | Replication replay lag of a standby, or the highest reported replica lag on a primary. A primary sends this metric only when the database role can read a non-null replay lag from a connected replica. Superusers and roles with `pg_read_all_stats` privileges, including `pg_monitor`, can read replay lag for all replication sessions. |
+
+### Redis
+
+LangSmith collects these metrics from the Redis instance for queues.
+
+| Metric | Type | Description |
+| --- | --- | --- |
+| `self_hosted_redis_up` | Gauge | Redis instance availability status. |
+| `self_hosted_redis_last_scrape_duration_seconds` | Gauge | Duration of the last scrape operation. |
+| `self_hosted_redis_last_ping_duration_seconds` | Gauge | Duration of the last ping to Redis. |
+| `self_hosted_redis_last_scrape_error` | Gauge | Error status of the last scrape. |
+| `self_hosted_redis_keyspace_hits_total` | Counter | Total number of keyspace hits. |
+| `self_hosted_redis_keyspace_misses_total` | Counter | Total number of keyspace misses. |
+| `self_hosted_redis_evicted_keys_total` | Counter | Total number of evicted keys. |
+| `self_hosted_redis_evicted_clients_total` | Counter | Total number of evicted clients. |
+| `self_hosted_redis_errors_total` | Counter | Total number of errors encountered. |
+| `self_hosted_redis_commands_failed_calls_total` | Counter | Total number of failed command calls. |
+| `self_hosted_redis_commands_rejected_calls_total` | Counter | Total number of rejected command calls. |
+| `self_hosted_redis_uptime_in_seconds` | Gauge | Redis server uptime in seconds. |
+| `self_hosted_redis_commands_processed_total` | Counter | Total number of commands processed. |
+| `self_hosted_redis_instance_info` | Gauge | Redis instance information. |
+| `self_hosted_redis_blocked_clients` | Gauge | Number of clients blocked on operations. |
+| `self_hosted_redis_connected_clients` | Gauge | Number of currently connected clients. |
+| `self_hosted_redis_max_clients` | Gauge | Maximum number of clients allowed. |
+| `self_hosted_redis_db_keys` | Gauge | Number of keys in the database. |
+| `self_hosted_redis_memory_used_bytes` | Gauge | Current memory usage in bytes. |
+| `self_hosted_redis_memory_used_rss_bytes` | Gauge | RSS memory usage in bytes. |
+| `self_hosted_redis_memory_max_bytes` | Gauge | Maximum memory usage in bytes. |
+| `self_hosted_redis_cpu_sys_seconds_total` | Counter | Total system CPU time consumed by Redis. |
+| `self_hosted_redis_cpu_user_seconds_total` | Counter | Total user CPU time consumed by Redis. |
+| `self_hosted_redis_cpu_sys_main_thread_seconds_total` | Counter | System CPU time consumed by main thread. |
+| `self_hosted_redis_cpu_user_main_thread_seconds_total` | Counter | User CPU time consumed by main thread. |
+
+### ClickHouse
+
+LangSmith collects these metrics when `clickhouse.enabled` is `true`.
+
+| Metric | Type | Description |
+| --- | --- | --- |
+| `self_hosted_clickhouse_up` | Gauge | ClickHouse instance availability status. |
+| `self_hosted_clickhouse_last_scrape_duration_seconds` | Gauge | Duration of the last scrape operation. |
+| `self_hosted_clickhouse_last_scrape_error` | Gauge | Error status of the last scrape. |
+| `self_hosted_clickhouseasyncmetrics_uptime` | Gauge | ClickHouse server uptime. |
+| `self_hosted_clickhousemetrics_versioninteger` | Gauge | ClickHouse version as integer. |
+| `self_hosted_clickhouseasyncmetrics_numberoftables` | Gauge | Total number of tables. |
+| `self_hosted_clickhouseprofileevents_query` | Counter | Total number of queries executed. |
+| `self_hosted_clickhouseprofileevents_selectquery` | Counter | Number of SELECT queries. |
+| `self_hosted_clickhouseprofileevents_insertquery` | Counter | Number of INSERT queries. |
+| `self_hosted_clickhouseprofileevents_failedselectquery` | Counter | Number of failed SELECT queries. |
+| `self_hosted_clickhouseprofileevents_failedinsertquery` | Counter | Number of failed INSERT queries. |
+| `self_hosted_clickhouseprofileevents_failedquery` | Counter | Total number of failed queries. |
+| `self_hosted_clickhousemetrics_tcpconnection` | Gauge | Number of active TCP connections. |
+| `self_hosted_clickhousemetrics_httpconnection` | Gauge | Number of active HTTP connections. |
+| `self_hosted_clickhouseprofileevents_insertedrows` | Counter | Total number of rows inserted. |
+| `self_hosted_clickhouseprofileevents_insertedbytes` | Counter | Total bytes inserted. |
+| `self_hosted_clickhouseprofileevents_rejectedinserts` | Counter | Number of rejected insert operations. |
+| `self_hosted_clickhouseprofileevents_delayedinserts` | Counter | Number of delayed insert operations. |
+| `self_hosted_clickhouseprofileevents_readbufferfromfiledescriptorreadfailed` | Counter | Failed file descriptor reads. |
+| `self_hosted_clickhousemetrics_diskspacereservedformerge` | Gauge | Disk space reserved for merge operations. |
+| `self_hosted_clickhouseprofileevents_merge` | Counter | Number of merge operations. |
+| `self_hosted_clickhouseprofileevents_mergedrows` | Counter | Number of rows merged. |
+| `self_hosted_clickhouseprofileevents_mergeduncompressedbytes` | Counter | Uncompressed bytes merged. |
+| `self_hosted_clickhouseprofileevents_mergeexecutemilliseconds` | Counter | Time spent executing merges. |
+| `self_hosted_clickhouseprofileevents_querymemorylimitexceeded` | Counter | Queries that exceeded memory limit. |
+| `self_hosted_clickhouseprofileevents_querytimemicroseconds` | Counter | Total query execution time in microseconds. |
+| `self_hosted_clickhouseprofileevents_insertquerytimemicroseconds` | Counter | INSERT query execution time in microseconds. |
+| `self_hosted_clickhouseprofileevents_selectquerytimemicroseconds` | Counter | SELECT query execution time in microseconds. |
+| `self_hosted_clickhouseprofileevents_selectedparts` | Counter | Number of data parts selected. |
+| `self_hosted_clickhouseprofileevents_selectedbytes` | Counter | Number of bytes selected. |
+| `self_hosted_clickhousemetrics_partstemporary` | Gauge | Number of temporary data parts. |
+| `self_hosted_clickhousemetrics_partsoutdated` | Gauge | Number of outdated data parts. |
+| `self_hosted_clickhousemetrics_partsactive` | Gauge | Number of active data parts. |
+| `self_hosted_clickhousemetrics_memorytracking` | Gauge | Memory allocated by the ClickHouse server, in bytes. |
+| `self_hosted_clickhouseasyncmetrics_maxpartcountforpartition` | Gauge | Largest number of active parts in any partition. ClickHouse throttles and then rejects inserts as it grows. |
+| `self_hosted_clickhouseasyncmetrics_disktotal_default` | Gauge | Total size of the default disk, in bytes. |
+| `self_hosted_clickhouseasyncmetrics_diskused_default` | Gauge | Used space on the default disk, in bytes. |
+| `self_hosted_clickhouseasyncmetrics_diskavailable_default` | Gauge | Available space on the default disk, in bytes. |
+| `self_hosted_clickhouseasyncmetrics_cgroupmemoryused` | Gauge | Memory used by the ClickHouse container's cgroup, in bytes. |
+| `self_hosted_clickhouseasyncmetrics_cgroupmemorytotal` | Gauge | Memory limit of the ClickHouse container's cgroup, in bytes. |
+| `self_hosted_clickhouseasyncmetrics_osmemorytotal` | Gauge | Total memory of the host, in bytes. |
+| `self_hosted_clickhouseasyncmetrics_replicasmaxqueuesize` | Gauge | Largest replication queue across replicated tables. |
+| `self_hosted_clickhouseasyncmetrics_replicasmaxabsolutedelay` | Gauge | Largest replication delay across replicated tables, in seconds. |
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/self-host-telemetry-metrics.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
