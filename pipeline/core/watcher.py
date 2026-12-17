@@ -381,7 +381,23 @@ class FileWatcher:
                         # Remove 'oss/' prefix and add version-specific paths
                         sub_path = Path(*relative_path.parts[1:])
 
-                        for version in ["python", "javascript"]:
+                        # Language-specific source trees emit to one language only
+                        if sub_path.parts and sub_path.parts[0] in (
+                            "python",
+                            "javascript",
+                        ):
+                            lang_dir = sub_path.parts[0]
+                            stripped = (
+                                Path(*sub_path.parts[1:])
+                                if len(sub_path.parts) > 1
+                                else Path()
+                            )
+                            versions = [lang_dir]
+                            sub_path = stripped
+                        else:
+                            versions = ["python", "javascript"]
+
+                        for version in versions:
                             built_file = self.build_dir / "oss" / version / sub_path
 
                             # Handle .md -> .mdx conversion
@@ -409,9 +425,30 @@ class FileWatcher:
                 elif self.builder.is_shared_file(source_file):
                     # Shared files (images, docs.json, JS/CSS) - go to build root
                     built_file = self.build_dir / relative_path
+                    if built_file.suffix.lower() == ".md":
+                        built_file = built_file.with_suffix(".mdx")
                     if built_file.exists():
                         os.utime(built_file, (current_time, current_time))
                         touched_count += 1
+
+                    # MDX snippets also emit language-scoped copies
+                    if (
+                        "snippets" in relative_path.parts
+                        and built_file.suffix.lower() in {".md", ".mdx"}
+                    ):
+                        snippets_root = self.build_dir / "snippets"
+                        try:
+                            relative_snippet = built_file.absolute().relative_to(
+                                snippets_root.absolute()
+                            )
+                        except ValueError:
+                            relative_snippet = None
+                        if relative_snippet is not None:
+                            for lang_name in ("python", "javascript"):
+                                lang_file = snippets_root / lang_name / relative_snippet
+                                if lang_file.exists():
+                                    os.utime(lang_file, (current_time, current_time))
+                                    touched_count += 1
 
                 else:
                     # Root-level files

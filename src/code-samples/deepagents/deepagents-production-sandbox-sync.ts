@@ -36,7 +36,7 @@ import {
   LangSmithSandbox,
   StoreBackend,
 } from "deepagents";
-import { SandboxClient } from "langsmith/sandbox";
+import { Client } from "langsmith";
 
 function safeFilename(key: string): string {
   const name = key.split("/").pop()!;
@@ -93,7 +93,9 @@ const createSandboxSyncMiddleware = (sandbox: LangSmithSandbox) => {
 };
 
 // :remove-start:
-const ClientCtor = liveSandbox ? SandboxClient : LocalSandboxClient;
+const sandboxes = liveSandbox
+  ? new Client().sandboxes
+  : new LocalSandboxClient();
 const SandboxCtor = liveSandbox
   ? LangSmithSandbox
   : (function LocalLangSmithSandbox(_opts: { sandbox: LocalSandbox }) {
@@ -103,8 +105,7 @@ const SandboxCtor = liveSandbox
       });
     } as unknown as typeof LangSmithSandbox);
 
-const client = new ClientCtor();
-const lsSandbox = await client.createSandbox();
+const lsSandbox = await sandboxes.createSandbox();
 const sandboxBackend = new (SandboxCtor as any)({
   sandbox: lsSandbox,
 }) as LangSmithSandbox;
@@ -112,11 +113,11 @@ const sandboxBackend = new (SandboxCtor as any)({
 // :remove-start:
 if (false) {
 // :remove-end:
-const client = new SandboxClient();
-const lsSandbox = await client.createSandbox();
+const { sandboxes } = new Client();
+const lsSandbox = await sandboxes.createSandbox();
 const sandboxBackend = new LangSmithSandbox({ sandbox: lsSandbox });
 // :remove-start:
-  void client;
+  void sandboxes;
   void lsSandbox;
   void sandboxBackend;
 }
@@ -183,7 +184,7 @@ async function main() {
     console.log("✓ deepagents-production-sandbox-sync-js validated");
   } finally {
     if (liveSandbox) {
-      await client.deleteSandbox(lsSandbox.name);
+      await sandboxes.deleteSandbox(lsSandbox.name);
     }
     rmSync(tmpRoot, { recursive: true, force: true });
   }

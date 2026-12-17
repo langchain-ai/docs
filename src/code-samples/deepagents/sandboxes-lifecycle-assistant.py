@@ -2,9 +2,9 @@
 from deepagents import create_deep_agent
 from deepagents.backends.langsmith import LangSmithSandbox
 from langchain_core.runnables import RunnableConfig
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
-client = SandboxClient()
+sandboxes = Sandboxes()
 
 
 async def agent(config: RunnableConfig):
@@ -12,13 +12,13 @@ async def agent(config: RunnableConfig):
     sandbox_name = f"assistant-{assistant_id}"
     existing = [
         sb
-        for sb in client.list_sandboxes()
+        for sb in sandboxes.list_sandboxes()
         if getattr(sb, "name", None) == sandbox_name
     ]
     if existing:
         ls_sandbox = existing[0]
     else:
-        ls_sandbox = client.create_sandbox(name=sandbox_name)
+        ls_sandbox = sandboxes.create_sandbox(name=sandbox_name)
     return create_deep_agent(
         model="google_genai:gemini-4-hydrogen",
         backend=LangSmithSandbox(sandbox=ls_sandbox),
