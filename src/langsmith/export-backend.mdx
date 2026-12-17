@@ -37,8 +37,10 @@ LangSmith services expose Prometheus metrics at `/metrics`. Scrape each pod behi
 | Backend | `langsmith-backend` | `1984` |
 | Platform backend | `langsmith-platform-backend` | `1986` |
 | Playground | `langsmith-playground` | `1988` |
-| Host backend, when enabled | `langsmith-host-backend` | `1985` |
+| Standalone host backend | `langsmith-host-backend` | `1985` |
 | In-cluster ClickHouse | `langsmith-clickhouse` | `9363` |
+
+When `hostBackend.topology` is `unified` (the default), the host backend Service routes to the backend pods. The `drop` rule below skips those duplicate targets. With `cluster`, the job scrapes the separate host backend pods.
 
 Grant the gateway's service account `get`, `list`, and `watch` permissions on pods, Services, and EndpointSlices in the LangSmith namespace. Add this configuration to the gateway. If you already run Prometheus, use only the `scrape_configs` section in your Prometheus configuration.
 
@@ -61,6 +63,9 @@ receivers:
             - source_labels: [__meta_kubernetes_endpointslice_port_name]
               regex: 'backend|platform|playground|host-backend|metrics'
               action: keep
+            - source_labels: [__meta_kubernetes_service_name, __meta_kubernetes_pod_label_app_kubernetes_io_component]
+              regex: 'langsmith-host-backend;langsmith-backend'
+              action: drop
             - source_labels: [__meta_kubernetes_namespace]
               target_label: namespace
             - source_labels: [__meta_kubernetes_service_name]
@@ -111,7 +116,7 @@ Check for a new log entry in your backend after the collector starts. If logs ar
 
 ## Traces
 
-Service tracing is off by default. Enable the OpenTelemetry Protocol (OTLP) receiver on the gateway before you update LangSmith. Use gRPC to collect traces from all services. Python and Go services expect different HTTP endpoint formats, and [SmithDB](/langsmith/self-host-smithdb-observability#logs-and-traces) supports only gRPC.
+Service tracing is off by default. Enable the OpenTelemetry Protocol (OTLP) receiver on the gateway before you update LangSmith. Use gRPC to collect traces from all services because [SmithDB](/langsmith/self-host-smithdb-observability#logs-and-traces) supports only gRPC.
 
 Add this configuration to the gateway and expose port `4317` through its internal Kubernetes Service:
 
