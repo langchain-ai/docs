@@ -1,0 +1,196 @@
+---
+title: Create tool kits
+sidebarTitle: Create tool kits
+description: Create, update, and delete Tool Gateway tool kits, which serve a chosen set of tools from any number of MCP servers at one MCP URL.
+---
+
+import ToolGatewayBetaNote from '/snippets/python/langsmith/tool-gateway-beta-note.mdx';
+
+<ToolGatewayBetaNote />
+
+A tool kit is a chosen set of tools that [Tool Gateway](/langsmith/tool-gateway) serves at one MCP URL. The tools can come from any number of MCP servers and built-in servers. Giving each agent a kit with only the tools it needs keeps its tool list short and its tool choices accurate.
+
+A kit curates which tools an endpoint exposes. It does not control which tools a caller may invoke: the same caller can reach every tool it can use through the [me kit](#use-the-me-kit). To restrict what callers can do, use permissions and [policies](/langsmith/tool-gateway-policies). See [Tool kits curate, policies enforce](/langsmith/tool-gateway-how-it-works#tool-kits-curate-policies-enforce).
+
+## Create a tool kit
+
+A kit selects tools from servers that are already [added](/langsmith/tool-gateway-servers). A workspace service key can manage workspace kits if it acts as itself and has the required permissions. To create one with a workspace key, use `mcp-servers:create` and `mcp-servers:invoke`. Do not send `X-LangSmith-Identity` or an end-user token. Personal kits require a user credential.
+
+### Choose a scope
+
+Each kit has a scope. You choose it when you create the kit, and you cannot change it later:
+
+- **Workspace**: Everyone in the workspace can see and use the kit. It can include workspace servers and built-in servers, but not personal servers. Workspace Admins can create workspace kits.
+- **Personal**: Only you can see, use, change, or delete the kit. It can also include your personal servers. Workspace Admins and Workspace Editors can create personal kits.
+
+A workspace kit that includes a personal server's tool returns `400`. To combine personal and workspace tools, create a personal kit.
+
+### Select tools
+
+<Tabs>
+  <Tab title="UI">
+    1. Go to **Tools** > **Tool kits** and click **Create tool kit**.
+    1. Enter a **Tool kit name**, and optionally a description.
+    1. Select **Workspace** or **Personal** for who can use the kit.
+    1. In the tool picker, select individual tools, or filter by server and turn on **Link all [server name] tools**. Uncheck any tools you want to exclude from the server link.
+    1. Click **Review tool selection**. (Optional) Enter a **Custom label** for any tool, or remove tools you selected by mistake.
+    1. Click **Create tool kit**.
+
+    The kit's panel lists its tools under the names agents call, and shows the kit's MCP URL.
+  </Tab>
+  <Tab title="API">
+    Send `POST /v1/managed-tools/kits` with a `name` and `tools`, `servers`, or both:
+
+    - **`tools`**: Select individual tools. Set `tool_name` to the tool's name on the source server.
+    - **`servers`**: Link a server to include its current and future tools, subject to the [naming and size limits](#how-kit-tools-are-named). To omit up to 100 tools per server, list their source names in `exclude_tools`.
+
+    In each entry, set either `server_id` for a registered server or `builtin_server_key` for a built-in server. If both arrays select the same tool, the `tools` entry supplies its name and display title. Do not both exclude a tool in `exclude_tools` and select it in `tools`.
+
+    The API examples on this page use the environment variables from the [quickstart](/langsmith/tool-gateway-quickstart).
+
+    ```bash
+    curl -sS -X POST "$LANGSMITH_ENDPOINT/v1/managed-tools/kits" \
+      -H "X-Api-Key: $LANGSMITH_API_KEY" \
+      -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "Support agent tools",
+        "description": "Tools for the support agent",
+        "scope": "workspace",
+        "tools": [
+          {"server_id": "<server-id>", "tool_name": "<tool-name>"},
+          {"builtin_server_key": "<built-in-key>", "tool_name": "<tool-name>"}
+        ]
+      }'
+    ```
+
+    To use the [Linear server from the quickstart](/langsmith/tool-gateway-quickstart#step-1-add-mcp-servers), send a body like this instead. Replace `<server-id>` with the workspace Linear server's ID. For a personal server, add `"scope": "personal"`. This body links all of its tools except `save_issue` and sets a custom display title for `list_issues`:
+
+    ```json
+    {
+      "name": "Linear tools",
+      "servers": [{"server_id": "<server-id>", "exclude_tools": ["save_issue"]}],
+      "tools": [{"server_id": "<server-id>", "tool_name": "list_issues", "exposed_name": "List Linear issues"}]
+    }
+    ```
+
+    The response holds the kit's `id` and `mcp_path`. It lists explicit selections in `tools`, with the `mcp_name` that agents call, and whole-server links in `servers`. `scope` defaults to `workspace`. To give a tool a display label, add `exposed_name` to its `tools` entry.
+
+    LangSmith checks that each server exists, but not that each tool name exists on the server. Copy tool names exactly as the server lists them.
+  </Tab>
+</Tabs>
+
+Kit names must be unique in the workspace. To create a kit, select at least one tool or link at least one server. The `tools` array accepts up to 10,000 entries and the `servers` array accepts up to 1,000. An update can leave a kit empty.
+
+To connect an agent or MCP client to the kit's URL, see [Connect an MCP client](/langsmith/tool-gateway-clients).
+
+## How kit tools are named
+
+Tool Gateway names each tool in a kit with a prefix, so tools from different servers cannot collide:
+
+- **Servers you add**: `<server>_<tool>`, where `<server>` is the server's name in lowercase, with each run of characters other than letters and numbers replaced by one underscore. For example, `list_issues` on a server named `Linear` becomes `linear_list_issues`.
+- **Built-in servers**: `langsmith_<key>_<tool>`, where `<key>` is the built-in server's key.
+
+Tool Gateway fixes the name of each explicit tool when you add it. For a whole-server link, it fixes `mcp_name_prefix` when you link the server. Tools from that link use `<mcp_name_prefix>_<tool>`. Renaming the server does not change those names.
+
+Explicit tool names that collide, or whole-server links with overlapping prefixes, can make a kit save return `400`. When Tool Gateway expands a server link, it skips tools whose names collide or are too long, or that would exceed the [10,000-tool kit limit](/langsmith/tool-gateway-how-it-works#limits).
+
+A custom label (`exposed_name` in the API) changes the title that clients display for the tool. It does not change the name that agents call.
+
+## What callers see before they connect
+
+A kit lists all of its tools to every caller, including tools on servers the caller has not connected yet. Calling one of those tools asks the caller to connect the server, then the caller retries the call. A caller using an agent identity or a profile cannot connect, so its call fails until an admin connects the credential. See [Call tools](/langsmith/tool-gateway-call-tools).
+
+Tool Gateway can list a server's tools to callers who have not connected it. When someone saves or refreshes the kit, Tool Gateway stores the tool list it gets through that person's connection. If nobody who saved or refreshed the kit was connected to a server, the kit lists one placeholder tool for that server instead, named `connect_<server>`. Calling the placeholder asks the caller to connect.
+
+## Refresh a kit's tools
+
+Tool Gateway caches each server's tool list for two hours. When a server adds, removes, or changes a tool, refresh the kit to pick up the change sooner. Refreshing also updates the stored tool list that callers who have not connected see.
+
+Refreshing requires a user credential, permission to update the kit, and `mcp-servers:invoke`.
+
+- **UI**: On **Tools** > **Tool kits**, open the kit, then click **Refresh tools**.
+- **API**:
+
+    ```bash
+    curl -sS -X POST "$LANGSMITH_ENDPOINT/v1/managed-tools/kits/<kit-id>/tool-refresh" \
+      -H "X-Api-Key: $LANGSMITH_API_KEY" \
+      -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID"
+    ```
+
+    The response's `missing_credentials` lists the servers you have not connected. Their tool lists are not refreshed. Connect those servers, then refresh again.
+
+If you selected a tool individually and the server stops listing it, it stays in the kit's selection but callers no longer see it. To remove the entry, [update the kit](#update-a-tool-kit).
+
+## Use the me kit
+
+The me kit, at `/v1/managed-tools/kits/me/mcp`, serves every tool the caller can use. That includes the workspace servers the caller can invoke, the caller's personal servers, and every enabled built-in server. You do not create it. Tool Gateway builds it on each request and never saves it.
+
+Use the me kit to give your own MCP client every tool you have, without curating a kit. For agents, prefer a saved kit with only the tools the agent needs.
+
+The me kit differs from a saved kit:
+
+- A server the caller has not connected is always listed as one `connect_<server>` tool, not as its individual tools.
+- When two of the caller's servers have the same name, their tools are named `<server>_<id>_<tool>`, where `<id>` is the end of the server's ID.
+- Because it can serve many tools, consider search mode, which lists three tools that search for and call the rest. See [Connect an MCP client](/langsmith/tool-gateway-clients).
+
+## Update a tool kit
+
+You can change a kit's name, description, individually selected tools, and whole-server links. You cannot change its scope.
+
+- **UI**: On **Tools** > **Tool kits**, open the kit, then click **Edit**. Change the details or the tool selection, then click **Save changes**.
+- **API**: Send `PATCH /v1/managed-tools/kits/<kit-id>` with only the fields to change:
+
+    ```bash
+    curl -sS -X PATCH "$LANGSMITH_ENDPOINT/v1/managed-tools/kits/<kit-id>" \
+      -H "X-Api-Key: $LANGSMITH_API_KEY" \
+      -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "tools": [
+          {"server_id": "<server-id>", "tool_name": "<tool-name>"}
+        ]
+      }'
+    ```
+
+    `tools` replaces only the individual tool selections. `servers` replaces only the whole-server links. Omit a field to keep its selection unchanged. Send an empty array or `null` to clear that selection.
+
+    To remove a tool selected both ways, send both arrays in one request. In `tools`, include every explicit selection except that tool. In `servers`, include every server link and preserve its existing exclusions. Add the tool's name to the relevant link's `exclude_tools`.
+
+To find a kit's ID, copy it from the kit's MCP URL in the UI, or list kits with `GET /v1/managed-tools/kits`. Add `?scope=workspace` or `?scope=personal` to list only one scope.
+
+## Delete a tool kit
+
+Deleting a kit removes its MCP URL. The servers it used and every connected account stay as they are. Agents and clients that use the kit's URL stop working.
+
+- **UI**: On **Tools** > **Tool kits**, open the kit, click **Delete**, then confirm.
+- **API**:
+
+    ```bash
+    curl -sS -X DELETE "$LANGSMITH_ENDPOINT/v1/managed-tools/kits/<kit-id>" \
+      -H "X-Api-Key: $LANGSMITH_API_KEY" \
+      -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID"
+    ```
+
+    The request returns `204`, including when the kit is already deleted.
+
+Deleting a workspace kit requires permission to delete MCP servers. Only the owner can delete a personal kit.
+
+## See also
+
+- [How Tool Gateway works](/langsmith/tool-gateway-how-it-works)
+- [Add MCP servers](/langsmith/tool-gateway-servers)
+- [Connect an MCP client](/langsmith/tool-gateway-clients)
+- [Call tools](/langsmith/tool-gateway-call-tools)
+- [Set policies](/langsmith/tool-gateway-policies)
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/tool-gateway-tool-kits.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
