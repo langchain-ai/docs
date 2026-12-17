@@ -226,7 +226,7 @@ class DocumentationBuilder:
 
         pattern = (
             r'(\[.*?\]\(|\bhref="|")'
-            r'(/langsmith/managed-deep-agents[^"\)\s]*)'
+            r'(/langsmith/(?:managed-agents|managed-deep-agents)[^"\)\s]*)'
             r'(["\)\s])'
         )
         return re.sub(pattern, rewrite_link, content)
@@ -562,6 +562,22 @@ class DocumentationBuilder:
             return
 
         oss_relative = relative_path.relative_to(Path("oss"))  # Remove 'oss/' prefix
+
+        # Language-specific trees (src/oss/python/..., src/oss/javascript/...)
+        # strip the language directory, matching _build_langgraph_version.
+        if oss_relative.parts and oss_relative.parts[0] in ("python", "javascript"):
+            lang_dir = oss_relative.parts[0]
+            target_language = "python" if lang_dir == "python" else "js"
+            stripped = (
+                Path(*oss_relative.parts[1:]) if len(oss_relative.parts) > 1 else Path()
+            )
+            output_path = self.build_dir / "oss" / lang_dir / stripped
+            if self._build_single_file_to_path(file_path, output_path, target_language):
+                logger.debug(
+                    "Built %s version: oss/%s/%s", lang_dir, lang_dir, stripped
+                )
+            return
+
         languages = self.shared_oss_page_languages(oss_relative)
 
         # Build Python version
@@ -579,19 +595,24 @@ class DocumentationBuilder:
             logger.debug("Built JavaScript version: oss/javascript/%s", oss_relative)
 
     def is_managed_deep_agents_file(self, file_path: Path) -> bool:
-        """Return whether a source file is a Managed Deep Agents page."""
+        """Return whether a source file is a Managed Agents page.
+
+        Pages use the ``managed-agents*`` filename prefix. The method name keeps
+        the historical ``managed_deep_agents`` spelling for call-site stability.
+        """
         try:
             relative_path = file_path.absolute().relative_to(self.src_dir.absolute())
         except ValueError:
             return False
+        name = relative_path.name
         return (
             relative_path.parent == Path("langsmith")
-            and relative_path.name.startswith("managed-deep-agents")
+            and name.startswith(("managed-agents", "managed-deep-agents"))
             and relative_path.suffix.lower() in {".md", ".mdx"}
         )
 
     def _build_managed_deep_agents_variants(self, file_path: Path) -> None:
-        """Build Python and JavaScript routes for a Managed Deep Agents page."""
+        """Build Python and JavaScript routes for a Managed Agents page."""
         relative_path = file_path.absolute().relative_to(self.src_dir.absolute())
         langsmith_relative = relative_path.relative_to("langsmith")
         for language, output_name in self.language_url_names.items():
@@ -600,27 +621,28 @@ class DocumentationBuilder:
             )
             if self._build_single_file_to_path(file_path, output_path, language):
                 logger.debug(
-                    "Built Managed Deep Agents %s version: %s",
+                    "Built Managed Agents %s version: %s",
                     output_name,
                     langsmith_relative,
                 )
 
     def _build_managed_deep_agents_versions(self) -> None:
-        """Build language-specific routes for all Managed Deep Agents pages."""
+        """Build language-specific routes for all Managed Agents pages."""
         langsmith_dir = self.src_dir / "langsmith"
         if not langsmith_dir.exists():
             return
-        for file_path in langsmith_dir.glob("managed-deep-agents*.mdx"):
-            self._build_managed_deep_agents_variants(file_path)
+        for pattern in ("managed-agents*.mdx", "managed-deep-agents*.mdx"):
+            for file_path in langsmith_dir.glob(pattern):
+                self._build_managed_deep_agents_variants(file_path)
 
     def _build_unversioned_file(self, file_path: Path, relative_path: Path) -> None:
         """Build an unversioned file (langsmith).
 
-        Managed Deep Agents pages only emit language-prefixed routes
+        Managed Agents pages only emit language-prefixed routes
         (``langsmith/python/...`` and ``langsmith/javascript/...``). The
-        unversioned ``/langsmith/managed-deep-agents*`` URLs redirect to the
+        unversioned ``/langsmith/managed-agents*`` URLs redirect to the
         Python routes via ``docs.json`` so Mintlify does not serve orphaned
-        pages outside the Managed Deep Agents nav.
+        pages outside the Managed Agents nav.
 
         Args:
             file_path: Path to the source file.
@@ -642,6 +664,13 @@ class DocumentationBuilder:
             relative_path: Relative path from src_dir.
         """
         output_path = self.build_dir / relative_path
+        if (
+            file_path.suffix.lower() in {".md", ".mdx"}
+            and "snippets" in relative_path.parts
+        ):
+            self._process_snippet_markdown_file(file_path, output_path)
+            logger.debug("Built shared snippet: %s", relative_path)
+            return
         if self._build_single_file_to_path(file_path, output_path, None):
             logger.debug("Built shared file: %s", relative_path)
 
@@ -699,8 +728,9 @@ class DocumentationBuilder:
     def _build_file_with_progress(self, file_path: Path, pbar: tqdm) -> bool:
         """Build a single file with progress bar integration.
 
-        This method is similar to build_file but integrates with tqdm progress
-        bar and returns a boolean result instead of printing messages.
+        Delegates to ``build_file`` so multi-file builds use the same OSS
+        versioning, unversioned routing, and snippet handling as single-file
+        and full builds.
 
         Args:
             file_path: Path to the source file to be built. Must be within
@@ -715,33 +745,13 @@ class DocumentationBuilder:
             return False
 
         relative_path = file_path.absolute().relative_to(self.src_dir.absolute())
-        output_path = self.build_dir / relative_path
-
-        # Update progress bar description with current file
         pbar.set_postfix_str(f"{relative_path}")
 
-        # Create output directory if needed
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        if file_path.suffix.lower() not in self.copy_extensions:
+            return False
 
-        # Handle special case for docs.yml files
-        if file_path.name == "docs.yml" and file_path.suffix.lower() in {
-            ".yml",
-            ".yaml",
-        }:
-            self._convert_yaml_to_json(file_path, output_path)
-            return True
-        # Copy other supported files directly
-        if file_path.suffix.lower() in self.copy_extensions:
-            # Handle markdown files with preprocessing
-            if file_path.suffix.lower() in {".md", ".mdx"}:
-                if self.is_managed_deep_agents_file(file_path):
-                    self._build_unversioned_file(file_path, relative_path)
-                else:
-                    self._process_markdown_file(file_path, output_path)
-                return True
-            shutil.copy2(file_path, output_path)
-            return True
-        return False
+        self.build_file(file_path)
+        return True
 
     def build_files(self, file_paths: list[Path]) -> None:
         """Build specific files by copying them to the build directory.
@@ -1016,7 +1026,7 @@ class DocumentationBuilder:
             file_path
             for file_path in self._safe_source_files(src_path)
             if not self.is_shared_file(file_path)
-            # Managed Deep Agents emit language-prefixed routes only
+            # Managed Agents emit language-prefixed routes only
             # (see `_build_managed_deep_agents_versions`).
             and not self.is_managed_deep_agents_file(file_path)
         ]

@@ -7,9 +7,15 @@ description: Investigate an eligible product release against source diffs and cu
 
 Use this skill only inside the `release-research` subagent. You investigate. You do not ship.
 
+If the product's `update_kind` is `changelog`, stop following this skill and
+follow `/skills/changelog-research/SKILL.md` instead (plus the matching
+`*-changelog` product skill).
+
 ## Goal
 
-For one product, decide which user-facing features in the eligible release need documentation updates, with citations from the product repo at that tag.
+For one **feature-docs** product (`update_kind: docs`), decide which
+user-facing features in the eligible release need documentation updates, with
+citations from the product repo at that tag.
 
 ## Steps
 

@@ -62,7 +62,7 @@ The [scaling](/langsmith/self-host-sandbox-scaling) and [operations](/langsmith/
 
 ### Every cloud
 
-- **Nodes**: KVM-capable `linux/amd64` nodes, tainted `sandbox.langsmith.com/host=true:NoSchedule` and labeled to match `sandboxHost.deployment.nodeSelector`. The node selector has no default, and the chart fails to render without it. The default toleration matches the taint above; for other taints, override `sandboxHost.deployment.tolerations`. For node-level requirements, see the [Enable Sandboxes prerequisites](/langsmith/enable-self-hosted-sandboxes#prerequisites) and [Node requirements for bare-metal and on-premises clusters](/langsmith/enable-self-hosted-sandboxes#node-requirements-for-bare-metal-and-on-premises-clusters).
+- **Nodes**: KVM-capable `linux/amd64` or `linux/arm64` nodes, tainted `sandbox.langsmith.com/host=true:NoSchedule` and labeled to match `sandboxHost.deployment.nodeSelector`. The node selector has no default, and the chart fails to render without it. The default toleration matches the taint above; for other taints, override `sandboxHost.deployment.tolerations`. For node-level requirements, see the [Enable Sandboxes prerequisites](/langsmith/enable-self-hosted-sandboxes#prerequisites) and [Node requirements for bare-metal and on-premises clusters](/langsmith/enable-self-hosted-sandboxes#node-requirements-for-bare-metal-and-on-premises-clusters). To run several kinds of node, such as both architectures or two CPU generations, add host pools under `sandboxHost.pools` in the runtime chart (version 0.19.0-rc.2 or later) and set `sandboxes.guestArchitecture` in the `langsmith` release. Pools take the settings described in [Run Arm64 hosts or host pools](/langsmith/enable-self-hosted-sandboxes#optional-run-arm64-hosts-or-host-pools), under `sandboxHost` instead of `sandboxes.sandboxHost`.
 - **JuiceFS metadata Redis**: Use `maxmemory-policy noeviction`. Require AUTH, TLS, or IAM authentication whenever another cluster can reach it. The storage backends and bucket formats in the Enable Sandboxes prerequisites apply to `juicefs.storage` and `juicefs.bucket`.
 - **LangSmith hostname**: Set `config.hostname` in the `langsmith` release to an address the sandbox cluster can reach. With an external runtime, the chart fails to render without it, or with a loopback or in-cluster Service address.
 - **`config.endpoint`**: Set the runtime chart's `config.endpoint` to `https://<LangSmith hostname>[/<base path>]/api`, the externally reachable LangSmith API including the `/api` prefix.
@@ -70,18 +70,20 @@ The [scaling](/langsmith/self-host-sandbox-scaling) and [operations](/langsmith/
 - **Network**: Open the paths in [Configure the network](#configure-the-network).
 - **Secrets**: Create the Secret in [Create the runtime Secret](#create-the-runtime-secret).
 
+To add pools to an existing installation, upgrade the `langsmith` release first, with `sandboxes.guestArchitecture` set to the architecture of your current hosts. Then upgrade `langsmith-sandbox`, and wait until every existing host is ready on the new release before you enable a pool.
+
 If the sandbox cluster cannot pull from public registries, mirror the `sandbox-host` image as described in [Additional images for Sandboxes](/langsmith/self-host-mirroring-images#additional-images-for-sandboxes), and set `images.sandboxHostImage.repository` in the runtime chart to the mirrored repository. Keep the image's release tag in the mirror and leave `images.sandboxHostImage.tag` empty, so the image follows the chart's appVersion. A pinned tag does not change when you upgrade the chart.
 
 ### Amazon EKS
 
 - **Identity**: An IAM OIDC provider for the sandbox cluster, and an IAM role that trusts `system:serviceaccount:<namespace>:<service-account-name>`. Set `sandboxHost.serviceAccount.name` so the subject stays stable. Set `workloadIdentity.provider: aws` and `workloadIdentity.aws.roleArn`.
 - **Storage grants**: `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, and `s3:AbortMultipartUpload` on `arn:aws:s3:::<bucket>/<juicefs.name>/*`, and `s3:ListBucket` on `arn:aws:s3:::<bucket>` with the condition `s3:prefix` like `<juicefs.name>/*`. A bucket that only JuiceFS uses needs no condition.
-- **Nodes**: Instance types that expose KVM, such as bare-metal instances.
+- **Nodes**: Instance types that expose KVM, such as bare-metal instances. For Arm64 hosts, use Graviton bare-metal (`.metal`) instances.
 - **Cache**: The JuiceFS cache defaults to `/var/cache/juicefs` on the root volume. On instance types with local NVMe, such as `m5d.metal`, mount the drives and point `juicefs.hostMount.cacheDirs` at them.
 
 ### Google Kubernetes Engine
 
-- **Cluster**: A Standard cluster, not Autopilot, with a node pool on `UBUNTU_CONTAINERD` and nested virtualization (N2, N1, C3, or C4). Set the node pool's OAuth scope to `cloud-platform`, so IAM grants decide access.
+- **Cluster**: A Standard cluster, not Autopilot, with a node pool on `UBUNTU_CONTAINERD` and nested virtualization (N2, N1, C3, or C4). Arm VMs cannot use nested virtualization, so sandbox hosts on GKE run on `amd64` only. Set the node pool's OAuth scope to `cloud-platform`, so IAM grants decide access.
 - **Identity**: Set `workloadIdentity.provider: gcp`. `sandbox-host` uses the host network, and the chart runs the JuiceFS formatter there too, so both authenticate as the node pool's service account and need no Workload Identity binding. Leave `juicefsFormatJob.nodeSelector` empty, so the formatter runs on the sandbox node pool.
 - **Storage grants**: Use a bucket that only JuiceFS uses, with uniform bucket-level access, and grant the node pool's service account `roles/storage.objectAdmin` on it. If JuiceFS must share a bucket, turn on uniform bucket-level access and use the condition `resource.name.startsWith("projects/_/buckets/<bucket>/objects/<juicefs.name>/") || resource.type == "storage.googleapis.com/Bucket"`. A prefix-only condition blocks the list calls JuiceFS makes. The second clause lets sandbox nodes list the name and metadata of every object in the bucket.
 - **Redis**: With `juicefs.redis.iamAuthProvider: gcp`, use Memorystore for Redis Cluster and grant the node pool's service account `roles/redis.dbConnectionUser`.
@@ -443,6 +445,16 @@ Check that the hosts are ready:
 kubectl --context <sandbox-context> -n langsmith-sandbox rollout status deployment/langsmith-sandbox-sandbox-host
 kubectl --context <sandbox-context> -n langsmith-sandbox get pods
 ```
+
+With host pools enabled, run the same `rollout status` check on each pool's Deployment, `langsmith-sandbox-sandbox-host-<pool>`. To check each configured architecture, create a sandbox with that architecture and run `uname -m` in it, which prints `x86_64` on `amd64` hosts and `aarch64` on `arm64` hosts. For example, with LangSmith CLI `v0.7.1` or later:
+
+```bash
+langsmith sandbox create smoke-arm64 --architecture arm64
+langsmith sandbox exec smoke-arm64 -- uname -m
+langsmith sandbox delete smoke-arm64
+```
+
+From LangSmith application version 0.19.7rc1, the sandbox's `architecture` field also reports it, in `langsmith sandbox get` and in API responses. For details, see [Choose a CPU architecture](/langsmith/sandbox-sdk#choose-a-cpu-architecture).
 
 Then run the sandbox smoke test in [Verify the installation](/langsmith/enable-self-hosted-sandboxes#verify-the-installation). If creating a sandbox fails with `NoSandboxHostsAvailable`, the control plane has no ready hosts. Check that the sandbox nodes reach `config.endpoint`, which the hosts use to register, and the other paths in [Configure the network](#configure-the-network).
 

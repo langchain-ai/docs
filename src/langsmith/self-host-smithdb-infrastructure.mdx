@@ -16,7 +16,7 @@ These are integration requirements and practical recommendations, not a prescrib
 
 Before enabling SmithDB, provide:
 
-- A **dedicated, empty PostgreSQL database** for the SmithDB metastore. Do not use the PostgreSQL database that stores the rest of LangSmith operational data.
+- A **dedicated PostgreSQL instance** with an empty database for the SmithDB metastore.
 - A **dedicated object-storage bucket** for SmithDB durable data.
 - **Cache storage** for query, ingestion, and compaction worker: network-attached disks, or local SSD for the best cache performance.
 - Private network connectivity to the database and object store, plus credentials or workload identity for both.
@@ -24,7 +24,7 @@ Before enabling SmithDB, provide:
 
 ## PostgreSQL metastore
 
-The metastore holds SmithDB catalog and coordination data. Create an empty database for the metastore. SmithDB initializes the schema during installation.
+The metastore holds SmithDB catalog and coordination data. Create an empty database for the metastore on its own PostgreSQL instance. This isolates SmithDB from the load and restore operations of the LangSmith database. SmithDB initializes the schema during installation.
 
 Use PostgreSQL 18 or later and allow database connections from the Kubernetes cluster. For database options and connectivity, see [Provider setup](#provider-setup).
 
@@ -113,6 +113,8 @@ Upgrading to 0.17 moves the default cache from `emptyDir` to a per-pod Persisten
 The chart requests a [generic ephemeral volume](https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/#generic-ephemeral-volumes) for each pod. Kubernetes creates the PersistentVolumeClaim with the pod and deletes it with the pod. Give the StorageClass `reclaimPolicy: Delete` so the backing disk goes with it.
 
 Cluster default StorageClasses are usually too slow for the cache. Provision at least 7000 IOPS and 1000 MiB/s per volume, using the StorageClass for your provider under [Provider setup](#provider-setup).
+
+Kubernetes' default CSI fsGroup policy requires a filesystem type to apply `fsGroup: 1001`; otherwise, some drivers leave `/data` owned by root and unwritable by SmithDB.
 
 The examples below use the `small` tier. Substitute the sizes for your tier.
 
@@ -438,6 +440,7 @@ metadata:
   name: smithdb-cache
 provisioner: ebs.csi.aws.com
 parameters:
+  csi.storage.k8s.io/fstype: ext4
   type: gp3
   iops: "7000"
   throughput: "1000"
@@ -906,6 +909,7 @@ metadata:
   name: smithdb-cache
 provisioner: pd.csi.storage.gke.io
 parameters:
+  csi.storage.k8s.io/fstype: ext4
   type: hyperdisk-balanced
   provisioned-iops-on-create: "7000"
   provisioned-throughput-on-create: "1000Mi"
@@ -1041,6 +1045,7 @@ metadata:
   name: smithdb-cache
 provisioner: disk.csi.azure.com
 parameters:
+  csi.storage.k8s.io/fstype: ext4
   skuName: PremiumV2_LRS
   cachingMode: None
   DiskIOPSReadWrite: "7000"

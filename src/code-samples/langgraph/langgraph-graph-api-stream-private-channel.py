@@ -45,9 +45,8 @@ builder.add_edge("node_3", END)
 graph = builder.compile()
 
 # :snippet-start: langgraph-graph-api-stream-private-channel-py
-stream = graph.stream_events({"user_input": "My"}, version="v3")
-for snapshot in stream.values:
-    print(snapshot)
+for chunk in graph.stream({"user_input": "My"}, stream_mode="values", version="v2"):
+    print(chunk["data"])
 # {'user_input': 'My'}
 # {'foo': 'My name', 'user_input': 'My'}
 # {'foo': 'My name', 'user_input': 'My', 'bar': 'My name is'}        # <-- private channel
@@ -57,8 +56,10 @@ for snapshot in stream.values:
 
 # :remove-start:
 if __name__ == "__main__":
-    test_stream = graph.stream_events({"user_input": "My"}, version="v3")
-    snapshots = list(test_stream.values)
+    snapshots = [
+        chunk["data"]
+        for chunk in graph.stream({"user_input": "My"}, stream_mode="values", version="v2")
+    ]
     assert snapshots[0] == {"user_input": "My"}
     assert snapshots[1] == {"user_input": "My", "foo": "My name"}
     assert snapshots[2]["bar"] == "My name is"

@@ -35,10 +35,9 @@ result = agent.invoke(
 
 # :snippet-start: rubric-stream-py
 from langchain.messages import HumanMessage
-from langgraph.stream import CustomTransformer
 
 config = {"configurable": {"thread_id": "my-rubric-thread"}}
-stream = agent.stream_events(
+for chunk in agent.stream(
     {
         "messages": [HumanMessage("Write a haiku about spring.")],
         "rubric": (
@@ -48,11 +47,10 @@ stream = agent.stream_events(
         ),
     },
     config=config,
-    version="v3",
-    transformers=[CustomTransformer],
-)
-
-for event in stream.custom:
+    stream_mode="custom",
+    version="v2",
+):
+    event = chunk["data"]
     event_type = event.get("type")
     if event_type == "rubric_evaluation_start":
         print(
@@ -101,6 +99,6 @@ agent.invoke(
 # :remove-start:
 if __name__ == "__main__":
     assert agent is not None
-    assert hasattr(agent, "stream_events")
+    assert hasattr(agent, "stream")
     print("✓ rubric configure sample completed")
 # :remove-end:

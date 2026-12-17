@@ -472,8 +472,7 @@ from file-mutating tools. When a `write_file` or `edit_file` tool call
 completes, refresh that specific file. When `execute` completes, refresh
 everything (since a shell command could modify any file):
 
-<CodeGroup>
-```tsx React
+```tsx
 import { useStream } from "@langchain/react";
 import { ToolMessage, AIMessage } from "langchain";
 
@@ -519,155 +518,6 @@ export function IDEPreview() {
 }
 ```
 
-```vue Vue
-<script setup lang="ts">
-import { useStream } from "@langchain/vue";
-import { ToolMessage, AIMessage } from "langchain";
-import { watch } from "vue";
-
-const FILE_MUTATING_TOOLS = new Set(["write_file", "edit_file", "execute"]);
-const processedIds = new Set<string>();
-
-const stream = useStream<typeof myAgent>({
-  apiUrl: AGENT_URL,
-  assistantId: "deep_agent_ide",
-});
-
-watch(
-  () => stream.messages.value,
-  (messages) => {
-    const toolCallMap = new Map();
-    for (const msg of messages) {
-      if (AIMessage.isInstance(msg)) {
-        for (const tc of msg.tool_calls ?? []) {
-          if (tc.id && FILE_MUTATING_TOOLS.has(tc.name)) {
-            toolCallMap.set(tc.id, { name: tc.name, args: tc.args });
-          }
-        }
-      }
-    }
-
-    for (const msg of messages) {
-      if (!ToolMessage.isInstance(msg)) continue;
-      const id = msg.id ?? msg.tool_call_id;
-      if (!id || processedIds.has(id)) continue;
-
-      const call = toolCallMap.get(msg.tool_call_id);
-      if (!call) continue;
-      processedIds.add(id);
-
-      if (call.name === "write_file" || call.name === "edit_file") {
-        refreshSingleFile(call.args.path ?? call.args.file_path);
-      } else if (call.name === "execute") {
-        refreshTreeAndFiles();
-      }
-    }
-  },
-  { deep: true },
-);
-</script>
-```
-
-```svelte Svelte
-<script lang="ts">
-  import { useStream } from "@langchain/svelte";
-  import { ToolMessage, AIMessage } from "langchain";
-
-  const FILE_MUTATING_TOOLS = new Set(["write_file", "edit_file", "execute"]);
-  const processedIds = new Set<string>();
-
-  const stream = useStream<typeof myAgent>({
-    apiUrl: AGENT_URL,
-    assistantId: "deep_agent_ide",
-  });
-
-  $effect(() => {
-    const msgs = stream.messages;
-    const toolCallMap = new Map();
-    for (const msg of msgs) {
-      if (AIMessage.isInstance(msg)) {
-        for (const tc of msg.tool_calls ?? []) {
-          if (tc.id && FILE_MUTATING_TOOLS.has(tc.name)) {
-            toolCallMap.set(tc.id, { name: tc.name, args: tc.args });
-          }
-        }
-      }
-    }
-
-    for (const msg of msgs) {
-      if (!ToolMessage.isInstance(msg)) continue;
-      const id = msg.id ?? msg.tool_call_id;
-      if (!id || processedIds.has(id)) continue;
-
-      const call = toolCallMap.get(msg.tool_call_id);
-      if (!call) continue;
-      processedIds.add(id);
-
-      if (call.name === "write_file" || call.name === "edit_file") {
-        refreshSingleFile(call.args.path ?? call.args.file_path);
-      } else if (call.name === "execute") {
-        refreshTreeAndFiles();
-      }
-    }
-  });
-</script>
-```
-
-```ts Angular
-import { Component, effect } from "@angular/core";
-import { injectStream } from "@langchain/angular";
-import { ToolMessage, AIMessage } from "langchain";
-
-const FILE_MUTATING_TOOLS = new Set(["write_file", "edit_file", "execute"]);
-
-@Component({
-  selector: "app-ide-preview",
-  template: `<!-- ... -->`,
-})
-export class IdePreviewComponent {
-  stream = injectStream<typeof myAgent>({
-    apiUrl: AGENT_URL,
-    assistantId: "deep_agent_ide",
-  });
-
-  private processedIds = new Set<string>();
-
-  constructor() {
-    effect(() => {
-      const messages = this.stream.messages();
-      const toolCallMap = new Map();
-      for (const msg of messages) {
-        if (AIMessage.isInstance(msg)) {
-          for (const tc of (msg as AIMessage).tool_calls ?? []) {
-            if (tc.id && FILE_MUTATING_TOOLS.has(tc.name)) {
-              toolCallMap.set(tc.id, { name: tc.name, args: tc.args });
-            }
-          }
-        }
-      }
-
-      for (const msg of messages) {
-        if (!ToolMessage.isInstance(msg)) continue;
-        const id = (msg as ToolMessage).id ?? (msg as ToolMessage).tool_call_id;
-        if (!id || this.processedIds.has(id)) continue;
-
-        const call = toolCallMap.get((msg as ToolMessage).tool_call_id);
-        if (!call) continue;
-        this.processedIds.add(id);
-
-        if (call.name === "write_file" || call.name === "edit_file") {
-          this.refreshSingleFile(call.args.path ?? call.args.file_path);
-        } else if (call.name === "execute") {
-          this.refreshTreeAndFiles();
-        }
-      }
-    });
-  }
-}
-```
-
-</CodeGroup>
-
 ### Detecting changed files
 
 Before each agent run, snapshot the current file contents. After files refresh,
@@ -680,16 +530,9 @@ immediately see what the agent modified.
 
 ### Displaying diffs
 
-Use a framework-appropriate diff library to render unified diffs:
-
-| Framework | Library                                                                    | Component                                                       |
-| --------- | -------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| React     | [`@pierre/diffs`](https://diffs.com)                                       | `<FileDiff>` with `parseDiffFromFile`                           |
-| Vue       | [`@git-diff-view/vue`](https://github.com/MrWangJustToDo/git-diff-view)    | `<DiffView>` with `generateDiffFile` from `@git-diff-view/file` |
-| Svelte    | [`@git-diff-view/svelte`](https://github.com/MrWangJustToDo/git-diff-view) | `<DiffView>` with `generateDiffFile` from `@git-diff-view/file` |
-| Angular   | [`ngx-diff`](https://github.com/rars/ngx-diff)                             | `<ngx-unified-diff>` with `[before]` and `[after]`              |
-
-Example with `@pierre/diffs` (React):
+Use a diff library to render unified diffs. This example uses
+[`@pierre/diffs`](https://diffs.com), whose `<FileDiff>` component renders the
+result of `parseDiffFromFile`:
 
 ```tsx
 import { FileDiff } from "@pierre/diffs/react";

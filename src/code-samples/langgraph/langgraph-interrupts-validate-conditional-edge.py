@@ -34,24 +34,22 @@ from langgraph.types import Command
 
 _pattern_graph = builder.compile(checkpointer=InMemorySaver())
 _pattern_config = {"configurable": {"thread_id": "form-pattern-test"}}
-_pattern_first = _pattern_graph.stream_events(
+_pattern_first = _pattern_graph.invoke(
     {"age": None, "pending_question": None},
     config=_pattern_config,
-    version="v3",
+    version="v2",
 )
-_ = _pattern_first.output
 assert _pattern_first.interrupts
 
-_pattern_retry = _pattern_graph.stream_events(
-    Command(resume="thirty"), config=_pattern_config, version="v3"
+_pattern_retry = _pattern_graph.invoke(
+    Command(resume="thirty"), config=_pattern_config, version="v2"
 )
-_ = _pattern_retry.output
 assert _pattern_retry.interrupts
 
-_pattern_final = _pattern_graph.stream_events(
-    Command(resume=30), config=_pattern_config, version="v3"
+_pattern_final = _pattern_graph.invoke(
+    Command(resume=30), config=_pattern_config, version="v2"
 )
-assert _pattern_final.output["age"] == 30
+assert _pattern_final.value["age"] == 30
 # :remove-end:
 
 # :snippet-start: langgraph-interrupts-validate-conditional-edge-py
@@ -90,22 +88,20 @@ checkpointer = InMemorySaver()
 graph = builder.compile(checkpointer=checkpointer)
 
 config = {"configurable": {"thread_id": "form-1"}}
-first = graph.stream_events({"age": None, "pending_question": None}, config=config, version="v3")
-_ = first.output  # drive the stream to completion
+first = graph.invoke({"age": None, "pending_question": None}, config=config, version="v2")
 print(first.interrupts)  # -> (Interrupt(value='What is your age?', ...),)
 
 # Provide invalid data; the node re-prompts via the conditional edge
-retry = graph.stream_events(Command(resume="thirty"), config=config, version="v3")
-_ = retry.output
+retry = graph.invoke(Command(resume="thirty"), config=config, version="v2")
 print(retry.interrupts)  # -> (Interrupt(value="'thirty' is not a valid age...", ...),)
 
 # Provide valid data; route() returns END and the graph finishes
-final = graph.stream_events(Command(resume=30), config=config, version="v3")
-print(final.output["age"])  # -> 30
+final = graph.invoke(Command(resume=30), config=config, version="v2")
+print(final.value["age"])  # -> 30
 # :snippet-end:
 
 # :remove-start:
 if __name__ == "__main__":
-    assert final.output["age"] == 30
+    assert final.value["age"] == 30
     print("✓ langgraph-interrupts-validate-conditional-edge")
 # :remove-end:

@@ -1,4 +1,4 @@
-.PHONY: all check-mdx dev build export htmltest export-htmltest format lint test install install_vale clean lint_md lint_md_fix lint_prose broken-links broken-links-with-anchors format-check code-snippets test-code-samples update-code-sample-traces check-cross-refs check-legacy-links skills
+.PHONY: all check-mdx dev build export htmltest export-htmltest format lint test install install_vale clean lint_md lint_md_fix lint_prose broken-links broken-links-with-anchors format-check code-snippets test-code-samples update-code-sample-traces check-cross-refs check-orphans clean-orphans check-legacy-links skills
 
 # Default target
 all: help
@@ -6,17 +6,19 @@ all: help
 dev:
 	@echo "Starting development mode..."
 	npm install
-	PYTHONPATH=$(CURDIR) uv run pipeline dev
+	PYTHONPATH="$(CURDIR)" uv run pipeline dev
 
 build:
 	@echo "Building documentation..."
 	npm install
-	PYTHONPATH=$(CURDIR) uv run pipeline build
+	PYTHONPATH="$(CURDIR)" uv run pipeline build
 
 # Offline zip via Mintlify (https://www.mintlify.com/docs/deploy/export).
 # Must run from build/: docs.json paths are oss/python/... and oss/javascript/... but sources live under src/oss/... until the pipeline emits build/oss/{python,javascript}/...
 # Default mint output when run from build/ is build/export.zip. Override with MINT_EXPORT_ARGS='--output other.zip' (path relative to build/) and matching EXPORT_ZIP=build/other.zip for htmltest.
 # Requires: recent mint CLI (mint export), Node LTS 20/22 (Node 25+ unsupported), Enterprise Mintlify plan.
+# Set STRIP_URL_STUBS=1 to delete build/ pages with url: frontmatter (HTTP 307 stubs) before export.
+STRIP_URL_STUBS ?=
 export: build
 	@command -v mint >/dev/null 2>&1 || { echo "Error: mint not installed. Run: npm install -g mint@latest"; exit 1; }
 	@mint help 2>&1 | grep -q 'mint export' || { \
@@ -29,6 +31,9 @@ export: build
 	if [ "$$NODE_MAJOR" -ge 25 ]; then \
 		echo "Error: mint does not support Node $$NODE_MAJOR. Switch to Node 20 or 22 (e.g. nvm use 22), install mint for that Node (npm install -g mint@latest), then retry."; \
 		exit 1; \
+	fi
+	@if [ "$(STRIP_URL_STUBS)" = "1" ]; then \
+		PYTHONPATH="$(CURDIR)" uv run python scripts/strip_url_stubs_for_export.py; \
 	fi
 	@cd build && mint export $(MINT_EXPORT_ARGS)
 
@@ -57,8 +62,13 @@ htmltest:
 		htmltest $(HTMLTEST_ARGS) -c "$(CURDIR)/htmltest-mint-export.yml" "$$ROOT"'
 
 # make export then make htmltest (sequential; use this for a one-shot check).
+# Skips OpenAPI page generation and strips url: redirect stubs from build/: mint
+# export fails on incompatible LangSmith OpenAPI schemas ("impossible schema
+# combination") and on HTTP 307 stubs, and this check only needs external URLs
+# from the offline archive. Override with MINT_EXPORT_ARGS if needed;
+# --disable-openapi and STRIP_URL_STUBS=1 are always applied.
 export-htmltest:
-	@$(MAKE) export
+	@$(MAKE) export STRIP_URL_STUBS=1 MINT_EXPORT_ARGS="--disable-openapi $(MINT_EXPORT_ARGS)"
 	@$(MAKE) htmltest
 
 # Define a variable for the test file path.
@@ -209,8 +219,8 @@ check-openapi: build
 code-snippets:
 	@echo "Extracting code snippets..."
 	@mkdir -p src/code-samples-generated
-	@PYTHONPATH=$(CURDIR) python scripts/extract_code_snippets.py
-	@PYTHONPATH=$(CURDIR) python scripts/generate_code_snippet_mdx.py
+	@PYTHONPATH="$(CURDIR)" python scripts/extract_code_snippets.py
+	@PYTHONPATH="$(CURDIR)" python scripts/generate_code_snippet_mdx.py
 
 # Run code samples. By default runs all; pass FILES to test specific paths.
 #   make test-code-samples
@@ -223,7 +233,7 @@ code-snippets:
 # experiment-runs-query-*) stay serialized within their group.
 test-code-samples:
 	@if [ -f src/code-samples/package.json ]; then (cd src/code-samples && npm install --silent); fi
-	@FILES="$(FILES)" PYTHONPATH=$(CURDIR) uv run python scripts/test_code_samples.py
+	@FILES="$(FILES)" PYTHONPATH="$(CURDIR)" uv run python scripts/test_code_samples.py
 
 # Run code samples with LangSmith tracing, update public share links in
 # src/code-samples/trace-links.json, then regenerate snippet MDX so docs show
@@ -238,12 +248,20 @@ update-code-sample-traces:
 	@CODE_SAMPLE_TRACING=1 \
 	LANGSMITH_PROJECT="$${LANGSMITH_PROJECT:-docs-code-samples}" \
 	FILES="$(FILES)" \
-	PYTHONPATH=$(CURDIR) uv run python scripts/test_code_samples.py
+	PYTHONPATH="$(CURDIR)" uv run python scripts/test_code_samples.py
 	@$(MAKE) code-snippets
 
 # Check that all @[ref] cross-references in source files resolve against link_map.py
 check-cross-refs:
-	@PYTHONPATH=$(CURDIR) uv run python scripts/check_cross_refs.py
+	@PYTHONPATH="$(CURDIR)" uv run python scripts/check_cross_refs.py
+
+# Report files in src/ that nothing uses (pages excluded). See scripts/check_orphaned_files.py
+check-orphans:
+	@uv run python scripts/check_orphaned_files.py
+
+# Delete those files, keeping any that another file still mentions, then report what remains
+clean-orphans:
+	@uv run python scripts/check_orphaned_files.py --fix
 
 skills:
 	@mkdir -p .claude/skills
@@ -266,9 +284,11 @@ help:
 	@echo "  make build              - Build documentation to ./build directory"
 	@echo "  make export             - Run mint export from ./build (optional: MINT_EXPORT_ARGS)"
 	@echo "  make htmltest           - Unzip EXPORT_ZIP, run htmltest on external URLs only (HTMLTEST_ARGS)"
-	@echo "  make export-htmltest    - make export then make htmltest"
+	@echo "  make export-htmltest    - make export (--disable-openapi, strip url stubs) then make htmltest"
 	@echo "  make broken-links       - Check for broken links in built documentation"
 	@echo "  make check-cross-refs   - Check for unresolved @[ref] cross-references"
+	@echo "  make check-orphans      - Report files in src/ that nothing uses"
+	@echo "  make clean-orphans      - Delete orphaned files that are safe to delete"
 	@echo "  make broken-links-with-anchors - Same as above, also validates anchor links"
 	@echo "  make check-mdx          - Check build/ for unknown components and foreign syntax"
 	@echo "  make format             - Format code"

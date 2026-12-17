@@ -5,8 +5,8 @@ set -euo pipefail
 RUN_ID="<run-id>"
 SESSION_ID="<session-id>"
 # :remove-start:
-SESSION_ID=$(curl -s "https://api.smith.langchain.com/api/v1/sessions?name=default&limit=1" \
-  -H "x-api-key: $LANGSMITH_API_KEY" | jq -r '.[0].id')
+SESSION_ID=$(curl -s "https://api.smith.langchain.com/api/v2/sessions?name=default&page_size=1" \
+  -H "x-api-key: $LANGSMITH_API_KEY" | jq -r '.items[0].id')
 [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "null" ] || { echo "error: could not resolve session id for \"default\"" >&2; exit 1; }
 # Prefer v2 with an explicit window; unbounded v1 queries often return empty under load.
 MAX_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)

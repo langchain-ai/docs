@@ -15,7 +15,7 @@ from langchain.messages import HumanMessage
 # :remove-end:
 from langgraph.runtime import Runtime
 from langgraph.store.memory import InMemoryStore
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
 # Identical skill bundles for every user: one shared store namespace.
 SKILLS_SHARED_NAMESPACE = ("skills", "builtin")
@@ -24,9 +24,12 @@ SKILLS_SHARED_NAMESPACE = ("skills", "builtin")
 class SkillSandboxSyncMiddleware(AgentMiddleware[AgentState, Any, Any]):
     """Copy shared skill files from the store into the sandbox before each agent run."""
 
-    def __init__(self, backend: CompositeBackend) -> None:
+    def __init__(self, sandbox: LangSmithSandbox) -> None:
         super().__init__()
-        self.backend = backend
+        # Call the sandbox directly. CompositeBackend routes /skills/ to
+        # StoreBackend, so aupload_files on the composite would write back to
+        # the store instead of seeding the container for script execution.
+        self.sandbox = sandbox
 
     async def abefore_agent(self, state: AgentState, runtime: Runtime[Any]) -> None:
         store = runtime.store
@@ -38,11 +41,10 @@ class SkillSandboxSyncMiddleware(AgentMiddleware[AgentState, Any, Any]):
                 msg = f"Invalid key: {key}"
                 raise ValueError(msg)
             normalized = key if key.startswith("/") else f"/{key}"
-            # CompositeBackend routes paths and batches uploads to the right backend.
             files.append((f"/skills{normalized}", item.value["content"].encode()))
 
         if files:
-            await self.backend.aupload_files(files)
+            await self.sandbox.aupload_files(files)
 
 
 async def seed_skill_store(store: InMemoryStore) -> None:
@@ -69,8 +71,8 @@ async def main() -> None:
     store = InMemoryStore()
     await seed_skill_store(store)
 
-    client = SandboxClient()
-    ls_sandbox = client.create_sandbox()
+    sandboxes = Sandboxes()
+    ls_sandbox = sandboxes.create_sandbox()
     sandbox_backend = LangSmithSandbox(sandbox=ls_sandbox)
 
     backend = CompositeBackend(
@@ -89,7 +91,7 @@ async def main() -> None:
             backend=backend,
             skills=["/skills/"],
             store=store,
-            middleware=[SkillSandboxSyncMiddleware(backend)],
+            middleware=[SkillSandboxSyncMiddleware(sandbox_backend)],
         )
 
         # :remove-start:
@@ -112,7 +114,7 @@ async def main() -> None:
             print(getattr(messages[-1], "content", ""))
         # :remove-end:
     finally:
-        client.delete_sandbox(ls_sandbox.name)
+        sandboxes.delete_sandbox(ls_sandbox.name)
 
 
 if __name__ == "__main__":

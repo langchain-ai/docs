@@ -21,7 +21,8 @@ match the correct root run under parallel jobs.
 
 Set ``CODE_SAMPLE_JOBS`` to run samples concurrently (default: 4). Trace-link
 collection stays serialized under a lock so parallel samples do not clobber the
-shared manifest or claim each other's runs.
+shared manifest or claim each other's runs. Kotlin samples run one at a time
+because JBang uses a shared temporary directory when installing each compiler.
 
 Samples that share a LangSmith dataset, experiment, or hub-prompt fixture are
 placed in a serial group (see ``SERIAL_GROUPS``): each group runs as one
@@ -42,6 +43,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -72,6 +74,7 @@ RATE_LIMIT_RETRY_DELAY_CAP_SECONDS = 120
 TRACE_RATE_LIMIT_MAX_ATTEMPTS = RATE_LIMIT_MAX_ATTEMPTS
 
 DEFAULT_JOBS = 4
+KOTLIN_JBANG_LOCK = threading.Lock()
 
 # Relative-path prefixes. Matching samples run as one ordered chain so they do
 # not race on the same LangSmith dataset, experiment, or hub prompt under
@@ -434,15 +437,16 @@ def run_sample(
                 except Exception:
                     # If JDK discovery fails, fall back to whatever the environment provides.
                     pass
-            result = subprocess.run(
-                ["jbang", "--java", "21", str(file_path)],
-                check=False,
-                cwd=str(repo_root),
-                capture_output=True,
-                text=True,
-                timeout=TIMEOUT_SECONDS,
-                env=env,
-            )
+            with KOTLIN_JBANG_LOCK if lang == "kotlin" else nullcontext():
+                result = subprocess.run(
+                    ["jbang", "--java", "21", str(file_path)],
+                    check=False,
+                    cwd=str(repo_root),
+                    capture_output=True,
+                    text=True,
+                    timeout=TIMEOUT_SECONDS,
+                    env=env,
+                )
             success = result.returncode == 0
             stdout = result.stdout or ""
             stderr = result.stderr or ""

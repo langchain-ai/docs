@@ -3,16 +3,16 @@
 # :snippet-start: deep-agent-from-scratch-minimal-py
 from langchain.agents import create_agent
 
-agent = create_agent(model="google_genai:gemini-4-hydrogen", tools=[])
+agent = create_agent(model="openai:gpt-6.1-sol", tools=[])
 # :snippet-end:
 
 # :snippet-start: deep-agent-from-scratch-sandbox-py
 from langchain.agents import create_agent
 from deepagents.backends.langsmith import LangSmithSandbox
 from deepagents.middleware import FilesystemMiddleware
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
-client = SandboxClient()
+sandboxes = Sandboxes()
 # :remove-start:
 import atexit
 import time
@@ -22,26 +22,26 @@ from langsmith.sandbox._exceptions import SandboxAuthenticationError
 # Per-run name so Python/TS CI jobs do not collide on "langchain-docs".
 SANDBOX_NAME = f"langchain-docs-{uuid7().hex[:8]}"
 
-# Multi-workspace service keys need an explicit tenant header. SandboxClient
-# does not read LANGSMITH_WORKSPACE_ID on its own. Kept in :remove-start so
+# Multi-workspace service keys need an explicit tenant header. Pass it
+# through the public `headers` option of `Sandboxes`. Kept in :remove-start so
 # published snippets omit it. Hardcoded to the workspace that owns the
 # docs-test-ci sandbox snapshot used below.
 _workspace_id = "b04e3bfa-9f9f-44fb-b9d4-ece483bcfbcf"
-client = SandboxClient(
+sandboxes = Sandboxes(
     headers={
         "X-Tenant-Id": _workspace_id,
         "x-tenant-id": _workspace_id,
     }
 )
 
-_workspace_create_sandbox = client.create_sandbox
+_workspace_create_sandbox = sandboxes.create_sandbox
 
 
 def _named_sandboxes() -> list[object]:
     try:
         return [
             sb
-            for sb in client.list_sandboxes()
+            for sb in sandboxes.list_sandboxes()
             if getattr(sb, "name", None) == SANDBOX_NAME
         ]
     except SandboxAuthenticationError:
@@ -59,13 +59,13 @@ def _delete_named_sandboxes() -> None:
             if not identifier:
                 continue
             try:
-                client.delete_sandbox(identifier)
+                sandboxes.delete_sandbox(identifier)
                 break
             except Exception:
                 continue
     # Name stays reserved while status is "deleting"; wait for it to clear.
     try:
-        client.delete_sandbox(SANDBOX_NAME)
+        sandboxes.delete_sandbox(SANDBOX_NAME)
     except Exception:
         pass
 
@@ -98,22 +98,22 @@ def _create_sandbox(*args, **kwargs):  # noqa: ANN002, ANN003
             "falling back to default sandbox (no snapshot).",
             flush=True,
         )
-        fallback = SandboxClient()
+        fallback = Sandboxes()
         fallback_kwargs = {k: v for k, v in kwargs.items() if k != "snapshot_name"}
         return fallback.create_sandbox(*args, **fallback_kwargs)
 
 
-client.create_sandbox = _create_sandbox  # type: ignore[method-assign]
+sandboxes.create_sandbox = _create_sandbox  # type: ignore[method-assign]
 
 _delete_named_sandboxes()
 _wait_for_name_free()
 atexit.register(_delete_named_sandboxes)
 # :remove-end:
-sandbox = client.create_sandbox(name="langchain-docs", snapshot_name="docs-test-ci")
+sandbox = sandboxes.create_sandbox(name="langchain-docs", snapshot_name="docs-test-ci")
 backend = LangSmithSandbox(sandbox=sandbox)
 
 agent = create_agent(
-    model="google_genai:gemini-4-hydrogen",
+    model="openai:gpt-6.1-sol",
     tools=[],
     middleware=[FilesystemMiddleware(backend=backend)],
 )
@@ -123,6 +123,8 @@ agent = create_agent(
 # :snippet-start: deep-agent-from-scratch-upload-py
 import csv
 import io
+
+from langchain.messages import AIMessage
 
 rows = [
     ["Date", "Product", "Units", "Revenue"],
@@ -135,7 +137,7 @@ buf = io.StringIO()
 csv.writer(buf).writerows(rows)
 backend.upload_files([("/sales.csv", buf.getvalue().encode())])
 
-upload_stream = agent.stream_events(
+for chunk in agent.stream(
     {
         "messages": [
             {
@@ -147,18 +149,19 @@ upload_stream = agent.stream_events(
             }
         ]
     },
-    version="v3",
     config={"recursion_limit": 8},
-)
-for item in upload_stream.messages:
-    print(item.text)
-upload_stream.output
+    stream_mode="messages",
+    version="v2",
+):
+    token, metadata = chunk["data"]
+    if isinstance(token, AIMessage) and token.text:
+        print(token.text, end="", flush=True)
 # :snippet-end:
 
 # :snippet-start: deep-agent-from-scratch-summarization-py
 from deepagents.middleware import FilesystemMiddleware, SummarizationMiddleware
 
-model = "google_genai:gemini-4-hydrogen"
+model = "openai:gpt-6.1-sol"
 
 agent = create_agent(
     model=model,
@@ -189,7 +192,7 @@ backend.upload_files(skill_files)
 # :snippet-start: deep-agent-from-scratch-skills-py
 from deepagents.middleware import FilesystemMiddleware, SkillsMiddleware, SummarizationMiddleware
 
-model = "google_genai:gemini-4-hydrogen"
+model = "openai:gpt-6.1-sol"
 
 agent = create_agent(
     model=model,
@@ -212,7 +215,7 @@ from deepagents.middleware import (
 )
 from langchain.agents.middleware import TodoListMiddleware
 
-model = "google_genai:gemini-4-hydrogen"
+model = "openai:gpt-6.1-sol"
 
 visualizer: SubAgent = {
     "name": "visualizer",

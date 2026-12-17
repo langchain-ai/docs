@@ -36,7 +36,7 @@ def test_egress_tables_detect_inventory_drift(tmp_path: Path) -> None:
     assert load_inventory(tmp_path / INVENTORY)["version"] != old_version
     page = tmp_path / PAGES["langsmith"]
     page.write_text(page.read_text().replace("34.59.65.98", "34.59.65.97"))
-    with pytest.raises(ValueError, match=r"cloud\.mdx"):
+    with pytest.raises(ValueError, match=r"cloud-ip-allowlist\.mdx"):
         update_tables(tmp_path, check=True)
     table = render_table(data["addresses"], "langsmith")
     assert "34.59.65.98" in table

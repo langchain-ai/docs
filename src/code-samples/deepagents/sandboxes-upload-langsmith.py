@@ -1,9 +1,9 @@
 # :snippet-start: deepagents-sandbox-upload-langsmith-py
 from deepagents.backends.langsmith import LangSmithSandbox
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
-client = SandboxClient()
-ls_sandbox = client.create_sandbox()
+sandboxes = Sandboxes()
+ls_sandbox = sandboxes.create_sandbox()
 backend = LangSmithSandbox(sandbox=ls_sandbox)
 
 backend.upload_files(
@@ -18,5 +18,5 @@ backend.upload_files(
 try:
     print("✓ deepagents-sandbox-upload-langsmith-py validated")
 finally:
-    client.delete_sandbox(ls_sandbox.name)
+    sandboxes.delete_sandbox(ls_sandbox.name)
 # :remove-end:

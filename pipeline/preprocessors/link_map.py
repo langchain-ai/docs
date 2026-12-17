@@ -91,6 +91,7 @@ LINK_MAPS: list[LinkMap] = [
             "HumanInTheLoopMiddleware": "langchain/agents/middleware/human_in_the_loop/HumanInTheLoopMiddleware",
             "ModelCallLimitMiddleware": "langchain/agents/middleware/model_call_limit/ModelCallLimitMiddleware",
             "ToolCallLimitMiddleware": "langchain/agents/middleware/tool_call_limit/ToolCallLimitMiddleware",
+            "ToolSearchMiddleware": "langchain/agents/middleware/tool_search/ToolSearchMiddleware",
             "ProviderToolSearchMiddleware": "langchain/agents/middleware/provider_tool_search/ProviderToolSearchMiddleware",
             "ModelFallbackMiddleware": "langchain/agents/middleware/model_fallback/ModelFallbackMiddleware",
             "ModelRefusalMiddleware": "langchain/agents/middleware/model_refusal/ModelRefusalMiddleware",
@@ -174,6 +175,7 @@ LINK_MAPS: list[LinkMap] = [
             "AnthropicPromptCachingMiddleware": "langchain-anthropic/middleware/prompt_caching/AnthropicPromptCachingMiddleware",
             # langchain-aws
             "BedrockPromptCachingMiddleware": "langchain-aws/middleware/prompt_caching/BedrockPromptCachingMiddleware",
+            "AgentCorePaymentsCheckoutMiddleware": "langchain-aws/middleware/agentcore_payments_checkout/AgentCorePaymentsCheckoutMiddleware",
             # langchain-google
             "langchain-google": "integrations/langchain_google",
             "langchain-google-genai": "langchain-google-genai/",
@@ -303,6 +305,7 @@ LINK_MAPS: list[LinkMap] = [
             "ModelAPIError": "langchain-core/exceptions/ModelAPIError",
             "ModelConnectionError": "langchain-core/exceptions/ModelConnectionError",
             "ModelTimeoutError": "langchain-core/exceptions/ModelTimeoutError",
+            "IncompleteStreamError": "langchain-core/exceptions/IncompleteStreamError",
             # Rate limiters
             "InMemoryRateLimiter": "langchain-core/rate_limiters/InMemoryRateLimiter",
             # LangSmith SDK
@@ -706,6 +709,7 @@ LINK_MAPS: list[LinkMap] = [
             "piiMiddleware": "langchain/index/piiMiddleware",
             "ContextOverflowError": "langchain-core/errors/ContextOverflowError",
             "ModelRefusalError": "langchain-core/errors/ModelRefusalError",
+            "IncompleteStreamError": "langchain-core/errors/IncompleteStreamError",
             "createReactAgent": "langchain-langgraph/prebuilt/createReactAgent",
             "createSupervisor": "langchain-langgraph-supervisor/createSupervisor",
             "entrypoint": "langchain-langgraph/index/entrypoint",

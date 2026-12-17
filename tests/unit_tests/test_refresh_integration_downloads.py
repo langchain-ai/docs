@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from scripts.refresh_integration_downloads import (
@@ -12,8 +14,12 @@ from scripts.refresh_integration_downloads import (
     _normalize_docs_url,
     _normalize_prose,
     _row_from_integration_dict,
+    imported_snippets,
     validate_external_docs_urls,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.mark.parametrize(
@@ -125,3 +131,23 @@ def test_normalize_prose_removes_dash_spaces(text: str, expected: str) -> None:
 def test_escape_cell_normalizes_dashes_and_pipes() -> None:
     """Normalize dashes and escape pipes in a Markdown table cell."""
     assert _escape_cell("a — b | c") == "a—b \\| c"
+
+
+def test_imported_snippets_lists_only_tables_a_page_imports(tmp_path: Path) -> None:
+    """Only downloads and featured snippets that an MDX file imports are listed."""
+    page = tmp_path / "oss" / "python" / "integrations" / "chat" / "index.mdx"
+    page.parent.mkdir(parents=True)
+    page.write_text(
+        "import A from '/snippets/oss/python-chat-downloads.mdx';\n"
+        "import B from '/snippets/oss/python-chat-featured.mdx';\n"
+        "import C from '/snippets/oss/other-note.mdx';\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "snippets" / "oss").mkdir(parents=True)
+    (tmp_path / "snippets" / "oss" / "python-llms-downloads.mdx").write_text(
+        "", encoding="utf-8"
+    )
+    assert imported_snippets(tmp_path) == {
+        "python-chat-downloads",
+        "python-chat-featured",
+    }
