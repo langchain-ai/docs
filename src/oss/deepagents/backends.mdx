@@ -522,8 +522,10 @@ Subclass @[`BackendProtocol`] and implement the following methods:
 | `write` | `(file_path: str, content: str) -> WriteResult` | Create or overwrite a file. |
 | `edit` | `(file_path: str, old_string: str, new_string: str, replace_all: bool) -> EditResult` | Find-and-replace within an existing file. |
 | `glob` | `(pattern: str, path: str | None) -> GlobResult` | Return paths matching a glob pattern. |
-| `grep` | `(pattern: str, path: str | None, glob: str | None) -> GrepResult` | Search file contents for a literal string. |
+| `grep` | `(pattern: str, path: str | None, glob: str | None, ignore_case: bool) -> GrepResult` | Search file contents for a literal string. When `ignore_case` is `True`, the match is case-insensitive. |
 | `delete` | `(file_path: str) -> DeleteResult` | Optional. Remove a file or, recursively, a directory. If the backend does not support deletion, the tool is automatically hidden from the model at request time. |
+
+<Note>The `ignore_case` parameter on `grep` requires `deepagents>=0.7.47`. Backends that do not accept it are called without it and fall back to case-sensitive search.</Note>
 
 To also support the `execute` tool (running shell commands), implement @[`SandboxBackendProtocol`] instead, which extends `BackendProtocol` with an `execute` method.
 
@@ -578,7 +580,7 @@ class S3Backend(BackendProtocol):
     def read(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         ...
 
-    def grep(self, pattern: str, path: str | None = None, glob: str | None = None) -> GrepResult:
+    def grep(self, pattern: str, path: str | None = None, glob: str | None = None, ignore_case: bool = False) -> GrepResult:
         ...
 
     def glob(self, pattern: str, path: str | None = None) -> GlobResult:
@@ -759,8 +761,9 @@ class PolicyWrapper(BackendProtocol):
 
     def read(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         return self.inner.read(file_path, offset=offset, limit=limit)
-    def grep(self, pattern: str, path: str | None = None, glob: str | None = None) -> GrepResult:
-        return self.inner.grep(pattern, path, glob)
+    def grep(self, pattern: str, path: str | None = None, glob: str | None = None, ignore_case: bool = False) -> GrepResult:
+        kwargs = {"ignore_case": True} if ignore_case else {}
+        return self.inner.grep(pattern, path, glob, **kwargs)
     def glob(self, pattern: str, path: str | None = None) -> GlobResult:
         return self.inner.glob(pattern, path)
     def write(self, file_path: str, content: str) -> WriteResult:
@@ -1000,8 +1003,8 @@ Required methods:
     - Return entries with at least `path`. Include `is_dir`, `size`, `modified_at` when available. Sort by `path` for deterministic output.
 - `read(file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult`
     - Return file data on success. On missing file, return `ReadResult(error="Error: File '/x' not found")`.
-- `grep(pattern: str, path: Optional[str] = None, glob: Optional[str] = None) -> GrepResult`
-    - Return structured matches. On error, return `GrepResult(error="...")` (do not raise).
+- `grep(pattern: str, path: Optional[str] = None, glob: Optional[str] = None, ignore_case: bool = False) -> GrepResult`
+    - Return structured matches. When `ignore_case` is `True`, match the pattern without regard to case. The framework forwards `ignore_case` only to backends whose `grep` method accepts it; others fall back to case-sensitive search. On error, return `GrepResult(error="...")` (do not raise).
 - `glob(pattern: str, path: Optional[str] = None) -> GlobResult`
     - Return matched files as `FileInfo` entries (empty list if none).
 - `write(file_path: str, content: str) -> WriteResult`
