@@ -433,6 +433,18 @@ Resuming a thread restores its full context, so the next turn pays for it. When 
 compact_on_resume_threshold = 200000
 ```
 
+## Trace owner metadata
+
+<Note>
+    Trace owner metadata requires `deepagents-code` 0.2.19 or later.
+</Note>
+
+When LangSmith tracing is active, Deep Agents Code adds the `owner_ls_user_id` metadata key to each root run after it resolves the owner. The value is the LangSmith user ID of the person running `dcode`. Deep Agents Code looks it up on the first traced turn and caches the result for the process. If the lookup fails or takes longer than 2 seconds, the key is omitted for the session.
+
+This enables a self-only access pattern in shared LangSmith projects. Create an [ABAC](/langsmith/abac#control-trace-access-with-root-run-metadata) allow policy for `runs:read` with a `root_run_metadata` condition that matches `owner_ls_user_id` to `${user.ls_user_id}`. Attach it to a role without `runs:read`. Every user writes to the same project but reads only their own traces. ABAC requires an Enterprise plan. Root run metadata conditions must also be enabled for the organization. On self-hosted installations, create the policy through the API, not the UI.
+
+When tracing through a shared `DEEPAGENTS_CODE_LANGSMITH_API_KEY` or other service key, export your personal `LANGSMITH_API_KEY` in the launch shell so the lookup can identify you. Deep Agents Code ignores a personal key in a project `.env`, because a repository controls that file. If the launch shell selects a LangSmith profile or config file, also export `LANGSMITH_ENDPOINT`. Otherwise Deep Agents Code skips the personal key. Service keys have no associated user, so when only a shared key is available the metadata key is omitted. The value is best-effort attribution, not authentication.
+
 ## Uninstall
 
 To remove the `dcode` and `deepagents-code` binaries and the isolated tool environment, run:
@@ -763,7 +775,7 @@ All Deep Agents Code-specific environment variables use the `DEEPAGENTS_CODE_` p
 </ResponseField>
 
 <ResponseField name="DEEPAGENTS_CODE_USER_ID" type="string" post={["optional"]}>
-    Attach a user identifier to LangSmith trace metadata.
+    Attach a user identifier to LangSmith trace metadata. This is a free-form label you set yourself, separate from the automatic [`owner_ls_user_id`](#trace-owner-metadata) that Deep Agents Code resolves from LangSmith.
 </ResponseField>
 
 ## Run diagnostics with `dcode doctor`
