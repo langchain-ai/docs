@@ -47,7 +47,7 @@ Each service has its own replicas and autoscaling, and uses the query tier's res
 
 The tiers are not throughput limits or prescribed configurations. CPU, memory, and cache size are per replica. Cache size is the volume each replica gets: the claim size on a network-attached disk, or the `emptyDir` limit on local SSD.
 
-Choose the tier whose tested ingestion and query rates most closely match or exceed your expected steady-state load. To estimate your current trace volume, open **Settings > Usage** in LangSmith. See [Granular billable usage](/langsmith/granular-usage).
+Choose the tier whose tested ingestion and query rates most closely match or exceed your expected steady-state load. To estimate your current trace volume, open **Settings > Organization > Usage Dashboard** in LangSmith. See [Granular billable usage](/langsmith/granular-usage).
 
 If you cannot measure your load, start at `small` and scale up.
 
