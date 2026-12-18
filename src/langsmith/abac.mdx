@@ -1,17 +1,18 @@
 ---
 title: Attribute-based access control
 sidebarTitle: Attribute-based access control
-description: Grant or restrict access to LangSmith resources based on resource tags and root run metadata, using access policies that build on role-based access control.
+description: Grant or restrict access to LangSmith resources based on resource tags, root run metadata, and root run owners, using access policies that build on role-based access control.
 ---
 
 Attribute-based access control (ABAC) lets organization administrators grant or restrict access to LangSmith resources based on the resources' attributes.
 
 It builds on [role-based access control (RBAC)](/langsmith/rbac). A role grants a permission across a whole workspace, such as reading every project. An access policy narrows or extends that permission to the resources whose attributes match, such as projects tagged `Environment=Development`.
 
-Access policies can match two kinds of attributes:
+Access policies can match three kinds of attributes:
 
 - **Resource tags** (`resource_tag_key`): The [resource tags](/langsmith/set-up-resource-tags) on projects, datasets, prompts, and other workspace resources.
 - **Root run metadata** (`root_run_metadata`): The metadata on the root run of each trace. Use it to control which traces a user can read within a project. For details, refer to [Control trace access with root run metadata](#control-trace-access-with-root-run-metadata).
+- **Root run owner** (`root_run_ls_user_id`): The LangSmith user who sent the root run of each trace. Use it to show users only their own traces in a project. For details, refer to [Control trace access by root run owner](#control-trace-access-by-root-run-owner).
 
 <Note>
 ABAC is available on Enterprise plans. If you are interested in this feature, [contact our sales team](https://www.langchain.com/contact-sales). Other plans default to using the Admin role for all users.
@@ -23,7 +24,7 @@ You must have:
 
 - **ABAC enabled for your organization**: On LangSmith Cloud, ABAC is part of the Enterprise plan. For self-hosted deployments, check when [ABAC is enabled by default](#enable-abac-on-a-self-hosted-deployment).
 - **Permission to manage policies**: Creating, editing, or deleting a policy requires `organization:access-control:manage`, which [Organization Admins](/langsmith/rbac#organization-admin) and [Organization Operators](/langsmith/rbac#organization-operator) hold.
-- **Resource tags**: For tag-based conditions, [set up resource tags](/langsmith/set-up-resource-tags) in your workspace. Policies that use only root run metadata do not require resource tags.
+- **Resource tags**: For tag-based conditions, [set up resource tags](/langsmith/set-up-resource-tags) in your workspace. Policies that use only root run metadata or root run owner conditions do not require resource tags.
 - **API credentials**: To manage policies with the API, use a personal access token (PAT) from a user with `organization:access-control:manage`, or an organization-scoped service key with Organization Admin permissions. Send requests to your API URL. For LangSmith Cloud, find the API URL for your region in [Region URLs](/langsmith/cloud-regions#region-urls). For a self-hosted deployment, use `https://<your-langsmith-domain>/api`.
 
 ## Enable ABAC on a self-hosted deployment
@@ -126,12 +127,12 @@ Some resource types are evaluated differently:
 
 Each condition in the `conditions` array has the following fields:
 
-- **`attribute_name`**: `resource_tag_key` to match resource tags, or `root_run_metadata` to match root run metadata.
-- **`attribute_key`**: The tag key or metadata key to match, such as `Environment` or `Application`.
+- **`attribute_name`**: `resource_tag_key` to match resource tags, `root_run_metadata` to match root run metadata, or `root_run_ls_user_id` to match the root run owner.
+- **`attribute_key`**: The tag key or metadata key to match, such as `Environment` or `Application`. For `root_run_ls_user_id`, use an empty string.
 - **`operator`**: The comparison operator.
 - **`attribute_value`**: The value to compare against.
 
-The operators below apply to `resource_tag_key` conditions. `root_run_metadata` conditions support only `equals`. For their rules, refer to [Control trace access with root run metadata](#control-trace-access-with-root-run-metadata).
+The operators below apply to `resource_tag_key` conditions. `root_run_metadata` and `root_run_ls_user_id` conditions support only `equals`. For their rules, refer to [Control trace access with root run metadata](#control-trace-access-with-root-run-metadata) and [Control trace access by root run owner](#control-trace-access-by-root-run-owner).
 
 #### Operators
 
@@ -188,7 +189,8 @@ To create an access policy:
 5. Click **Add rule**, and then select a **Resource Type** and **Permission**.
 6. Click **Add condition**, and choose the condition source:
    - **Resource tag**: Enter a **Tag Key**, operator, and **Tag Value**. [Create the resource tags](/langsmith/set-up-resource-tags) before using them in a policy.
-   - **Root-run metadata**: First select **Project** for **Resource Type** and `runs:read` for **Permission**. Enter a **Metadata Key** and a **Metadata Value**. The operator is fixed to `equals`, and **Metadata Value** is prefilled with `${user.ls_user_id}`, which matches the current user. Replace it with a literal value to match a fixed value instead. For requirements and an example, refer to [Create a root run metadata policy in the UI](#create-a-root-run-metadata-policy-in-the-ui).
+   - **Root-run metadata**: First select **Project** for **Resource Type** and `runs:read`, `runs:read-inputs`, or `runs:read-outputs` for **Permission**. Enter a **Metadata Key** and a **Metadata Value**. The operator is fixed to `equals`, and **Metadata Value** is prefilled with `${user.ls_user_id}`, which matches the current user. Replace it with a literal value to match a fixed value instead. For requirements and an example, refer to [Create a root run metadata policy in the UI](#create-a-root-run-metadata-policy-in-the-ui).
+   - **Root-run owner**: Use this source in allow policies only. First select **Project** for **Resource Type** and `runs:read`, `runs:read-inputs`, or `runs:read-outputs` for **Permission**. The operator is fixed to `equals`, and **LangSmith user ID** is prefilled with `${user.ls_user_id}`, which matches the current user. Replace it with a specific LangSmith user ID to match that user's traces instead. For an example, refer to [Show users only their own traces](#show-users-only-their-own-traces).
 7. Click **Save condition**, add any more conditions, and then click **Add rule** to return to the policy editor. All conditions within a rule must match, and multiple rules use OR logic.
 8. (Optional) Attach the policy to roles. A policy has no effect until you attach it to a role or [user group](/langsmith/user-groups#access-policies). In the dialog under **Roles**, click **Add role**. Select the workspace roles the policy applies to, and click **Add roles**. You can inspect each role's permissions before adding it. You can also attach a policy to roles later.
 9. (Optional) Set an [end time](#set-an-end-time) to make the policy expire.
@@ -265,11 +267,13 @@ When both RBAC and ABAC are enabled, each request resolves as follows:
 
 Policies for these permissions use `resource_type: "project"` and evaluate the tags of each run's parent project. Use them to hide inputs, outputs, or both in sensitive projects while leaving other projects in the workspace unchanged. RBAC and ABAC combine for these permissions the same way they do for any other permission, as described in [How ABAC works with RBAC](#how-abac-works-with-rbac). For an example, refer to [Hide run inputs and outputs in sensitive projects](#6-hide-run-inputs-and-outputs-in-sensitive-projects).
 
+These permissions also accept root run metadata and root run owner conditions, which grant inputs and outputs only on the traces an allow policy matches. For the rules, refer to [Control trace access with root run metadata](#control-trace-access-with-root-run-metadata).
+
 ## Control trace access with root run metadata
 
 A `root_run_metadata` condition limits which traces a user can read in a project, based on a key in each trace's root run metadata. Use it to hide some traces in a project, or to show users only the traces labeled for them, without moving traces into separate projects.
 
-A `root_run_metadata` condition is valid only in a condition group with `permission: "runs:read"` and `resource_type: "project"`. It accepts the following fields:
+A `root_run_metadata` condition is valid only in a condition group with `resource_type: "project"` and a `permission` of `runs:read`, `runs:read-inputs`, or `runs:read-outputs`. It accepts the following fields:
 
 - **`attribute_key`**: A top-level key in the root run metadata. Nested keys are not supported, so the key cannot contain `.`.
 - **`operator`**: `equals` only. The match is case sensitive.
@@ -279,12 +283,14 @@ Neither `attribute_key` nor `attribute_value` can contain a double quote or a ba
 
 A condition group can combine `root_run_metadata` conditions with `resource_tag_key` conditions. The tag conditions select the projects the group applies to, and the metadata conditions select the traces in those projects. All conditions in a group must match.
 
+Reads apply only the `runs:read` conditions. A `runs:read-inputs` or `runs:read-outputs` group with trace conditions grants that permission only when its conditions cover every trace the user can read. To show inputs and outputs for the traces an allow policy grants, give the policy `runs:read-inputs` and `runs:read-outputs` groups with the same conditions as its `runs:read` group. A narrower condition on an input or output group denies that permission in the whole project. So does a deny policy with trace conditions on an input or output permission alone.
+
 Conditions evaluate only the root run, so all runs in a trace are visible or hidden together. Set the metadata key and value on the root run before ingestion. Root run metadata is immutable after ingestion, so you cannot add or change it later to make a trace match a policy. For how to add metadata, refer to [Add metadata and tags to traces](/langsmith/add-metadata-tags).
 
 ### Create a root run metadata policy in the UI
 
 <Note>
-The **Root-run metadata** option requires the **Project** resource type and the `runs:read` permission. Root run metadata conditions must also be enabled for your organization. This option is not available in the self-hosted UI; on self-hosted installations, create root run metadata policies with the [API](#7-hide-traces-by-root-run-metadata) instead. On cloud, if the option is disabled after you select that resource type and permission, contact your LangChain representative.
+The **Root-run metadata** option requires the **Project** resource type and the `runs:read`, `runs:read-inputs`, or `runs:read-outputs` permission. Root run metadata conditions must also be enabled for your organization. This option is not available in the self-hosted UI; on self-hosted installations, create root run metadata policies with the [API](#7-hide-traces-by-root-run-metadata) instead. On cloud, if the option is disabled after you select that resource type and permission, contact your LangChain representative.
 </Note>
 
 The following example creates a deny policy that hides traces whose root run has `source` set to `customer`.
@@ -319,6 +325,60 @@ When metadata conditions apply to a user in a project, LangSmith filters that us
 - Run lists, trace lists, and run analytics omit hidden traces.
 - Requesting a hidden trace or one of its runs by ID returns `404 Not Found`. This includes downloading the trace and opening its messages or trajectory.
 - The project list omits run and feedback statistics for the project.
+
+## Control trace access by root run owner
+
+A `root_run_ls_user_id` condition matches the LangSmith user who sent the root run of each trace. Use it to let users read the traces they sent in a shared project, without labeling traces with metadata or moving them into separate projects.
+
+<Note>
+Root run owner conditions are available on LangSmith Cloud. No [self-hosted](/langsmith/self-hosted) Helm chart release supports them yet, and self-hosted installations reject policies that contain them.
+</Note>
+
+LangSmith records the owner when it ingests the root run, based on the credential that sent it:
+
+- **Personal access token (PAT)**: The owner is the user who created the token.
+- **OAuth sign-in**: The owner is the signed-in user. Coding agents that trace through [`langsmith auth login`](/langsmith/langsmith-cli#authenticate), such as [Claude Code](/langsmith/trace-claude-code#sign-in), use this sign-in.
+- **Service key**: The trace has no owner, and no `root_run_ls_user_id` condition matches it.
+
+Traces sent from a signed-in browser session also belong to the signed-in user.
+
+The owner comes from the credential, not from the trace's metadata, so clients do not need to add anything to their traces. For details on PATs and service keys, refer to [API keys](/langsmith/create-account-api-key#api-keys).
+
+A `root_run_ls_user_id` condition accepts the following fields:
+
+- **`attribute_key`**: An empty string.
+- **`operator`**: `equals` only.
+- **`attribute_value`**: The placeholder `${user.ls_user_id}`, or a specific LangSmith user ID. The placeholder matches the `ls_user_id` of the user making the request. Retrieve a user's ID from [`GET /auth/public`](/langsmith/smith-api/auth/get-public-auth-info), in the response's `ls_user_id` field.
+
+A `root_run_ls_user_id` condition has the following requirements:
+
+- **Allow policies only**: LangSmith rejects a deny policy that contains a `root_run_ls_user_id` condition.
+- **Scope**: The condition is valid only in a condition group with `resource_type: "project"` and a `permission` of `runs:read`, `runs:read-inputs`, or `runs:read-outputs`.
+- **Combined conditions**: A condition group can combine a `root_run_ls_user_id` condition with `resource_tag_key` and `root_run_metadata` conditions. All conditions in a group must match.
+
+Owner conditions combine with RBAC the same way as allow policies with metadata conditions, as described in [How metadata conditions combine with RBAC](#how-metadata-conditions-combine-with-rbac). Reads are filtered as described in [Responses under metadata conditions](#responses-under-metadata-conditions).
+
+### Show users only their own traces
+
+The following example gives a group of workspace members access to only the traces they send. It combines a custom workspace role that does not grant `runs:read` with an allow policy that grants `runs:read`, `runs:read-inputs`, and `runs:read-outputs` on the traces each user owns.
+
+Creating roles and policies requires `organization:access-control:manage`, which [Organization Admins](/langsmith/rbac#organization-admin) and [Organization Operators](/langsmith/rbac#organization-operator) hold.
+
+To set up own-trace access:
+
+1. [Create a custom role](/langsmith/rbac#create-a-custom-role) with **Workspace** scope. Include `workspaces:read` and `projects:read`. To let users send traces, also include `runs:create`, and `projects:create` if traces can create new projects. Do not include `runs:read`. If the role grants `runs:read`, its users can read every trace, and the allow policy has no effect.
+2. Open the policy editor, as in steps 1 and 2 of [Create an access policy in the UI](#create-an-access-policy-in-the-ui). Enter `Own Traces Only` for **Name** and set **Effect** to **Allow**.
+3. Click **Add rule**. Select **Project** for **Resource Type** and `runs:read` for **Permission**.
+4. Click **Add condition** and change the source from **Resource tag** to **Root-run owner**. Keep the prefilled `${user.ls_user_id}` in **LangSmith user ID**.
+5. Click **Save condition**, then **Add rule**.
+6. Repeat steps 3 through 5 for `runs:read-inputs` and for `runs:read-outputs`, so the policy has three rules with the same condition. Without these rules, users see their runs with inputs and outputs left out.
+7. Under **Roles**, add the role from step 1. Click **Create policy**. To attach the policy to a [user group](/langsmith/user-groups#access-policies) instead, refer to [Attach policies to user groups](#attach-policies-to-user-groups).
+8. [Assign the role](/langsmith/user-management#assign-a-role-to-a-user) to the users in the workspace.
+9. Have each user send traces with their own [personal access token](/langsmith/create-account-api-key#create-a-pat-or-service-key), or sign in with [`langsmith auth login`](/langsmith/langsmith-cli#authenticate).
+
+Each user can now read only the traces they sent, in every project in the workspace. Users whose role grants `runs:read`, such as Workspace Admins, still read all traces. This setup produces the [Show users only their own traces](#10-show-users-only-their-own-traces) example policy.
+
+To limit the policy to specific projects, add the same resource tag condition to all three rules, as in [Team traces in production projects](#9-team-traces-in-production-projects). Users with this role then see no traces in other projects.
 
 ## Example scenarios
 
@@ -539,6 +599,49 @@ Grant access to traces whose root run has `team` set to `payments`, only in proj
 }
 ```
 
+### 10. Show users only their own traces
+
+Show each user only the traces they sent with their own personal access token or `langsmith auth login` sign-in. Attach this policy to a role that does not grant `runs:read`, because RBAC permissions take precedence over allow policies. The input and output groups use the same condition as the `runs:read` group, so users see full inputs and outputs for their own traces. Traces sent with a service key have no owner, so this policy matches none of them:
+
+```json
+{
+  "name": "Own Traces Only",
+  "effect": "allow",
+  "condition_groups": [
+    {
+      "permission": "runs:read",
+      "resource_type": "project",
+      "conditions": [{
+        "attribute_name": "root_run_ls_user_id",
+        "attribute_key": "",
+        "operator": "equals",
+        "attribute_value": "${user.ls_user_id}"
+      }]
+    },
+    {
+      "permission": "runs:read-inputs",
+      "resource_type": "project",
+      "conditions": [{
+        "attribute_name": "root_run_ls_user_id",
+        "attribute_key": "",
+        "operator": "equals",
+        "attribute_value": "${user.ls_user_id}"
+      }]
+    },
+    {
+      "permission": "runs:read-outputs",
+      "resource_type": "project",
+      "conditions": [{
+        "attribute_name": "root_run_ls_user_id",
+        "attribute_key": "",
+        "operator": "equals",
+        "attribute_value": "${user.ls_user_id}"
+      }]
+    }
+  ]
+}
+```
+
 ## Tag resources at creation time
 
 When ABAC policies are active, resources are access-controlled based on their tags. To make sure a resource is protected as soon as it is created, you can supply tags directly in the creation request using the `tag_value_ids` parameter.
@@ -569,15 +672,18 @@ If you rely on the LangSmith SDK to auto-create tracing projects during trace in
 **Run inputs or outputs missing?**
 - Check that the user's role grants `runs:read-inputs` and `runs:read-outputs`, or that an allow policy grants them for the run's project
 - Check for a deny policy on `runs:read-inputs` or `runs:read-outputs` that matches the project's tags
+- If an allow policy grants them with `root_run_metadata` or `root_run_ls_user_id` conditions, check that those conditions match the conditions of the policy's `runs:read` rule
 - Message and trajectory views return `403 Forbidden` unless both permissions are granted
 
 **Traces missing or returning `404 Not Found`?**
 - Check for a deny policy with a `root_run_metadata` condition that matches the trace's root run metadata
 - If the user's access comes from an allow policy with `root_run_metadata` conditions, check that the root run has the metadata key and the exact value, including case
 - Conditions match top-level keys on the root run only, not metadata on child runs
+- For access through a `root_run_ls_user_id` condition, check that the user sent the trace with their own PAT or `langsmith auth login` sign-in
+- Traces sent with a service key have no owner and never match a `root_run_ls_user_id` condition
 
 **Threads, sharing, or experiment comparison returning `403 Forbidden`?**
-- These surfaces are unavailable in any project where `root_run_metadata` conditions apply to the user. For the full list, refer to [Responses under metadata conditions](#responses-under-metadata-conditions)
+- These surfaces are unavailable in any project where `root_run_metadata` or `root_run_ls_user_id` conditions apply to the user. For the full list, refer to [Responses under metadata conditions](#responses-under-metadata-conditions)
 
 **Policy not taking effect?**
 - Confirm the policy is attached to the correct role

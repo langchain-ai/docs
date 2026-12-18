@@ -10,9 +10,9 @@ agent = create_agent(model="openai:gpt-6.1-sol", tools=[])
 from langchain.agents import create_agent
 from deepagents.backends.langsmith import LangSmithSandbox
 from deepagents.middleware import FilesystemMiddleware
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
-client = SandboxClient()
+sandboxes = Sandboxes()
 # :remove-start:
 import atexit
 import time
@@ -22,26 +22,26 @@ from langsmith.sandbox._exceptions import SandboxAuthenticationError
 # Per-run name so Python/TS CI jobs do not collide on "langchain-docs".
 SANDBOX_NAME = f"langchain-docs-{uuid7().hex[:8]}"
 
-# Multi-workspace service keys need an explicit tenant header. SandboxClient
-# does not read LANGSMITH_WORKSPACE_ID on its own. Kept in :remove-start so
+# Multi-workspace service keys need an explicit tenant header. Pass it
+# through the public `headers` option of `Sandboxes`. Kept in :remove-start so
 # published snippets omit it. Hardcoded to the workspace that owns the
 # docs-test-ci sandbox snapshot used below.
 _workspace_id = "b04e3bfa-9f9f-44fb-b9d4-ece483bcfbcf"
-client = SandboxClient(
+sandboxes = Sandboxes(
     headers={
         "X-Tenant-Id": _workspace_id,
         "x-tenant-id": _workspace_id,
     }
 )
 
-_workspace_create_sandbox = client.create_sandbox
+_workspace_create_sandbox = sandboxes.create_sandbox
 
 
 def _named_sandboxes() -> list[object]:
     try:
         return [
             sb
-            for sb in client.list_sandboxes()
+            for sb in sandboxes.list_sandboxes()
             if getattr(sb, "name", None) == SANDBOX_NAME
         ]
     except SandboxAuthenticationError:
@@ -59,13 +59,13 @@ def _delete_named_sandboxes() -> None:
             if not identifier:
                 continue
             try:
-                client.delete_sandbox(identifier)
+                sandboxes.delete_sandbox(identifier)
                 break
             except Exception:
                 continue
     # Name stays reserved while status is "deleting"; wait for it to clear.
     try:
-        client.delete_sandbox(SANDBOX_NAME)
+        sandboxes.delete_sandbox(SANDBOX_NAME)
     except Exception:
         pass
 
@@ -98,18 +98,18 @@ def _create_sandbox(*args, **kwargs):  # noqa: ANN002, ANN003
             "falling back to default sandbox (no snapshot).",
             flush=True,
         )
-        fallback = SandboxClient()
+        fallback = Sandboxes()
         fallback_kwargs = {k: v for k, v in kwargs.items() if k != "snapshot_name"}
         return fallback.create_sandbox(*args, **fallback_kwargs)
 
 
-client.create_sandbox = _create_sandbox  # type: ignore[method-assign]
+sandboxes.create_sandbox = _create_sandbox  # type: ignore[method-assign]
 
 _delete_named_sandboxes()
 _wait_for_name_free()
 atexit.register(_delete_named_sandboxes)
 # :remove-end:
-sandbox = client.create_sandbox(name="langchain-docs", snapshot_name="docs-test-ci")
+sandbox = sandboxes.create_sandbox(name="langchain-docs", snapshot_name="docs-test-ci")
 backend = LangSmithSandbox(sandbox=sandbox)
 
 agent = create_agent(

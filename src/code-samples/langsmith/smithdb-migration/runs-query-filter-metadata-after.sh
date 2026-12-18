@@ -8,7 +8,7 @@ PROJECT_ID=$(curl -s "https://api.smith.langchain.com/api/v2/sessions?name=defau
 [ -n "$PROJECT_ID" ] && [ "$PROJECT_ID" != "null" ] || { echo "error: could not resolve project id for \"default\"" >&2; exit 1; }
 # :remove-end:
 
-FILTER='and(eq(metadata_key, "user_id"), eq(metadata_value, "u_123"))'
+FILTER='metadata.user_id:u_123'
 
 curl -X POST "https://api.smith.langchain.com/api/v2/runs/query" \
   -H "x-api-key: $LANGSMITH_API_KEY" \
