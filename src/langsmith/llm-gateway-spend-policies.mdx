@@ -7,7 +7,7 @@ import LLMGatewayBetaNote from '/snippets/langsmith/llm-gateway-beta-note.mdx';
 
 <LLMGatewayBetaNote />
 
-A spend policy defines a cost cap for a specific scope (organization, user group, workspace, user, or API key) over a time window (monthly, weekly, daily, or hourly). Once the spend recorded for the window reaches the cap, the [LLM Gateway](/langsmith/llm-gateway) blocks further requests with a `402` response that names the blocking policies:
+A spend policy caps costs for an organization, user group, workspace, user, or API key. The cap applies over a recurring window or a [custom period](#custom-periods). Once recorded spend for the window reaches the cap, the [LLM Gateway](/langsmith/llm-gateway) blocks further requests with a `402` response that names the blocking policies:
 
 ```json
 {"type":"error","error":{"message":"request blocked by gateway policies: <POLICY_NAME>"}}
@@ -44,7 +44,7 @@ Spend policies have two aspects:
 
 ## Time window period
 
-The time window sets the period over which spend accumulates against the cap. At the end of each window, recorded spend resets to zero:
+Spend accumulates against the cap within its time window. For recurring limits, the spend counted toward the cap resets at the start of each new window:
 
 | Period | Resets | Use case |
 | --- | --- | --- |
@@ -56,6 +56,14 @@ The time window sets the period over which spend accumulates against the cap. At
 <Tip>
 You can apply multiple time windows to the same scope. For example, a workspace can have both a \$5,000/month cap and a \$500/day cap. Both are enforced independently.
 </Tip>
+
+### Custom periods
+
+A custom period caps spend between fixed dates, such as the start and end of a semester. In the policy form, both dates are inclusive and use UTC. Each period can span up to three years and has its own cap.
+
+If a spend policy has custom periods, the gateway blocks requests that the policy applies to when none of those periods are open. This includes gaps between periods, even if a recurring limit in the same policy has budget remaining. While custom periods are open, the gateway checks every open period and any applicable recurring caps. If you set custom periods for specific providers, the gateway checks whether a period is open separately for each applicable provider scope.
+
+When you configure a custom period through the [LangSmith REST API](/langsmith/smith-api-ref), set `config.version` to `2` and set the limit's `window` to `custom` in `config.limits`. Set `start_time` (inclusive) and `end_time` (exclusive) to RFC 3339 timestamps on the hour in UTC.
 
 ## Create a spend policy
 
@@ -70,7 +78,8 @@ To create a spend policy:
 1. Under **Policy type**, select **Spend limit**.
 1. Define a **Scope** and the subjects the policy applies to.
 1. (Optional) For a default limit, select **Separate limits by custom header** and enter a header name, such as `Customer-Id`, to give each subject and header-value pair its own limit. Requests send the header as `X-Gateway-Customer-Id`. For more information, see [Separate a default limit by header](/langsmith/llm-gateway-header-policies#separate-a-default-limit-by-header).
-1. Set the **Spend limit** in USD and the **Period** (monthly, weekly, daily, or hourly).
+1. Set the **Spend limit** in USD and select a **Period**. For a fixed date range, select **Custom period…**, choose the start and end dates, and click **Apply**.
+1. (Optional) Click **Add additional limit** to set another cap in the same policy.
 1. (Optional) For usage-billed Claude subscriptions, [enable Anthropic OAuth spend tracking](#count-anthropic-oauth-spend).
 1. Click **Create policy**.
 
