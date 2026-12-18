@@ -1,0 +1,292 @@
+---
+title: Add custom authentication
+sidebarTitle: Add custom authentication
+---
+
+Custom authentication lets LangSmith Agent Server identify the end user behind each request. If your application shares one API key across users, the key identifies its owner, not the individual users. A custom handler verifies each user's credentials and makes their identity available to [graph nodes](#enable-agent-authentication) and [Deep Agents tools](#access-the-authenticated-user-in-a-deep-agents-tool).
+
+This guide applies to [cloud](/langsmith/cloud) and [self-hosted](/langsmith/self-hosted) deployments. Invoking a graph directly with the [LangGraph library](/oss/python/langgraph/overview) does not run the handler.
+
+## Add custom authentication to your deployment
+
+Use the fixed token in this example only for local testing. In production, [validate tokens with your authentication provider](/langsmith/add-auth-server) and look up the user and organization from the verified account.
+
+To authenticate requests to an existing graph:
+
+1. Use [Auth](https://reference.langchain.com/python/langgraph-sdk/auth/Auth) to define a handler that returns a stable, unique string as `identity`. Use the user's ID, not the token, so the identity stays the same when credentials change. You can return custom fields such as `org_id` alongside `identity`.
+
+    <Tabs>
+        <Tab title="Python">
+        ```python auth.py
+        from langgraph_sdk import Auth
+
+        auth = Auth()
+
+
+        @auth.authenticate
+        async def authenticate(authorization: str | None):
+            if authorization != "Bearer user1-token":
+                raise Auth.exceptions.HTTPException(status_code=401, detail="Invalid token")
+            return {"identity": "user-123", "org_id": "org-456"}
+        ```
+        </Tab>
+        <Tab title="TypeScript">
+        ```typescript auth.ts
+        import { Auth, HTTPException } from "@langchain/langgraph-sdk/auth";
+
+        export const auth = new Auth().authenticate(async (request) => {
+          if (request.headers.get("authorization") !== "Bearer user1-token") {
+            throw new HTTPException(401, { message: "Invalid token" });
+          }
+          return { identity: "user-123", org_id: "org-456", permissions: [] };
+        });
+        ```
+        </Tab>
+    </Tabs>
+
+2. Set `auth.path` in [`langgraph.json`](/langsmith/application-structure#configuration-file) to the file and the name of the `auth` object:
+
+    <Tabs>
+        <Tab title="Python">
+        ```json
+        {
+          "dependencies": ["."],
+          "graphs": { "agent": "./agent.py:graph" },
+          "auth": { "path": "./auth.py:auth" }
+        }
+        ```
+        </Tab>
+        <Tab title="TypeScript">
+        ```json
+        {
+          "node_version": "20",
+          "dependencies": ["."],
+          "graphs": { "agent": "./agent.ts:graph" },
+          "auth": { "path": "./auth.ts:auth" }
+        }
+        ```
+        </Tab>
+    </Tabs>
+
+3. [Start the local server](/langsmith/cli#dev) and send the token in the `Authorization` header with each request. These examples use a graph named `agent` with a `result` string in its state:
+
+    <Tabs>
+        <Tab title="Python client">
+        ```python
+        from langgraph_sdk import get_client
+
+        client = get_client(
+            url="http://localhost:2024",
+            headers={"Authorization": "Bearer user1-token"},
+        )
+        result = await client.runs.wait(None, "agent", input={"result": ""})
+        ```
+        </Tab>
+        <Tab title="Python RemoteGraph">
+        ```python
+        from langgraph.pregel.remote import RemoteGraph
+
+        remote_graph = RemoteGraph(
+            "agent",
+            url="http://localhost:2024",
+            headers={"Authorization": "Bearer user1-token"},
+        )
+        result = await remote_graph.ainvoke({"result": ""})
+        ```
+        </Tab>
+        <Tab title="TypeScript client">
+        ```typescript
+        import { Client } from "@langchain/langgraph-sdk";
+
+        const client = new Client({
+          apiUrl: "http://localhost:2024",
+          defaultHeaders: { Authorization: "Bearer user1-token" },
+        });
+        const result = await client.runs.wait(null, "agent", { input: { result: "" } });
+        ```
+        </Tab>
+        <Tab title="TypeScript RemoteGraph">
+        ```typescript
+        import { RemoteGraph } from "@langchain/langgraph/remote";
+
+        const remoteGraph = new RemoteGraph({
+          graphId: "agent",
+          url: "http://localhost:2024",
+          headers: { Authorization: "Bearer user1-token" },
+        });
+        const result = await remoteGraph.invoke({ result: "" });
+        ```
+        </Tab>
+        <Tab title="cURL">
+        ```bash
+        curl http://localhost:2024/runs/wait \
+          -H 'Authorization: Bearer user1-token' \
+          -H 'Content-Type: application/json' \
+          -d '{"assistant_id": "agent", "input": {"result": ""}}'
+        ```
+        </Tab>
+    </Tabs>
+
+    For more information, see [Use RemoteGraph](/langsmith/use-remote-graph).
+
+## Access the authenticated user in a graph node {#enable-agent-authentication}
+
+Agent Server includes the user from your authentication handler in [server info](/oss/python/langgraph/graph-api-nodes#access-server-info-inside-a-node). Read `runtime.server_info.user` in Python or `config.serverInfo.user` in TypeScript. In a Python `@auth.on` authorization handler, use `ctx.user` instead.
+
+You do not need to read `langgraph_auth_user` from `config.configurable` or pass the user through [runtime context](/oss/python/langgraph/graph-api#runtime-context). Use `context` for application data such as a language preference. A caller can supply a user ID in `context`, so do not use it as proof of identity.
+
+If a node requires an authenticated user, stop when server info or the user is missing. The following node reads `identity` and the custom `org_id` field from the handler above:
+
+<Tabs>
+    <Tab title="Python">
+    <Note>
+    Server info requires `langgraph>=1.1.5`.
+    </Note>
+
+    ```python
+    from langgraph.runtime import Runtime
+
+
+    def my_node(state, runtime: Runtime):
+        user = runtime.server_info.user if runtime.server_info else None
+        if not user or not user.is_authenticated or not user.identity:
+            raise PermissionError("Authentication required")
+        if "org_id" not in user or not user["org_id"]:
+            raise PermissionError("Organization required")
+        return {"result": f"User {user.identity} in organization {user['org_id']}"}
+    ```
+    </Tab>
+    <Tab title="TypeScript">
+    <Note>
+    Server info requires `@langchain/langgraph>=1.2.8`.
+    </Note>
+
+    ```typescript
+    import type { LangGraphRunnableConfig } from "@langchain/langgraph";
+
+    function myNode(state: { result: string }, config: LangGraphRunnableConfig) {
+      const user = config.serverInfo?.user;
+      if (!user?.is_authenticated || !user.identity) {
+        throw new Error("Authentication required");
+      }
+      if (!user.org_id) {
+        throw new Error("Organization required");
+      }
+      return { result: `User ${user.identity} in organization ${user.org_id}` };
+    }
+    ```
+    </Tab>
+</Tabs>
+
+With the test token, the node returns `User user-123 in organization org-456` in `result`. To call an external service on the user's behalf, use `user.identity` to fetch credentials from a secret store. Keep credentials out of graph state. See [Use user-scoped MCP tools](/langsmith/server-mcp#use-user-scoped-mcp-tools-in-your-deployment).
+
+## Access the authenticated user in a Deep Agents tool
+
+In a [Deep Agents](/oss/python/deepagents/overview) tool, read the authenticated user from `runtime.server_info.user` in Python or `runtime.serverInfo.user` in TypeScript. The [tool runtime](/oss/python/langchain/runtime#inside-tools) supplies the identity, so the model cannot choose whose data to read.
+
+Add this tool to `agent.py` or `agent.ts` to read the theme saved in [Isolate store data per user](/langsmith/store-auth#use-namespaces-in-agent-code). The examples use `model` for your configured chat model:
+
+<Tabs>
+    <Tab title="Python">
+    ```python
+    from deepagents import create_deep_agent
+    from langchain.tools import ToolRuntime, tool
+
+
+    @tool
+    async def get_theme(runtime: ToolRuntime) -> str:
+        """Get the current user's saved theme."""
+        user = runtime.server_info.user if runtime.server_info else None
+        if not user or not user.is_authenticated or not user.identity:
+            raise PermissionError("Authentication required")
+        if runtime.store is None:
+            raise RuntimeError("Store required")
+
+        namespace = (user.identity, "memories", "preferences")
+        item = await runtime.store.aget(namespace, "settings")
+        return item.value["theme"] if item else "No theme saved"
+
+
+    graph = create_deep_agent(model=model, tools=[get_theme])
+    ```
+    </Tab>
+    <Tab title="TypeScript">
+    ```typescript
+    import type { LangGraphRunnableConfig } from "@langchain/langgraph";
+    import { createDeepAgent } from "deepagents";
+    import { tool } from "langchain";
+    import * as z from "zod";
+
+    const getTheme = tool(
+      async (_, runtime: LangGraphRunnableConfig) => {
+        const user = runtime.serverInfo?.user;
+        if (!user?.is_authenticated || !user.identity) {
+          throw new Error("Authentication required");
+        }
+        if (!runtime.store) {
+          throw new Error("Store required");
+        }
+
+        const namespace = [user.identity, "memories", "preferences"];
+        const item = await runtime.store.get(namespace, "settings");
+        return item?.value.theme ?? "No theme saved";
+      },
+      {
+        name: "get_theme",
+        description: "Get the current user's saved theme.",
+        schema: z.object({}),
+      }
+    );
+
+    export const graph = createDeepAgent({ model, tools: [getTheme] });
+    ```
+    </Tab>
+</Tabs>
+
+To test the agent, use the same token and replace the earlier `input` with `{"messages": [{"role": "user", "content": "Use get_theme to check my theme."}]}`. The tool reads from `("user-123", "memories", "preferences")`. It adds the user prefix itself because calls to `runtime.store` do not run `@auth.on.store`.
+
+## Authorize a user for Studio {#authorizing-a-user-for-studio}
+
+By default, if you add custom authorization on your resources, this will also apply to interactions made from [Studio](/langsmith/studio). If you want, you can handle logged-in Studio users differently by checking [is_studio_user()](https://reference.langchain.com/python/langgraph-sdk/auth/types/StudioUser).
+
+<Note>
+`is_studio_user` was added in version 0.1.73 of the langgraph-sdk. If you're on an older version, you can still check whether `isinstance(ctx.user, StudioUser)`.
+</Note>
+
+```python
+from langgraph_sdk.auth import is_studio_user, Auth
+auth = Auth()
+
+# ... Setup authenticate, etc.
+
+@auth.on
+async def add_owner(
+    ctx: Auth.types.AuthContext,
+    value: dict  # The payload being sent to this access method
+) -> dict:  # Returns a filter dict that restricts access to resources
+    if is_studio_user(ctx.user):
+        return {}
+
+    filters = {"owner": ctx.user.identity}
+    metadata = value.setdefault("metadata", {})
+    metadata.update(filters)
+    return filters
+```
+
+Only use this if you want to permit developer access to a graph deployed on the managed LangSmith SaaS.
+
+## Learn more
+
+* [Authentication & Access Control](/langsmith/auth)
+* [Setting up custom authentication tutorial](/langsmith/set-up-custom-auth)
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/custom-auth.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>

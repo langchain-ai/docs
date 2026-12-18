@@ -1,0 +1,272 @@
+---
+title: Isolate store data per user
+sidebarTitle: Isolate store per user
+description: Isolate long-term memory per user in LangSmith Agent Server for both store API requests and graph code.
+---
+
+[Agent Server](/langsmith/agent-server#persistence) provides a [store](/oss/python/langgraph/stores) for long-term memory across threads. By default, users share the same namespaces. To isolate each user's data, configure [custom authentication](/langsmith/custom-auth) and scope access in both places:
+
+- **Store API**: Use an [authorization handler](/langsmith/auth#authorization) to validate or add the user prefix on HTTP requests, including SDK calls such as `client.store.put_item`.
+- **Graph code**: Add the user prefix yourself. Calls to the injected `store` do not run `@auth.on.store`.
+
+The same pattern works for [self-hosted](/langsmith/self-hosted) deployments with custom auth enabled.
+
+## How it works
+
+A **namespace** tuple and a **key** identify each store item. For example, two users can each save a `"settings"` item without overwriting each other's preferences if they use different namespaces.
+
+When a client calls the store API:
+
+1. Your `@auth.authenticate` handler validates the caller and returns a unique `identity` for each user.
+2. Your `@auth.on.store` handler either **validates** that the namespace starts with that identity, or **rewrites** the namespace to prepend it.
+3. The server uses the validated or rewritten namespace for the actual read or write.
+
+A user who writes to logical namespace `("memories",)` with automatic prefix rewriting actually stores data at `("user-123", "memories")`. Another user cannot read or overwrite that data because their requests are scoped to `("user-456", ...)`.
+
+<Note>
+Store authorization handlers receive a **mutable** `value` dict. Changes to `value["namespace"]` take effect on the operation. You do not return a metadata filter like you do for threads.
+</Note>
+
+## Prerequisites
+
+- An Agent Server with [custom authentication](/langsmith/set-up-custom-auth) configured.
+- An `@auth.authenticate` handler that returns a stable, unique `identity` for each end user.
+
+## Configure auth in LangSmith Agent Server {#configure-auth-in-langsmith-deployment}
+
+Point your deployment at your auth module in [`langgraph.json`](/langsmith/application-structure#configuration-file-concepts):
+
+```json
+{
+  "dependencies": ["."],
+  "graphs": {
+    "agent": "./src/agent/graph.py:graph"
+  },
+  "auth": {
+    "path": "./src/security/auth.py:auth"
+  }
+}
+```
+
+The `auth` object must expose an instance of `langgraph_sdk.Auth` (commonly named `auth`).
+
+## Choose a store authorization pattern
+
+Choose what clients send to the store API. Both patterns use the same storage layout, so your graph code stays the same.
+
+| Pattern | Namespace the client sends | What the handler does |
+| --- | --- | --- |
+| **Explicit namespace + deny** | `("user-123", "memories")` | Rejects the request if the prefix does not match `ctx.user.identity`. |
+| **Automatic prefix rewriting** | `("memories",)` | Prepends `ctx.user.identity`. |
+
+Both patterns use a single `@auth.on.store` handler that covers all store actions (`put`, `get`, `search`, `delete`, and `list_namespaces`). You only need action-specific handlers such as `@auth.on.store.put` if you want different rules per operation.
+
+<Tip>
+If you use a global `@auth.on` handler that denies unhandled requests, register `@auth.on.store` explicitly so store operations are allowed. See the [Auth reference](https://reference.langchain.com/python/langgraph-sdk/auth/Auth) for action-specific handler names.
+</Tip>
+
+### Explicit namespace + deny
+
+The API client includes the user's identity as the first segment of every namespace (for example, `("user-123", "memories")`). The auth handler validates that the caller matches that prefix and rejects mismatches:
+
+```python
+from langgraph_sdk import Auth
+
+auth = Auth()
+
+# ... your @auth.authenticate handler ...
+
+@auth.on.store
+async def authorize_store(
+    ctx: Auth.types.AuthContext,
+    value: Auth.types.on.store.value,
+):
+    """Require the user identity as the first namespace segment."""
+    namespace = tuple(value["namespace"])
+    if not namespace or namespace[0] != ctx.user.identity:
+        raise Auth.exceptions.HTTPException(
+            status_code=403,
+            detail="Not authorized to access this namespace.",
+        )
+```
+
+For example, the handler rejects a request for `("user-456", "memories")` if the authenticated user is `user-123`.
+
+### Automatic prefix rewriting
+
+The API client sends a namespace without a user prefix, such as `("memories", "preferences")`. The handler adds the authenticated user's identity:
+
+```python
+from langgraph_sdk import Auth
+
+auth = Auth()
+
+# ... your @auth.authenticate handler ...
+
+@auth.on.store
+async def scope_store(
+    ctx: Auth.types.AuthContext,
+    value: Auth.types.on.store.value,
+):
+    """Isolate store data per user by rewriting namespaces."""
+    namespace = tuple(value["namespace"]) if value.get("namespace") else ()
+    if not namespace or namespace[0] != ctx.user.identity:
+        namespace = (ctx.user.identity, *namespace)
+    value["namespace"] = namespace
+```
+
+When a client calls `list_namespaces` without a prefix, `value["namespace"]` is empty. The handler above treats an empty namespace as `(ctx.user.identity,)`, so the user only sees their own namespaces.
+
+## Use namespaces in agent code
+
+Graph nodes and tools access the injected `store` directly. These calls do not run `@auth.on.store`, even if you configure automatic prefix rewriting. Read the [authenticated user](/langsmith/custom-auth#enable-agent-authentication) from server info and put `user.identity` first in every user-specific namespace:
+
+```python
+from langgraph.runtime import Runtime
+from langgraph.store.base import BaseStore
+
+
+async def save_preference(state, runtime: Runtime, *, store: BaseStore):
+    user = runtime.server_info.user if runtime.server_info else None
+    if not user or not user.is_authenticated or not user.identity:
+        raise PermissionError("Authentication required")
+
+    await store.aput(
+        (user.identity, "memories", "preferences"),
+        "settings",
+        {"theme": "dark"},
+    )
+    return {}
+```
+
+For `user-123`, this node writes to `("user-123", "memories", "preferences")`. To read `"settings"` through the store API, send the full namespace for explicit validation. For automatic rewriting, send only `("memories", "preferences")`.
+
+### Deep Agents and StoreBackend
+
+[Deep Agents](/oss/python/deepagents/overview) uses the injected store when you configure [`StoreBackend`](https://reference.langchain.com/python/deepagents/backends/store/StoreBackend) without a separate store. Include the authenticated user ID in the namespace factory. A fixed namespace such as `("memories",)` shares files across users.
+
+<Tabs>
+    <Tab title="Python">
+    The namespace factory receives a `Runtime`. Read the user from `runtime.server_info`:
+
+    ```python
+    from deepagents.backends import StoreBackend
+    from langgraph.runtime import Runtime
+
+
+    def user_namespace(runtime: Runtime):
+        user = runtime.server_info.user if runtime.server_info else None
+        if not user or not user.is_authenticated or not user.identity:
+            raise PermissionError("Authentication required")
+        return (user.identity, "memories")
+
+
+    backend = StoreBackend(namespace=user_namespace)
+    ```
+    </Tab>
+    <Tab title="TypeScript">
+    The namespace factory receives a `StoreBackendContext` without `serverInfo`. Read the user that Agent Server supplies in `config.configurable`:
+
+    ```typescript
+    import { StoreBackend } from "deepagents";
+
+    const backend = new StoreBackend({
+      namespace: ({ config }) => {
+        const user = config?.configurable?.langgraph_auth_user as
+          | { identity: string; is_authenticated: boolean }
+          | undefined;
+        if (!user?.is_authenticated || !user.identity) {
+          throw new Error("Authentication required");
+        }
+        return [user.identity, "memories"];
+      },
+    });
+    ```
+    </Tab>
+</Tabs>
+
+For more on namespace design, see [Deep Agents backends](/oss/python/deepagents/backends#namespace-factories) and [user-scoped memory](/oss/python/deepagents/memory#user-scoped-memory).
+
+## Test store isolation
+
+This example tests automatic prefix rewriting through the store API. Run `langgraph dev` with two test users configured in your auth handler:
+
+```python
+import asyncio
+
+from langgraph_sdk import get_client
+
+
+async def main():
+    alice = get_client(
+        url="http://localhost:60058",
+        headers={"Authorization": "Bearer user1-token"},
+    )
+    bob = get_client(
+        url="http://localhost:60058",
+        headers={"Authorization": "Bearer user2-token"},
+    )
+
+    # Alice writes a store item
+    await alice.store.put_item(
+        ["memories"],
+        key="note",
+        value={"text": "Alice private note"},
+    )
+
+    # Bob cannot read Alice's item
+    bob_item = await bob.store.get_item(["memories"], key="note")
+    if bob_item is None or bob_item["value"]["text"] != "Alice private note":
+        print("✅ Bob correctly denied access to Alice's item")
+    else:
+        print("❌ Bob should not see Alice's store item")
+
+    # Bob writes his own item at the same logical namespace
+    await bob.store.put_item(
+        ["memories"],
+        key="note",
+        value={"text": "Bob private note"},
+    )
+
+    alice_item = await alice.store.get_item(["memories"], key="note")
+    bob_item = await bob.store.get_item(["memories"], key="note")
+    assert alice_item["value"]["text"] == "Alice private note"
+    assert bob_item["value"]["text"] == "Bob private note"
+    print("✅ Each user sees only their own store data")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+Test the graph separately. Run `save_preference` as each user and check that each write goes to that user's namespace. The API test alone does not check how your graph scopes data.
+
+## Combine with thread isolation
+
+Store isolation and [thread isolation](/langsmith/resource-auth) solve different problems:
+
+| Concern | Mechanism | Scopes |
+| --- | --- | --- |
+| Conversation history | Thread metadata filters (`owner`) | Per-thread checkpoints and messages |
+| Long-term memory | User-prefixed store namespaces | Cross-thread memories, preferences, and documents |
+
+For multi-user agents, configure both. See [Make conversations private](/langsmith/resource-auth) for thread and run scoping.
+
+## See also
+
+- [Authentication and access control](/langsmith/auth)
+- [Set up custom authentication](/langsmith/set-up-custom-auth)
+- [Make conversations private](/langsmith/resource-auth)
+- [Semantic search in deployments](/langsmith/semantic-search)
+- [LangGraph stores](/oss/python/langgraph/stores)
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/store-auth.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
