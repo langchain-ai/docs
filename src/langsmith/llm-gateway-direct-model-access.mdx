@@ -121,6 +121,32 @@ Explicit context caching stores context in Gemini so later requests can reuse it
 
 Cache creation runs through gateway policies and appears in traces. If an applicable [data protection policy](/langsmith/llm-gateway-data-policy) enables detection, cache creation returns `501` because the gateway cannot redact stored content consistently. List, get, update, and delete requests for caches pass through to Google with your workspace key. The gateway does not enforce policies or create LangSmith traces for these operations.
 
+## Call OpenAI models on Gemini Enterprise Agent Platform
+
+Gemini Enterprise Agent Platform serves [OpenAI partner models](https://docs.cloud.google.com/gemini/platform/models/partner-models/openai), such as GPT 6.3 Astra and GPT 6.2 Sol, only through the OpenAI Responses API. Send these requests to `POST /vertex/v1/responses`. The gateway forwards them to the `openai` publisher in your Google Cloud project, using the same [Gemini Enterprise Agent Platform credentials](/langsmith/llm-gateway-provider-authentication#configure-gemini-enterprise-agent-platform) as other `/vertex` requests.
+
+Before you send a request:
+
+- Enable the model in [Model Garden](https://docs.cloud.google.com/gemini/platform/models/partner-models/enable-partner-models) for the project the gateway calls. Google grants access to OpenAI partner models by application.
+- Keep `VERTEX_LOCATION` at its default, `global`, or set it to `us`. Google serves the Responses API for OpenAI models only on these endpoints, so a request with any other location returns `400`.
+
+Use the model ID without a prefix, such as `gpt-6.2-sol`. The gateway also accepts `openai/gpt-6.2-sol` and removes the prefix before forwarding.
+
+```bash
+curl https://gateway.smith.langchain.com/vertex/v1/responses \
+  --header "Authorization: Bearer $LANGSMITH_API_KEY" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "model": "gpt-6.2-sol",
+    "input": "ping",
+    "store": false
+  }'
+```
+
+Set `"stream": true` to receive server-sent events. Google does not support background mode, stream resume, input token counting, or hosted tools, such as web search and code interpreter, for these models. For the full list, see Google's [Responses API reference for OpenAI models](https://docs.cloud.google.com/gemini/platform/models/partner-models/openai/responses).
+
+These requests run through gateway policies and appear in traces.
+
 ## Create embeddings
 
 The gateway routes embeddings requests to OpenAI, Azure Foundry, and Gemini Enterprise Agent Platform through their direct paths. Use these paths to generate vectors with the same workspace credentials, policies, and tracing as other gateway requests. The [standard endpoint](/langsmith/llm-gateway-api-formats) does not accept embeddings requests.
