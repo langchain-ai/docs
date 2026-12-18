@@ -24,9 +24,9 @@ async def main():
     project = await client.aread_project(project_name="default")
     runs = client.runs.query(
         project_ids=[str(project.id)],
-        filter='eq(name, "RetrieveDocs")',
-        trace_filter='and(eq(feedback_key, "user_score"), eq(feedback_score, 1))',
-        tree_filter='eq(name, "ExpandQuery")',
+        filter='name:RetrieveDocs',
+        trace_filter='feedback.user_score.score:1',
+        tree_filter='name:ExpandQuery',
     )
 
 

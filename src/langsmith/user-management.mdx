@@ -18,16 +18,59 @@ To use all three, set them up in the order listed. SCIM group names reference ro
 ## Set up access control
 
 <Note>
-RBAC (Role-Based Access Control) is a feature that is only available to Enterprise customers. If you are interested in this feature, [contact our sales team](https://www.langchain.com/contact-sales). Other plans default to using the [`Admin` role](/langsmith/administration-overview) for all users.
+On LangSmith Cloud, configurable workspace roles, user groups, and access policies require the Enterprise plan. On Plus, all built-in organization roles are available. See [role availability by plan](/langsmith/rbac).
 </Note>
 
-<Check>
-You may find it helpful to read the [Administration overview](/langsmith/administration-overview) page before setting up access control.
-</Check>
+### Choose where to restrict access
 
-LangSmith relies on RBAC to manage user permissions within a [workspace](/langsmith/administration-overview#workspaces). This allows you to control who can access your LangSmith workspace and what they can do within it. Users with `workspaces:settings:manage` or `workspaces:manage` can change workspace settings. The independent `workspaces:manage-members` permission allows adding, removing, and updating workspace members. The built-in Workspace Admin role includes these permissions. Other administrative actions have their own granular grants.
+Start with what needs to stay private. If you can keep that data in a separate workspace, you do not need a rule for each project or trace.
 
-For a complete reference of workspace roles and their permissions, refer to the [Role-based access control](/langsmith/rbac#workspace-roles) guide. For specific operations each role can perform, refer to the [Organization and workspace operations reference](/langsmith/organization-workspace-operations).
+| If you need to restrict… | Set up… |
+| --- | --- |
+| Everything in a workspace | A [separate workspace](/langsmith/set-up-hierarchy#set-up-a-workspace). Route the sensitive data there, add approved members, and give them workspace roles. This is role-based access control (RBAC). |
+| Selected projects or traces that must stay in a shared workspace | An [access policy](/langsmith/abac) in addition to workspace roles. Match project tags for whole projects or root run metadata for individual traces. This is attribute-based access control (ABAC). |
+
+For diagrams of both setups, see [Workload isolation](/langsmith/workload-isolation).
+
+### Choose how to grant access
+
+Roles define what people can do. A user group lets you grant the same access to several people. Use roles and groups together:
+
+| If you need to… | Use… |
+| --- | --- |
+| Give someone organization-wide duties, such as managing billing or inviting members | An [organization role](/langsmith/rbac#organization-roles). Do not change it to grant access to a team's traces. |
+| Give someone permissions inside a workspace, such as viewing traces or editing projects | A [workspace role](/langsmith/rbac#workspace-roles). Start with an existing role that grants only what they need. |
+| Give the same team a workspace role or access policy | A [user group](/langsmith/user-groups). Group members still need to belong to the workspace. |
+
+### Limit trace access to approved team leads
+
+For example, a People team wants only its approved leads, not other team members, to read its agent's traces. Choose the setup that matches where those traces need to go:
+
+- **The traces can go in a separate workspace**: Send the traces there. Add the approved leads and assign a read-only workspace role. Check who already has access, including [Organization Admins](/langsmith/set-up-hierarchy#organization-roles), who have admin access to all workspaces.
+- **The traces must stay in a shared workspace**: Send them to a separate tracing project in that workspace. [Tag the project](/langsmith/set-up-resource-tags) and use an access policy as described below.
+
+In a shared workspace, use a dedicated user group. [Grant the group access](/langsmith/user-groups#workspaces) to this workspace only. The policy applies only in workspaces the group can access. In this workspace, it applies to both the group's organization members and its [workspace-only members](/langsmith/user-groups#add-workspace-only-members-and-policies), so check both lists before attaching it.
+
+Replace the default **Workspace Viewer** role before saving the group. Choose the role and policy effect based on who can read the traces today:
+
+- **Other members cannot read these traces**: Put only the approved leads in the group and use **Allow**. Give the group a [custom workspace role](/langsmith/rbac#custom-roles) with only `workspaces:read` and `projects:read`. Check each lead's direct role, group roles, and policies. An allow rule cannot narrow an existing `runs:read` grant.
+- **Other members can already read these traces**: Put all those readers except the approved leads in the group. Use **Deny** to block only the matching traces. Give the group **Workspace Member Only** to avoid granting new reads. Confirm the leads still have permission to read traces. A matching deny overrides any allow.
+
+[Create a policy](/langsmith/abac#create-an-access-policy-in-the-ui) with a **Project** rule for `runs:read` that matches the project tag.
+
+- If the traces must share a project too, add a [root run metadata condition](/langsmith/abac#control-trace-access-with-root-run-metadata) to the same rule. Set the metadata before sending the trace. A trace without the expected metadata does not match a deny rule. If you cannot guarantee that label is present, use a separate project or workspace instead. In a project where a metadata condition applies to a user, threads, sharing, and experiment comparison are unavailable to that user. See [Responses under metadata conditions](/langsmith/abac#responses-under-metadata-conditions).
+- If the leads need trace contents through an allow policy, add two **Project** rules: `runs:read-inputs` and `runs:read-outputs`. Use the same conditions as `runs:read`. See [Control access to run inputs and outputs](/langsmith/abac#control-access-to-run-inputs-and-outputs).
+
+Leave **Roles** empty when you create the policy. Then [attach the policy to the group](/langsmith/user-groups#access-policies).
+
+Before sending sensitive data, check access with test traces. Policy and user group changes can take about two minutes to take effect, so wait before testing:
+
+1. Sign in as an approved lead and as a regular workspace member. For a deny policy, choose a member who could read the traces before the change.
+2. Check the trace list and direct links for a matching and a nonmatching trace. If you use metadata, also test a trace without the label.
+3. Confirm that only the lead can read the protected trace and its intended contents. Verify that both users retain access to the other traces they need.
+4. Check service credentials separately. [Unshare existing public links](/langsmith/manage-trace#share-a-trace) if needed. The policy does not revoke them.
+
+For more details on role permissions, see [Organization and workspace operations](/langsmith/organization-workspace-operations).
 
 ### Create a role
 

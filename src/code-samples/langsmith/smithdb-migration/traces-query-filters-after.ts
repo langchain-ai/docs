@@ -12,7 +12,7 @@ for await (const trace of client.traces.query({
   project_id: project.id,
   min_start_time: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
   max_start_time: new Date().toISOString(),
-  trace_filter: 'eq(status, "error")',
+  trace_filter: 'status:error',
 })) {
   console.log(trace.root_run?.trace_id);
   count += 1;

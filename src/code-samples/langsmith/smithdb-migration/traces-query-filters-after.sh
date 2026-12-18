@@ -20,7 +20,7 @@ curl -s -X POST "https://api.smith.langchain.com/api/v2/traces/query" \
     "min_start_time": $min,
     "max_start_time": $max,
     "page_size": 5,
-    "trace_filter": "eq(status, \"error\")"
+    "trace_filter": "status:error"
   }')" | jq '.items | map(.root_run.trace_id)'
 
 # trace_ids is a fast-path when you already know which traces you want.
