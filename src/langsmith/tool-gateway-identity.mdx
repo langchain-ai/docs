@@ -24,7 +24,7 @@ This page covers the caller side: what to send on each request. To connect the a
 | [API key bound to an agent environment](#call-as-an-agent) | A deployed agent calls tools as itself | The agent's | Listing servers and MCP calls |
 | [Service key and `X-LangSmith-Profile`](#call-with-a-profile) | An agent, job, or deployment runs with no one signed in | The profile's | Listing servers and MCP calls |
 
-A service key can list servers and call tools, but it cannot create servers or tool kits, or connect credentials for another owner. Use a personal access token for those. For the difference between key types, see [API keys](/langsmith/administration-overview#api-keys).
+A workspace service key with `mcp-servers:create` can [register a workspace server](/langsmith/tool-gateway-servers#add-your-own-mcp-server). Omit `X-LangSmith-Identity` and any end-user token so the key acts as itself. [Creating a workspace tool kit](/langsmith/tool-gateway-tool-kits#create-a-tool-kit) also requires `mcp-servers:invoke`. Only users can register personal servers or create personal kits. For the difference between key types, see [API keys](/langsmith/administration-overview#api-keys).
 
 Each call acts as one identity. A request that names more than one, such as `X-LangSmith-Profile` together with `X-LangSmith-Identity` or an end user's token, is rejected with `400`.
 
@@ -180,7 +180,9 @@ The errors in this table come from how a request names its identity. For other e
 | `400` | The request names more than one identity, such as a profile and a user, or a user's token and `X-LangSmith-Identity`. | Send one of `X-LangSmith-Profile`, `X-LangSmith-Identity`, or the user's token. |
 | `400` | `X-LangSmith-Identity` is not `provider:user-id` or a principal ID, or `X-LangSmith-Profile` is not a profile ID. | Fix the header value. |
 | `401` | The user's access token is expired, malformed, or not from the linked identity provider. | Send one current token from the provider [linked to the workspace](#link-your-identity-provider). |
-| `403` | A service key sent no user identity, or the key lacks `workspaces:credentials:use` or `agent-auth-credentials:use`. | Name the user, or use a key with one of those permissions. |
+| `403` | An MCP request with a workspace service key does not identify a user, profile, or agent environment. | Send `X-LangSmith-Identity`, a linked end-user token, or `X-LangSmith-Profile`. To act as an agent instead, use a key bound to its environment. |
+| `403` | The key lacks permission to use the selected credentials. | Use a key with `workspaces:credentials:use` or `agent-auth-credentials:use` to act for a user or profile. |
+| `403` | A workspace key names an end user when writing to the tool catalog, such as when registering a server or creating a kit. | Omit `X-LangSmith-Identity` and the end-user token so the key acts as itself. |
 | `404` | The profile does not exist in this workspace. | Check the ID with `GET /v1/managed-tools/profiles`. |
 | `409` | The agent or the profile has no credential for a server the call needs. | Ask a workspace admin to [connect it](/langsmith/tool-gateway-connect-accounts). |
 
