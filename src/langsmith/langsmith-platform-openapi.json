@@ -4279,7 +4279,7 @@
           "audit-logs"
         ],
         "summary": "Get audit logs",
-        "description": "Retrieve audit log records for the authenticated user's organization in OCSF format.\n\nRequires both start_time and end_time parameters to filter logs within a date range.\nSupports cursor-based pagination.\n\nReturns results in OCSF API Activity (Class UID: 6003) format,\nwhich is compatible with security monitoring and SIEM tools.\nReference: https://schema.ocsf.io/1.7.0/classes/api_activity",
+        "description": "Retrieve audit log records for the authenticated user's organization in OCSF format.\n\nRequires both start_time and end_time parameters to filter logs within a date range.\nReturns the newest logs first. A page carries next_cursor, which is the value to send\nback as cursor for the next page, and null once the last page has been read.\n\nReturns results in OCSF API Activity (Class UID: 6003) format,\nwhich is compatible with security monitoring and SIEM tools.\nReference: https://schema.ocsf.io/1.7.0/classes/api_activity",
         "operationId": "get_audit_logs_api_v1_audit_logs_get",
         "security": [
           {
@@ -4294,6 +4294,26 @@
         ],
         "parameters": [
           {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 100,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Number of audit logs per page, 1 to 100. When omitted, limit is used, which defaults to 10.",
+              "title": "Page Size"
+            },
+            "description": "Number of audit logs per page, 1 to 100. When omitted, limit is used, which defaults to 10."
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -4301,11 +4321,13 @@
               "type": "integer",
               "maximum": 100,
               "minimum": 1,
-              "description": "Number of items to return",
+              "description": "Number of audit logs per page when page_size is omitted. Replaced by page_size.",
+              "deprecated": true,
               "default": 10,
               "title": "Limit"
             },
-            "description": "Number of items to return"
+            "description": "Number of audit logs per page when page_size is omitted. Replaced by page_size.",
+            "deprecated": true
           },
           {
             "name": "cursor",
@@ -4320,10 +4342,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Cursor for pagination (base64-encoded JSON string)",
+              "description": "The next_cursor value from the previous page.",
               "title": "Cursor"
             },
-            "description": "Cursor for pagination (base64-encoded JSON string)"
+            "description": "The next_cursor value from the previous page."
           },
           {
             "name": "workspace_id",
@@ -9155,7 +9177,7 @@
           "run"
         ],
         "summary": "Create rule",
-        "description": "Create a new run rule.",
+        "description": "Create a run rule (automation) on a tracing project or dataset.\n\nThe rule picks runs by filter and sampling rate, then evaluates them, adds them\nto an annotation queue or dataset, or sends them to webhooks. Set exactly one of\nsession_id and dataset_id. Requires the rules:create permission.",
         "operationId": "create_rule_api_v1_runs_rules_post",
         "security": [
           {
@@ -25347,6 +25369,510 @@
         "x-public": true
       }
     },
+    "/api/v1/service-accounts/{service_account_id}/federation-rules": {
+      "post": {
+        "tags": [
+          "service-accounts"
+        ],
+        "summary": "Create federation rule",
+        "description": "Let tokens from an identity provider, with this subject and claims, act\nas the service account.\n\nRequires the permissions to create a service key with the account's\naccess. The account then stays until it is deleted, even after its last\nkey is removed. A service account can have at most 20 rules.",
+        "operationId": "create_federation_rule_api_v1_service_accounts__service_account_id__federation_rules_post",
+        "security": [
+          {
+            "API Key": []
+          },
+          {
+            "Organization ID": []
+          },
+          {
+            "Bearer Auth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Service Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FederationRuleCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationRule"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The identity provider isn't one of this organization's.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission for the account or the requested access.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Service account not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account has the most rules allowed, no workspace access, or mixed workspace roles.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-public": true
+      },
+      "get": {
+        "tags": [
+          "service-accounts"
+        ],
+        "summary": "List federation rules",
+        "description": "List a service account's federation rules, oldest first.",
+        "operationId": "list_federation_rules_api_v1_service_accounts__service_account_id__federation_rules_get",
+        "security": [
+          {
+            "API Key": []
+          },
+          {
+            "Organization ID": []
+          },
+          {
+            "Bearer Auth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Service Account Id"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Page Size"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` from the previous page. Treat as opaque.",
+              "title": "Cursor"
+            },
+            "description": "`next_cursor` from the previous page. Treat as opaque."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationRuleList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Service account not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-public": true
+      }
+    },
+    "/api/v1/service-accounts/{service_account_id}/federation-rules/{rule_id}": {
+      "get": {
+        "tags": [
+          "service-accounts"
+        ],
+        "summary": "Get federation rule",
+        "description": "Get a federation rule.",
+        "operationId": "get_federation_rule_api_v1_service_accounts__service_account_id__federation_rules__rule_id__get",
+        "security": [
+          {
+            "API Key": []
+          },
+          {
+            "Organization ID": []
+          },
+          {
+            "Bearer Auth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Service Account Id"
+            }
+          },
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationRule"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Service account or rule not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-public": true
+      },
+      "patch": {
+        "tags": [
+          "service-accounts"
+        ],
+        "summary": "Update federation rule",
+        "description": "Rename a federation rule or switch it on or off.\n\nRenaming or switching a rule off requires the rights to manage the\naccount's keys; switching it off stops its tokens within about 30 seconds.\nSwitching it on requires the rights to create a key with the account's\naccess, as creating a rule does.",
+        "operationId": "update_federation_rule_api_v1_service_accounts__service_account_id__federation_rules__rule_id__patch",
+        "security": [
+          {
+            "API Key": []
+          },
+          {
+            "Organization ID": []
+          },
+          {
+            "Bearer Auth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Service Account Id"
+            }
+          },
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FederationRuleUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FederationRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "This account's rules can't be changed here, such as a tracing account's.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission for the account or the requested access.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Service account or rule not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Switching the rule on needs an account with workspace access and one workspace role.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-public": true
+      },
+      "delete": {
+        "tags": [
+          "service-accounts"
+        ],
+        "summary": "Delete federation rule",
+        "description": "Delete a federation rule. Its tokens stop working within about 30\nseconds. Requires the rights to manage the account's keys.",
+        "operationId": "delete_federation_rule_api_v1_service_accounts__service_account_id__federation_rules__rule_id__delete",
+        "security": [
+          {
+            "API Key": []
+          },
+          {
+            "Organization ID": []
+          },
+          {
+            "Bearer Auth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service_account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Service Account Id"
+            }
+          },
+          {
+            "name": "rule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Rule Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted, or already gone."
+          },
+          "400": {
+            "description": "This account's rules can't be changed here, such as a tracing account's.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission for the account or the requested access.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Service account not found.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account cannot take this change in its current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-public": true
+      }
+    },
     "/api/v1/workspaces/pending": {
       "get": {
         "tags": [
@@ -29702,12 +30228,12 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "last_run_start_time",
               "enum": [
                 "last_run_start_time",
                 "name",
                 "created_at"
               ],
+              "default": "last_run_start_time",
               "title": "Sort By"
             }
           },
@@ -29717,11 +30243,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "desc",
               "enum": [
                 "asc",
                 "desc"
               ],
+              "default": "desc",
               "title": "Sort Order"
             }
           },
@@ -31600,11 +32126,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "forward",
               "enum": [
                 "forward",
                 "backward"
               ],
+              "default": "forward",
               "title": "Direction"
             }
           },
@@ -44477,11 +45003,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "desc",
               "enum": [
                 "asc",
                 "desc"
               ],
+              "default": "desc",
               "title": "Sort Order"
             }
           },
@@ -44892,6 +45418,254 @@
         "x-public": true
       }
     },
+    "/api/v2/platform/bulk-exports": {
+      "get": {
+        "description": "Lists the current workspace's bulk exports, newest first. Pass next_cursor as cursor to read the next page, until next_cursor is null.",
+        "tags": [
+          "bulk-exports"
+        ],
+        "summary": "List bulk exports",
+        "operationId": "listBulkExportsV2",
+        "parameters": [
+          {
+            "description": "Number of bulk exports per page",
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "type": "integer",
+              "default": 20,
+              "minimum": 1,
+              "title": "Page Size"
+            }
+          },
+          {
+            "description": "The next_cursor value from the previous page",
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/listing.ListBulkExportsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page_size or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bulk exports are not enabled for the organization, or the caller lacks bulk-exports:read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "API Key": [],
+            "Tenant ID": []
+          },
+          {
+            "Bearer Auth": [],
+            "Tenant ID": []
+          }
+        ],
+        "x-public": true
+      }
+    },
+    "/api/v2/platform/bulk-exports/destinations": {
+      "get": {
+        "description": "Lists the current workspace's bulk export destinations, newest first. Credentials are never returned; credentials_keys names the ones that are set. Pass next_cursor as cursor to read the next page, until next_cursor is null.",
+        "tags": [
+          "bulk-exports"
+        ],
+        "summary": "List bulk export destinations",
+        "operationId": "listBulkExportDestinationsV2",
+        "parameters": [
+          {
+            "description": "Number of destinations per page",
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "type": "integer",
+              "default": 20,
+              "minimum": 1,
+              "title": "Page Size"
+            }
+          },
+          {
+            "description": "The next_cursor value from the previous page",
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/listing.ListBulkExportDestinationsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page_size or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bulk exports are not enabled for the organization, or the caller lacks bulk-exports:read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "API Key": [],
+            "Tenant ID": []
+          },
+          {
+            "Bearer Auth": [],
+            "Tenant ID": []
+          }
+        ],
+        "x-public": true
+      }
+    },
+    "/api/v2/platform/bulk-exports/{bulk_export_id}/runs": {
+      "get": {
+        "description": "Lists the runs of one bulk export in the order of their partitions, by start_time. A run exports one partition of the export's time range. Pass next_cursor as cursor to read the next page, until next_cursor is null.",
+        "tags": [
+          "bulk-exports"
+        ],
+        "summary": "List a bulk export's runs",
+        "operationId": "listBulkExportRunsV2",
+        "parameters": [
+          {
+            "description": "Bulk export ID",
+            "name": "bulk_export_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "description": "Number of runs per page",
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "type": "integer",
+              "default": 20,
+              "minimum": 1,
+              "title": "Page Size"
+            }
+          },
+          {
+            "description": "The next_cursor value from the previous page",
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/listing.ListBulkExportRunsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid bulk_export_id, page_size or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Bulk exports are not enabled for the organization, or the caller lacks bulk-exports:read",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No bulk export with this ID in the workspace",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "API Key": [],
+            "Tenant ID": []
+          },
+          {
+            "Bearer Auth": [],
+            "Tenant ID": []
+          }
+        ],
+        "x-public": true
+      }
+    },
     "/api/v2/platform/gateway-policies": {
       "get": {
         "description": "Lists the gateway policies in the current organization, ordered by priority, then newest first.\nThe list includes runtime-materialized children of default_spend_cap and default_rate_limit\npolicies, which carry parent_policy_id. Each spend cap policy carries current_spend_usd, the\nspend in its active window.\nPage with page_size and cursor: pass next_cursor from the previous response as cursor, until\nnext_cursor is null. Policies created or deleted between requests can shift what later pages hold.",
@@ -45016,6 +45790,103 @@
           },
           {
             "Bearer Auth": []
+          }
+        ],
+        "x-public": true
+      }
+    },
+    "/api/v2/playground-settings": {
+      "get": {
+        "description": "List the saved model configurations (playground settings) the caller can use, in ascending creation order: the current workspace's and its organization's, or only one of them with scope. With an X-Tenant-Id header this requires prompts:read in the workspace. Without one, only scope=organization is allowed, and it requires organization:read. OAuth client secrets are always masked, and OAuth header values are masked for callers without permission to manage model configurations. Simple configurations are returned as LangChain constructors. Pass next_cursor as cursor to get the next page, keeping scope unchanged. Each page reflects the current settings rather than a snapshot.",
+        "tags": [
+          "playground-settings"
+        ],
+        "summary": "List playground settings",
+        "operationId": "listPlaygroundSettingsV2",
+        "parameters": [
+          {
+            "description": "Only list settings of this scope: workspace for the current workspace's, organization for those shared with every workspace in the organization. Omit to list both.",
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "workspace",
+                "organization"
+              ],
+              "title": "Scope"
+            }
+          },
+          {
+            "description": "Number of settings per page",
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "type": "integer",
+              "default": 20,
+              "minimum": 1,
+              "title": "Page Size"
+            }
+          },
+          {
+            "description": "Opaque cursor from a previous response",
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPlaygroundSettingsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid query parameters or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "API Key": [],
+            "Tenant ID": []
+          },
+          {
+            "Bearer Auth": [],
+            "Tenant ID": []
+          },
+          {
+            "API Key": [],
+            "Organization ID": []
+          },
+          {
+            "Bearer Auth": [],
+            "Organization ID": []
           }
         ],
         "x-public": true
@@ -45896,7 +46767,7 @@
     },
     "/api/v2/runs/query": {
       "post": {
-        "description": "GET with body payload — no resources created. Returns the runs matching the query passed as the request payload.\n\nReturns a paginated list of runs for the given projects within min/max start_time. Supports filters, cursor pagination, and `selects` to select fields to return.\n\nUse `filter` to match each returned run, `trace_filter` to match its trace root, and `tree_filter` to require a matching run anywhere in its trace. The supplied filters are combined with AND.\nOn deployments that support v2 filter syntax, pass search expressions such as `run_type:llm AND latency:>5` in `filter`. For fields that support literal equality, `field:value` matches exactly (for example, `name:agent`). Input and output values use token matching: `input.text:hello` can match `hello world`. Use `>`, `>=`, `<`, or `<=` after the colon for comparisons, and `AND`, `OR`, `NOT`, and parentheses to combine conditions. Quote values containing spaces or colons, as in `name:\"My agent\"`. Use dotted paths for metadata, as in `metadata.env:prod`.\nOn deployments that route queries to the legacy backend, v2 filter expressions return HTTP 501. Use [legacy function-style filters](https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language) instead.\n\n`ai_search` cannot be combined with `sem_filter`. With full AI search enabled, `ai_search` translates natural language into query filters and time bounds and cannot be combined with explicit filter expressions. Otherwise, `ai_search` retains legacy semantic-only behavior. Use `sem_filter` for semantic-only matching combined with structured filters. AI search requires organization consent.\nWhen semantic matching is needed, `Accept: text/event-stream` is required; requests without it return 406. AI search is unavailable on deployments that route queries to the v1 backend and returns 501 there.\n\nSelf-hosted deployments require LangSmith `v0.16` or later.",
+        "description": "GET with body payload — no resources created. Returns the runs matching the query passed as the request payload.\n\nReturns a paginated list of runs for the given projects within min/max start_time. Supports filters, cursor pagination, and `selects` to select fields to return.\n\nUse `filter` to match each returned run, `trace_filter` to match its trace root, and `tree_filter` to require a matching run anywhere in its trace. The supplied filters are combined with AND.\n\nUse v2 filter syntax, such as `run_type:llm AND latency:>5`.\nFor fields that support literal equality, `field:value` matches exactly (for example, `name:agent`). Input and output values use token matching: `input.text:hello` can match `hello world`. Use `>`, `>=`, `<`, or `<=` after the colon for comparisons, and `AND`, `OR`, `NOT`, and parentheses to combine conditions. Quote values containing spaces or colons, as in `name:\"My agent\"`. Use dotted paths for metadata, as in `metadata.env:prod`.\n\n**Self-hosted LangSmith.** If your deployment uses the legacy query backend, use [legacy function-style filters](https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language), such as `eq(run_type, \"llm\")`. V2 filters return HTTP 501 on these deployments.\n\n`ai_search` cannot be combined with `sem_filter`. With full AI search enabled, `ai_search` translates natural language into query filters and time bounds and cannot be combined with explicit filter expressions. Otherwise, `ai_search` retains legacy semantic-only behavior. Use `sem_filter` for semantic-only matching combined with structured filters. AI search requires organization consent.\nWhen semantic matching is needed, `Accept: text/event-stream` is required; requests without it return 406. AI search is unavailable on deployments that route queries to the v1 backend and returns 501 there.\n\nSelf-hosted deployments require LangSmith `v0.16` or later.",
         "tags": [
           "runs"
         ],
@@ -47607,7 +48478,7 @@
     },
     "/api/v2/sandboxes/boxes/{name}/download-url": {
       "post": {
-        "description": "Generate a tokenized link that downloads a single file from a sandbox with no further authentication. This mints a token rather than creating an addressable resource, so it returns 200 with no Location header. The token pins the sandbox, the file path, the response content type and disposition, and the sandbox flags, so a link cannot be repointed at another file or served under a weaker policy. The file is always served with a Content-Security-Policy: a sandbox directive, plus a default-src holding every fetch to the file's own download host and a set of pre-approved third-party origins. csp_sandbox_flags may loosen the sandbox with allow-downloads, allow-forms, allow-modals, allow-orientation-lock, allow-pointer-lock, allow-popups, allow-presentation, allow-same-origin, allow-scripts, or allow-top-navigation-by-user-activation. Every file is served from its own host, derived from the sandbox and the path, so allow-same-origin gives a page localStorage and IndexedDB that no other file can read, and re-minting a link for the same file keeps them. csp_sandbox set to false drops the sandbox directive altogether, and csp_sandbox_flags must then be omitted. csp_source_bundles selects the third-party origins: cdnjs, google-fonts, jsdelivr, and unpkg are all allowed when the field is omitted, 'none' holds the file to its own host, and 'any' sends no default-src at all. Links never expire unless expires_in_seconds is set. The link is served from the sandbox service domain, not the API host.",
+        "description": "Copy a file out of a sandbox and generate a tokenized link that downloads that copy with no further authentication. The file is copied into LangSmith's blob storage when the link is generated, so the link always serves the file as it was then, keeps working while the sandbox is stopped, and never starts the sandbox; changing or deleting the file in the sandbox afterwards does not change the link. Files up to 512 MiB can be copied; a path that does not exist or names a directory answers 400. By default a link never expires: it and its copy last as long as the sandbox and are deleted with it. expires_in_seconds makes the link stop working sooner. This mints a token rather than creating an addressable resource, so it returns 200 with no Location header. The copy keeps the response content type and disposition and the sandbox flags, so a link cannot be repointed at another file or served under a weaker policy. The file is always served with a Content-Security-Policy: a sandbox directive, plus a default-src holding every fetch to the file's own download host and a set of pre-approved third-party origins. csp_sandbox_flags may loosen the sandbox with allow-downloads, allow-forms, allow-modals, allow-orientation-lock, allow-pointer-lock, allow-popups, allow-presentation, allow-same-origin, allow-scripts, or allow-top-navigation-by-user-activation. Every link to a sandbox's files is served from that sandbox's own host, so a page can load the sandbox's other linked files (a stylesheet, a script, an image) by their link paths (/<token>), and allow-same-origin gives the sandbox's pages localStorage and IndexedDB that no other sandbox's files can read. csp_sandbox set to false drops the sandbox directive altogether, and csp_sandbox_flags must then be omitted. csp_source_bundles selects the third-party origins: cdnjs, google-fonts, jsdelivr, and unpkg are all allowed when the field is omitted, 'none' holds the file to its own host, and 'any' sends no default-src at all. The link is served from the sandbox service domain, not the API host.",
         "tags": [
           "sandboxes"
         ],
@@ -50405,11 +51276,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "HOUR",
               "enum": [
                 "HOUR",
                 "RESOURCE"
               ],
+              "default": "HOUR",
               "title": "Granularity"
             }
           },
@@ -52883,7 +53754,6 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "START_TIME",
               "enum": [
                 "NAME",
                 "START_TIME",
@@ -52893,6 +53763,7 @@
                 "LATENCY_P99",
                 "FEEDBACK"
               ],
+              "default": "START_TIME",
               "title": "Sort By"
             }
           },
@@ -52902,11 +53773,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "desc",
               "enum": [
                 "asc",
                 "desc"
               ],
+              "default": "desc",
               "title": "Sort Order"
             }
           },
@@ -53561,9 +54432,110 @@
         }
       }
     },
+    "/api/v2/sessions/{session_id}/views": {
+      "get": {
+        "description": "Lists a project's saved views, newest first, a page at a time. Pass next_cursor from a response as cursor to get the next page; it is null on the last page. Returns 404 if the project is not in the workspace. Requires projects:read on the project.",
+        "tags": [
+          "tracer-sessions"
+        ],
+        "summary": "List saved views",
+        "operationId": "list_saved_views_v2",
+        "parameters": [
+          {
+            "description": "Project ID",
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "description": "Only views of this type: runs, threads or single_run. All types when omitted.",
+            "name": "type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "runs",
+                "threads",
+                "single_run"
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "description": "Views per page, 1 to 100. Defaults to 20.",
+            "name": "page_size",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "type": "integer",
+              "default": 20,
+              "minimum": 1,
+              "title": "Page Size"
+            }
+          },
+          {
+            "description": "next_cursor from the previous page. Omit for the first page.",
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListFilterViewsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid session_id, type, page_size or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permission to read the project",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/shared.ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "API Key": []
+          },
+          {
+            "Tenant ID": []
+          },
+          {
+            "Bearer Auth": []
+          }
+        ],
+        "x-public": true
+      }
+    },
     "/api/v2/threads/query": {
       "post": {
-        "description": "GET with body payload — no resources created. Returns the threads in a tracing project matching the query passed as the request payload.\nResults are filtered by the given time range and optional filters, with cursor-based pagination.\n\nOn deployments that support v2 filter syntax, use `trace_filter` to require a matching trace in the thread. It evaluates root-run fields (for example, `status:error`) and supported trace-wide aggregates. For example, `total_tokens:>100` uses the token total for that trace, not just its root run. Use `tree_filter` (for example, `run_type:tool`) to require a matching run anywhere in the thread. These filters can match in different traces within the same thread. Use `thread_filter` for conditions on the complete thread summary, such as `turn_count:>2`. All supplied filters must match.\nOn deployments that route queries to the legacy backend, v2 filter expressions return HTTP 501. Use [legacy function-style filters](https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language) instead and omit `trace_filter`, `tree_filter`, and `thread_filter`.\n\n`ai_search` cannot be combined with `sem_filter`. With full AI search enabled, `ai_search` translates natural language into query filters and time bounds and cannot be combined with explicit filter expressions. Otherwise, `ai_search` retains legacy semantic-only behavior. Use `sem_filter` for semantic-only matching combined with structured filters. AI search requires organization consent.\nWhen semantic matching is needed, `Accept: text/event-stream` is required; requests without it return 406. AI search is unavailable on deployments that route queries to the v1 backend and returns 501 there.\n\nSelf-hosted deployments require LangSmith `v0.16` or later.",
+        "description": "GET with body payload — no resources created. Returns the threads in a tracing project matching the query passed as the request payload.\nResults are filtered by the given time range and optional filters, with cursor-based pagination.\n\nUse `trace_filter` to require a matching trace in the thread. It evaluates root-run fields (for example, `status:error`) and supported trace-wide aggregates. For example, `total_tokens:>100` uses the token total for that trace, not just its root run. Use `tree_filter` (for example, `run_type:tool`) to require a matching run anywhere in the thread. These filters can match in different traces within the same thread. Use `thread_filter` for conditions on the complete thread summary, such as `turn_count:>2`. All supplied filters must match.\n\n**Self-hosted LangSmith.** If your deployment uses the legacy query backend, use [legacy function-style filters](https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language) in `filter` and omit `trace_filter`, `tree_filter`, and `thread_filter`. V2 filters return HTTP 501 on these deployments.\n\n`ai_search` cannot be combined with `sem_filter`. With full AI search enabled, `ai_search` translates natural language into query filters and time bounds and cannot be combined with explicit filter expressions. Otherwise, `ai_search` retains legacy semantic-only behavior. Use `sem_filter` for semantic-only matching combined with structured filters. AI search requires organization consent.\nWhen semantic matching is needed, `Accept: text/event-stream` is required; requests without it return 406. AI search is unavailable on deployments that route queries to the v1 backend and returns 501 there.\n\nSelf-hosted deployments require LangSmith `v0.16` or later.",
         "tags": [
           "threads"
         ],
@@ -53670,7 +54642,7 @@
     },
     "/api/v2/threads/stats": {
       "post": {
-        "description": "GET with body payload — no resources created. Returns aggregate statistics for threads in a tracing project.\nThe response includes the thread counts, run counts, latency percentiles, rates, token totals, and cost totals requested in `select`.\nSet `stride` to return the statistics as a time series in `buckets`.\n\nSelf-hosted deployments require LangSmith `v0.17` or later.",
+        "description": "GET with body payload — no resources created. Returns aggregate statistics for threads in a tracing project.\nThe response includes the thread counts, run counts, latency percentiles, rates, token totals, and cost totals requested in `select`.\nSet `stride` to return the statistics as a time series in `buckets`.\n\nUse `trace_filter` with v2 syntax. For example, `status:error` matches traces whose root run has an error.\n\n**Self-hosted LangSmith.** If your deployment uses the legacy query backend, use [legacy function-style filters](https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language) in the `filter` field. The equivalent filter is `eq(status, \"error\")`.\n\nSelf-hosted deployments require LangSmith `v0.17` or later.",
         "tags": [
           "threads"
         ],
@@ -54072,7 +55044,7 @@
             }
           },
           {
-            "description": "`filter` narrows which of the thread's traces are aggregated, using a LangSmith filter expression. For example: lt(start_time, \"2025-01-01T00:00:00Z\") or eq(trace_id, \"0190a1b2-c3d4-7ef0-a5b6-6ea3a82e9328\").\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`filter` narrows which of the thread's traces are aggregated, using a LangSmith filter expression. For example: start_time:<\"2025-01-01T00:00:00Z\" or trace_id:\"0190a1b2-c3d4-7ef0-a5b6-6ea3a82e9328\".\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "name": "filter",
             "in": "query",
             "schema": {
@@ -54262,7 +55234,7 @@
             }
           },
           {
-            "description": "`filter` narrows which traces are returned for this thread, using a LangSmith filter expression evaluated against each root trace run.\nFor example: eq(status, \"success\") or has(tags, \"production\").\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`filter` narrows which traces are returned for this thread, using a LangSmith filter expression evaluated against each root trace run.\nFor example: status:success or tags:production.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "name": "filter",
             "in": "query",
             "schema": {
@@ -54435,7 +55407,7 @@
     },
     "/api/v2/traces/query": {
       "post": {
-        "description": "GET with body payload — no resources created. Returns the traces matching the query passed as the request payload.\n\nReturns a paginated list of traces (root runs) for a single tracing project. Each item carries the trace's root run plus optional trace-wide aggregates (`total_tokens`, `total_cost`, `first_token_time`) under `trace_aggregates`, so clients never have to merge by `trace_id`.\n\nTraces are scanned within a `start_time` window: `min_start_time` defaults to 24 hours before the request, `max_start_time` defaults to the request time. Set either explicitly to widen or narrow the window.\n\nSupports filters (`trace_filter`, `tree_filter`), cursor pagination (`cursor`), and field projection (`selects`).\n\nUse `trace_filter` to match root-run fields and supported trace-wide aggregates. For example, `total_tokens:>100` uses the token total for the entire trace, not just the root run. Use `tree_filter` to require a matching run anywhere in the trace, including the root. If you supply both, both must match. On deployments that support v2 filter syntax, for example, use `status:error` in `trace_filter` and `run_type:tool` in `tree_filter` to find failed traces that contain a tool run.\nOn deployments that route queries to the legacy backend, v2 filter expressions return HTTP 501. Use [legacy function-style filters](https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language) instead.\n\n`ai_search` cannot be combined with `sem_filter`. With full AI search enabled, `ai_search` translates natural language into query filters and time bounds and cannot be combined with explicit filter expressions. Otherwise, `ai_search` retains legacy semantic-only behavior. Use `sem_filter` for semantic-only matching combined with structured filters. AI search requires organization consent.\nWhen semantic matching is needed, `Accept: text/event-stream` is required; requests without it return 406. AI search is unavailable on deployments that route queries to the v1 backend and returns 501 there.\n\nSelf-hosted deployments require LangSmith `v0.16` or later.",
+        "description": "GET with body payload — no resources created. Returns the traces matching the query passed as the request payload.\n\nReturns a paginated list of traces (root runs) for a single tracing project. Each item carries the trace's root run plus optional trace-wide aggregates (`total_tokens`, `total_cost`, `first_token_time`) under `trace_aggregates`, so clients never have to merge by `trace_id`.\n\nTraces are scanned within a `start_time` window: `min_start_time` defaults to 24 hours before the request, `max_start_time` defaults to the request time. Set either explicitly to widen or narrow the window.\n\nSupports filters (`trace_filter`, `tree_filter`), cursor pagination (`cursor`), and field projection (`selects`).\n\nUse `trace_filter` to match root-run fields and supported trace-wide aggregates. For example, `total_tokens:>100` uses the token total for the entire trace, not just the root run. Use `tree_filter` to require a matching run anywhere in the trace, including the root. If you supply both, both must match. For example, use `status:error` in `trace_filter` and `run_type:tool` in `tree_filter` to find failed traces that contain a tool run.\n\n**Self-hosted LangSmith.** If your deployment uses the legacy query backend, use [legacy function-style filters](https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language). V2 filters return HTTP 501 on these deployments.\n\n`ai_search` cannot be combined with `sem_filter`. With full AI search enabled, `ai_search` translates natural language into query filters and time bounds and cannot be combined with explicit filter expressions. Otherwise, `ai_search` retains legacy semantic-only behavior. Use `sem_filter` for semantic-only matching combined with structured filters. AI search requires organization consent.\nWhen semantic matching is needed, `Accept: text/event-stream` is required; requests without it return 406. AI search is unavailable on deployments that route queries to the v1 backend and returns 501 there.\n\nSelf-hosted deployments require LangSmith `v0.16` or later.",
         "tags": [
           "runs"
         ],
@@ -54634,7 +55606,7 @@
             }
           },
           {
-            "description": "`filter` narrows which runs within this trace are returned, using a LangSmith filter expression evaluated against each run. For example: `eq(run_type, \"llm\")` for LLM runs only, or `eq(status, \"error\")` for failed runs.\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`filter` narrows which runs within this trace are returned, using a LangSmith filter expression evaluated against each run. For example: `run_type:llm` for LLM runs only, or `status:error` for failed runs.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "name": "filter",
             "in": "query",
             "schema": {
@@ -54910,11 +55882,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "display_name",
               "enum": [
                 "display_name",
                 "created_at"
               ],
+              "default": "display_name",
               "title": "Sort By"
             }
           },
@@ -54924,11 +55896,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "asc",
               "enum": [
                 "asc",
                 "desc"
               ],
+              "default": "asc",
               "title": "Sort Order"
             }
           }
@@ -55912,11 +56884,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "FULL",
               "enum": [
                 "FULL",
                 "SUMMARY"
               ],
+              "default": "FULL",
               "title": "View"
             }
           }
@@ -56740,12 +57712,12 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "user",
               "enum": [
                 "user",
                 "tenant",
                 "workspace_admin"
               ],
+              "default": "user",
               "title": "Audience"
             }
           },
@@ -56755,12 +57727,12 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "updated_at",
               "enum": [
                 "created_at",
                 "updated_at",
                 "name"
               ],
+              "default": "updated_at",
               "title": "Sort By"
             }
           },
@@ -56770,11 +57742,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "desc",
               "enum": [
                 "asc",
                 "desc"
               ],
+              "default": "desc",
               "title": "Sort Order"
             }
           },
@@ -58300,13 +59272,13 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "cost",
               "enum": [
                 "cost",
                 "runs",
                 "last_used",
                 "first_used"
               ],
+              "default": "cost",
               "title": "Sort By"
             }
           },
@@ -58316,11 +59288,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "desc",
               "enum": [
                 "asc",
                 "desc"
               ],
+              "default": "desc",
               "title": "Sort Order"
             }
           }
@@ -58448,7 +59420,6 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "cost",
               "enum": [
                 "cost",
                 "runs",
@@ -58456,6 +59427,7 @@
                 "last_used",
                 "first_used"
               ],
+              "default": "cost",
               "title": "Sort By"
             }
           },
@@ -58465,11 +59437,11 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "desc",
               "enum": [
                 "asc",
                 "desc"
               ],
+              "default": "desc",
               "title": "Sort Order"
             }
           },
@@ -61059,6 +62031,17 @@
             "title": "Delegated From Function Id",
             "description": "Function whose access-delegation grant the call was made under, set when the delegating sandbox was one of its instances."
           },
+          "federated_workload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditLogFederatedWorkload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Workload that made the call with a token exchanged under a federation rule, with no user or API key."
+          },
           "duration_milliseconds": {
             "anyOf": [
               {
@@ -61161,6 +62144,17 @@
             ],
             "description": "Managed Tools MCP server the request reached."
           },
+          "workload_token_exchange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditLogWorkloadTokenExchange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A workload's token exchange under a federation rule. A refused one is written to the rule's organization alone."
+          },
           "agent_access_token": {
             "anyOf": [
               {
@@ -61209,6 +62203,27 @@
         "type": "object",
         "title": "AuditLogEnrichments",
         "description": "Non-indexed request metadata stored in the enrichments JSONB column."
+      },
+      "AuditLogFederatedWorkload": {
+        "properties": {
+          "federation_rule_id": {
+            "type": "string",
+            "title": "Federation Rule Id",
+            "description": "Workload identity federation rule it acted under."
+          },
+          "service_account_id": {
+            "type": "string",
+            "title": "Service Account Id",
+            "description": "Service account the rule lets it act as."
+          }
+        },
+        "type": "object",
+        "required": [
+          "federation_rule_id",
+          "service_account_id"
+        ],
+        "title": "AuditLogFederatedWorkload",
+        "description": "Workload that acted as a service account under a federation rule."
       },
       "AuditLogGateway": {
         "properties": {
@@ -61375,6 +62390,9 @@
           "create_oidc_integration",
           "update_oidc_integration",
           "delete_oidc_integration",
+          "create_federation_rule",
+          "update_federation_rule",
+          "delete_federation_rule",
           "create_oidc_sso_settings",
           "update_oidc_sso_settings",
           "delete_oidc_sso_settings",
@@ -61581,6 +62599,9 @@
           "create_resource_grant",
           "update_resource_grant",
           "delete_resource_grant",
+          "promote_org_resource",
+          "list_org_resources",
+          "remove_org_resource",
           "create_approval_rule",
           "update_approval_rule",
           "delete_approval_rule",
@@ -61630,10 +62651,12 @@
           "update_agent_auth_outbound_identity",
           "delete_agent_auth_outbound_identity",
           "issue_agent_auth_outbound_identity_token",
+          "exchange_agent_auth_outbound_identity_token",
           "update_agent_auth_settings",
           "resolve_agent_auth_agent",
           "create_agent_auth_app",
           "mint_agent_access_token",
+          "exchange_workload_token",
           "access_resource_with_oversight",
           "create_channel_subscription",
           "delete_channel_subscription",
@@ -62120,6 +63143,50 @@
         ],
         "title": "AuditLogUpstream",
         "description": "Server and tool a Managed Tools gateway routed a call to."
+      },
+      "AuditLogWorkloadTokenExchange": {
+        "properties": {
+          "federation_rule_id": {
+            "type": "string",
+            "title": "Federation Rule Id"
+          },
+          "service_account_id": {
+            "type": "string",
+            "title": "Service Account Id"
+          },
+          "issuer": {
+            "type": "string",
+            "title": "Issuer",
+            "description": "The rule's issuer."
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject",
+            "description": "The workload token's subject, once its signature checked out."
+          },
+          "refusal_reason": {
+            "type": "string",
+            "title": "Refusal Reason"
+          },
+          "jti": {
+            "type": "string",
+            "title": "Jti",
+            "description": "ID of the access token issued."
+          },
+          "exp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Exp"
+          }
+        },
+        "type": "object",
+        "required": [
+          "federation_rule_id",
+          "service_account_id",
+          "issuer"
+        ],
+        "title": "AuditLogWorkloadTokenExchange",
+        "description": "A workload's swap under a federation rule. Never either token."
       },
       "AuthProvider": {
         "type": "string",
@@ -63417,7 +64484,7 @@
               }
             ],
             "title": "Filter",
-            "description": "LangSmith filter expression that selects the runs to export. Accepts the function-style syntax, for example eq(run_type, \"llm\"), and, on LangSmith Cloud and self-hosted versions that support it, the v2 syntax, for example run_type:llm.\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax."
+            "description": "LangSmith filter expression that selects the runs to export. On LangSmith Cloud and supported self-hosted installations, use v2 syntax, for example run_type:llm. See https://docs.langchain.com/langsmith/filter-traces#query-syntax. On self-hosted installations without v2 export filters, use function-style syntax, for example eq(run_type, \"llm\"). See https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language."
           },
           "format": {
             "$ref": "#/components/schemas/BulkExportFormat",
@@ -63583,7 +64650,7 @@
               }
             ],
             "title": "Filter",
-            "description": "LangSmith filter expression that selects the runs to export. Accepts the function-style syntax, for example eq(run_type, \"llm\"), and, on LangSmith Cloud and self-hosted versions that support it, the v2 syntax, for example run_type:llm.\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax."
+            "description": "LangSmith filter expression that selects the runs to export. On LangSmith Cloud and supported self-hosted installations, use v2 syntax, for example run_type:llm. See https://docs.langchain.com/langsmith/filter-traces#query-syntax. On self-hosted installations without v2 export filters, use function-style syntax, for example eq(run_type, \"llm\"). See https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language."
           },
           "format": {
             "$ref": "#/components/schemas/BulkExportFormat",
@@ -63808,6 +64875,47 @@
             ],
             "title": "Aws Role Arn",
             "description": "AWS IAM role ARN that LangSmith assumes instead of using static credentials."
+          },
+          "gcp_workload_identity_provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^//iam\\.googleapis\\.com/projects/[^/]+/locations/[^/]+/workloadIdentityPools/[^/]+/providers/[^/]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gcp Workload Identity Provider",
+            "description": "Google Cloud Workload Identity Federation provider that trusts LangSmith's issuer, as //iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>. LangSmith exchanges a token signed as outbound_identity_id for a short-lived Google access token instead of using HMAC keys. The provider must allow the identity's audience. Requires outbound_identity_id, endpoint_url https://storage.googleapis.com, bucket_name and include_bucket_in_prefix=true; not combinable with credentials or aws_role_arn."
+          },
+          "gcp_service_account_email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 254,
+                "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*\\.gserviceaccount\\.com$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gcp Service Account Email",
+            "description": "Service account LangSmith impersonates after the workload identity exchange. Omit to use the federated principal's own access."
+          },
+          "outbound_identity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outbound Identity Id",
+            "description": "Outbound identity of this workspace that LangSmith signs tokens as for gcp_workload_identity_provider. Its subject, ws:<workspace id>:identity:<identity id>, is what the provider's attribute condition and IAM bindings should match. It must not be limited to agents."
           }
         },
         "type": "object",
@@ -63878,6 +64986,47 @@
             ],
             "title": "Aws Role Arn",
             "description": "AWS IAM role ARN that LangSmith assumes instead of using static credentials."
+          },
+          "gcp_workload_identity_provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^//iam\\.googleapis\\.com/projects/[^/]+/locations/[^/]+/workloadIdentityPools/[^/]+/providers/[^/]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gcp Workload Identity Provider",
+            "description": "Switch a GCS destination to LangSmith workload identity; see the destination config field of the same name."
+          },
+          "gcp_service_account_email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 254,
+                "pattern": "^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*\\.gserviceaccount\\.com$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gcp Service Account Email",
+            "description": "Service account to impersonate with gcp_workload_identity_provider."
+          },
+          "outbound_identity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outbound Identity Id",
+            "description": "Outbound identity to sign tokens as; required with gcp_workload_identity_provider."
           }
         },
         "type": "object",
@@ -70519,6 +71668,173 @@
         "title": "ExportAnnotationQueueRunsRequest",
         "description": "Export annotation queue runs request schema."
       },
+      "FederationRule": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "service_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Service Account Id"
+          },
+          "oidc_integration_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Oidc Integration Id"
+          },
+          "issuer": {
+            "type": "string",
+            "title": "Issuer",
+            "description": "The identity provider's issuer when the rule was created."
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject",
+            "description": "Exact subject, or a prefix when it ends in *."
+          },
+          "claims": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Claims",
+            "description": "Other top-level token claims the rule requires. Each must be a string claim with exactly this value."
+          },
+          "is_enabled": {
+            "type": "boolean",
+            "title": "Is Enabled"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "service_account_id",
+          "oidc_integration_id",
+          "issuer",
+          "display_name",
+          "subject",
+          "claims",
+          "is_enabled",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "FederationRule",
+        "description": "Tokens from this issuer, with this subject and claims, act as the service account."
+      },
+      "FederationRuleCreateRequest": {
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Display Name"
+          },
+          "oidc_integration_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Oidc Integration Id",
+            "description": "An identity provider registered by the organization."
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Subject"
+          },
+          "claims": {
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 512,
+              "minLength": 1
+            },
+            "propertyNames": {
+              "maxLength": 128,
+              "minLength": 1
+            },
+            "type": "object",
+            "maxProperties": 10,
+            "title": "Claims"
+          },
+          "is_enabled": {
+            "type": "boolean",
+            "title": "Is Enabled",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "display_name",
+          "oidc_integration_id",
+          "subject"
+        ],
+        "title": "FederationRuleCreateRequest",
+        "description": "A rule's issuer, subject and claims can't change after it is created."
+      },
+      "FederationRuleList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FederationRule"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "FederationRuleList"
+      },
+      "FederationRuleUpdateRequest": {
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Display Name"
+          },
+          "is_enabled": {
+            "type": "boolean",
+            "title": "Is Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "minProperties": 1,
+        "title": "FederationRuleUpdateRequest",
+        "description": "Rename a rule or switch it on or off. To change its issuer, subject or\nclaims, delete it and create a new one."
+      },
       "FeedbackCategory": {
         "properties": {
           "value": {
@@ -74035,6 +75351,18 @@
       },
       "ListAuditLogsOCSFResponse": {
         "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Cursor for the next page, to send back as cursor. Null after the last page."
+          },
           "cursor": {
             "anyOf": [
               {
@@ -74044,7 +75372,8 @@
                 "type": "null"
               }
             ],
-            "title": "Cursor"
+            "title": "Cursor",
+            "description": "Same value as next_cursor. The SDK pagers read this field, which lets them also page servers that return only cursor, so it stays."
           },
           "items": {
             "items": {
@@ -74056,6 +75385,7 @@
         },
         "type": "object",
         "required": [
+          "next_cursor",
           "cursor",
           "items"
         ],
@@ -83820,7 +85150,8 @@
         "properties": {
           "display_name": {
             "type": "string",
-            "title": "Display Name"
+            "title": "Display Name",
+            "description": "Name of the rule."
           },
           "session_id": {
             "anyOf": [
@@ -83832,11 +85163,13 @@
                 "type": "null"
               }
             ],
-            "title": "Session Id"
+            "title": "Session Id",
+            "description": "ID of the tracing project whose runs the rule processes. Set exactly one of session_id and dataset_id."
           },
           "is_enabled": {
             "type": "boolean",
             "title": "Is Enabled",
+            "description": "Whether the rule processes new runs. A disabled rule does nothing.",
             "default": true
           },
           "dataset_id": {
@@ -83849,11 +85182,13 @@
                 "type": "null"
               }
             ],
-            "title": "Dataset Id"
+            "title": "Dataset Id",
+            "description": "ID of the dataset whose experiment runs the rule processes. Set exactly one of session_id and dataset_id."
           },
           "sampling_rate": {
             "type": "number",
-            "title": "Sampling Rate"
+            "title": "Sampling Rate",
+            "description": "Fraction of matching runs the rule processes, from 0 to 1. 1 processes every matching run; 0 processes none."
           },
           "filter": {
             "anyOf": [
@@ -83864,7 +85199,8 @@
                 "type": "null"
               }
             ],
-            "title": "Filter"
+            "title": "Filter",
+            "description": "Run filter in the LangSmith filter query language, for example eq(is_root, true). Only runs that match are processed. Empty matches every run."
           },
           "trace_filter": {
             "anyOf": [
@@ -83875,7 +85211,8 @@
                 "type": "null"
               }
             ],
-            "title": "Trace Filter"
+            "title": "Trace Filter",
+            "description": "Filter applied to the root run of each run's trace. Only runs whose trace root matches are processed."
           },
           "tree_filter": {
             "anyOf": [
@@ -83886,7 +85223,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tree Filter"
+            "title": "Tree Filter",
+            "description": "Filter applied to the other runs in each run's trace. Only runs whose trace contains a matching run are processed."
           },
           "thread_filter": {
             "anyOf": [
@@ -83897,7 +85235,8 @@
                 "type": "null"
               }
             ],
-            "title": "Thread Filter"
+            "title": "Thread Filter",
+            "description": "Filter applied to threads. Only for rules with group_by set to thread_id or trajectory_id."
           },
           "backfill_from": {
             "anyOf": [
@@ -83909,11 +85248,13 @@
                 "type": "null"
               }
             ],
-            "title": "Backfill From"
+            "title": "Backfill From",
+            "description": "Start time (RFC 3339) of a one-time backfill over runs that already exist. Unset processes only runs that arrive after the rule is created. A backfill starts only when the rule is created."
           },
           "use_corrections_dataset": {
             "type": "boolean",
             "title": "Use Corrections Dataset",
+            "description": "Whether to store human corrections of the evaluator's feedback in a corrections dataset and use them as few-shot examples. Needs an LLM evaluator with a single feedback key.",
             "default": false
           },
           "num_few_shot_examples": {
@@ -83925,21 +85266,25 @@
                 "type": "null"
               }
             ],
-            "title": "Num Few Shot Examples"
+            "title": "Num Few Shot Examples",
+            "description": "How many examples from the corrections dataset to include in the evaluator prompt. Used with use_corrections_dataset."
           },
           "extend_only": {
             "type": "boolean",
             "title": "Extend Only",
+            "description": "Whether the rule upgrades matching traces to extended retention. With no evaluator or other action set, that is all it does.",
             "default": false
           },
           "is_tracing_disabled": {
             "type": "boolean",
             "title": "Is Tracing Disabled",
+            "description": "Whether to skip tracing the evaluator's own runs. Set to false to record each evaluation as a trace.",
             "default": true
           },
           "extend_evaluator_trace_retention": {
             "type": "boolean",
             "title": "Extend Evaluator Trace Retention",
+            "description": "Whether traces the evaluator scores upgrade to extended retention. Needs an evaluator; not allowed on dataset rules. On a project rule with an evaluator, omitting it turns it on.",
             "default": false
           },
           "extend_dataset_trace_retention": {
@@ -83951,7 +85296,8 @@
                 "type": "null"
               }
             ],
-            "title": "Extend Dataset Trace Retention"
+            "title": "Extend Dataset Trace Retention",
+            "description": "Whether traces the rule adds to a dataset upgrade to extended retention. Unset means false."
           },
           "extend_annotation_queue_trace_retention": {
             "anyOf": [
@@ -83962,7 +85308,8 @@
                 "type": "null"
               }
             ],
-            "title": "Extend Annotation Queue Trace Retention"
+            "title": "Extend Annotation Queue Trace Retention",
+            "description": "Whether traces the rule adds to an annotation queue upgrade to extended retention. Unset means true, or false on a transient rule."
           },
           "extend_webhook_trace_retention": {
             "anyOf": [
@@ -83973,11 +85320,13 @@
                 "type": "null"
               }
             ],
-            "title": "Extend Webhook Trace Retention"
+            "title": "Extend Webhook Trace Retention",
+            "description": "Whether traces the rule sends to a webhook upgrade to extended retention. Unset means false."
           },
           "transient": {
             "type": "boolean",
             "title": "Transient",
+            "description": "Whether the rule is a one-off backfill, deleted once it has processed the runs up to its creation time.",
             "default": false
           },
           "add_to_annotation_queue_id": {
@@ -83990,7 +85339,8 @@
                 "type": "null"
               }
             ],
-            "title": "Add To Annotation Queue Id"
+            "title": "Add To Annotation Queue Id",
+            "description": "ID of an annotation queue to add matching runs to."
           },
           "add_to_dataset_id": {
             "anyOf": [
@@ -84002,11 +85352,13 @@
                 "type": "null"
               }
             ],
-            "title": "Add To Dataset Id"
+            "title": "Add To Dataset Id",
+            "description": "ID of a dataset to add matching runs to as examples."
           },
           "add_to_dataset_prefer_correction": {
             "type": "boolean",
             "title": "Add To Dataset Prefer Correction",
+            "description": "Whether examples added to add_to_dataset_id use a run's corrected output when it has one. Needs add_to_dataset_id.",
             "default": false
           },
           "evaluators": {
@@ -84021,7 +85373,8 @@
                 "type": "null"
               }
             ],
-            "title": "Evaluators"
+            "title": "Evaluators",
+            "description": "An inline LLM-as-judge evaluator for the rule, as a list of one item with a structured key (prompt, model, schema, variable_mapping). A rule has at most one evaluator across evaluators, code_evaluators and evaluator_id."
           },
           "code_evaluators": {
             "anyOf": [
@@ -84035,7 +85388,8 @@
                 "type": "null"
               }
             ],
-            "title": "Code Evaluators"
+            "title": "Code Evaluators",
+            "description": "An inline code evaluator for the rule, as a list of one item with code and language (python or javascript)."
           },
           "evaluator_id": {
             "anyOf": [
@@ -84047,7 +85401,8 @@
                 "type": "null"
               }
             ],
-            "title": "Evaluator Id"
+            "title": "Evaluator Id",
+            "description": "ID of an existing evaluator to attach to the rule, instead of an inline evaluator."
           },
           "alerts": {
             "anyOf": [
@@ -84061,7 +85416,8 @@
                 "type": "null"
               }
             ],
-            "title": "Alerts"
+            "title": "Alerts",
+            "description": "No longer supported. A non-empty list is rejected."
           },
           "webhooks": {
             "anyOf": [
@@ -84075,7 +85431,8 @@
                 "type": "null"
               }
             ],
-            "title": "Webhooks"
+            "title": "Webhooks",
+            "description": "Webhooks to POST matching runs to, each with a url and optional headers."
           },
           "evaluator_version": {
             "anyOf": [
@@ -84086,16 +85443,19 @@
                 "type": "null"
               }
             ],
-            "title": "Evaluator Version"
+            "title": "Evaluator Version",
+            "description": "Version of the evaluator format. Ignored on create, where the server picks the version; on update, unset keeps the stored version."
           },
           "create_alignment_queue": {
             "type": "boolean",
             "title": "Create Alignment Queue",
+            "description": "Whether to create an annotation queue for aligning the evaluator with human judgments. Needs an LLM evaluator.",
             "default": false
           },
           "include_extended_stats": {
             "type": "boolean",
             "title": "Include Extended Stats",
+            "description": "Whether to give the evaluator and webhooks per-type token and cost details for each run. Not for thread or trajectory rules.",
             "default": false
           },
           "group_by": {
@@ -84111,7 +85471,8 @@
                 "type": "null"
               }
             ],
-            "title": "Group By"
+            "title": "Group By",
+            "description": "Process whole threads (thread_id) or agent trajectories (trajectory_id) instead of each run. Unset processes each run. Ignored on dataset rules."
           },
           "spend_limit": {
             "anyOf": [
@@ -84121,7 +85482,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Model spend cap for the rule's evaluator, with limit_usd and window (weekly)."
           },
           "tracer_session_issue_id": {
             "anyOf": [
@@ -84133,7 +85495,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tracer Session Issue Id"
+            "title": "Tracer Session Issue Id",
+            "description": "ID of an issue in the project that this rule's evaluator was created for. Records the evaluator on the issue. Needs session_id."
           }
         },
         "type": "object",
@@ -84725,7 +86088,8 @@
         "properties": {
           "display_name": {
             "type": "string",
-            "title": "Display Name"
+            "title": "Display Name",
+            "description": "Name of the rule."
           },
           "session_id": {
             "anyOf": [
@@ -84737,11 +86101,13 @@
                 "type": "null"
               }
             ],
-            "title": "Session Id"
+            "title": "Session Id",
+            "description": "ID of the tracing project whose runs the rule processes. Set exactly one of session_id and dataset_id."
           },
           "is_enabled": {
             "type": "boolean",
             "title": "Is Enabled",
+            "description": "Whether the rule processes new runs. A disabled rule does nothing.",
             "default": true
           },
           "dataset_id": {
@@ -84754,11 +86120,13 @@
                 "type": "null"
               }
             ],
-            "title": "Dataset Id"
+            "title": "Dataset Id",
+            "description": "ID of the dataset whose experiment runs the rule processes. Set exactly one of session_id and dataset_id."
           },
           "sampling_rate": {
             "type": "number",
-            "title": "Sampling Rate"
+            "title": "Sampling Rate",
+            "description": "Fraction of matching runs the rule processes, from 0 to 1. 1 processes every matching run; 0 processes none."
           },
           "filter": {
             "anyOf": [
@@ -84769,7 +86137,8 @@
                 "type": "null"
               }
             ],
-            "title": "Filter"
+            "title": "Filter",
+            "description": "Run filter in the LangSmith filter query language, for example eq(is_root, true). Only runs that match are processed. Empty matches every run."
           },
           "trace_filter": {
             "anyOf": [
@@ -84780,7 +86149,8 @@
                 "type": "null"
               }
             ],
-            "title": "Trace Filter"
+            "title": "Trace Filter",
+            "description": "Filter applied to the root run of each run's trace. Only runs whose trace root matches are processed."
           },
           "tree_filter": {
             "anyOf": [
@@ -84791,7 +86161,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tree Filter"
+            "title": "Tree Filter",
+            "description": "Filter applied to the other runs in each run's trace. Only runs whose trace contains a matching run are processed."
           },
           "thread_filter": {
             "anyOf": [
@@ -84802,7 +86173,8 @@
                 "type": "null"
               }
             ],
-            "title": "Thread Filter"
+            "title": "Thread Filter",
+            "description": "Filter applied to threads. Only for rules with group_by set to thread_id or trajectory_id."
           },
           "backfill_from": {
             "anyOf": [
@@ -84814,11 +86186,13 @@
                 "type": "null"
               }
             ],
-            "title": "Backfill From"
+            "title": "Backfill From",
+            "description": "Start time (RFC 3339) of a one-time backfill over runs that already exist. Unset processes only runs that arrive after the rule is created. A backfill starts only when the rule is created."
           },
           "use_corrections_dataset": {
             "type": "boolean",
             "title": "Use Corrections Dataset",
+            "description": "Whether to store human corrections of the evaluator's feedback in a corrections dataset and use them as few-shot examples. Needs an LLM evaluator with a single feedback key.",
             "default": false
           },
           "num_few_shot_examples": {
@@ -84830,11 +86204,13 @@
                 "type": "null"
               }
             ],
-            "title": "Num Few Shot Examples"
+            "title": "Num Few Shot Examples",
+            "description": "How many examples from the corrections dataset to include in the evaluator prompt. Used with use_corrections_dataset."
           },
           "extend_only": {
             "type": "boolean",
             "title": "Extend Only",
+            "description": "Whether the rule upgrades matching traces to extended retention. With no evaluator or other action set, that is all it does.",
             "default": false
           },
           "is_tracing_disabled": {
@@ -84868,7 +86244,8 @@
                 "type": "null"
               }
             ],
-            "title": "Extend Dataset Trace Retention"
+            "title": "Extend Dataset Trace Retention",
+            "description": "Whether traces the rule adds to a dataset upgrade to extended retention. Unset means false."
           },
           "extend_annotation_queue_trace_retention": {
             "anyOf": [
@@ -84879,7 +86256,8 @@
                 "type": "null"
               }
             ],
-            "title": "Extend Annotation Queue Trace Retention"
+            "title": "Extend Annotation Queue Trace Retention",
+            "description": "Whether traces the rule adds to an annotation queue upgrade to extended retention. Unset means true, or false on a transient rule."
           },
           "extend_webhook_trace_retention": {
             "anyOf": [
@@ -84890,11 +86268,13 @@
                 "type": "null"
               }
             ],
-            "title": "Extend Webhook Trace Retention"
+            "title": "Extend Webhook Trace Retention",
+            "description": "Whether traces the rule sends to a webhook upgrade to extended retention. Unset means false."
           },
           "transient": {
             "type": "boolean",
             "title": "Transient",
+            "description": "Whether the rule is a one-off backfill, deleted once it has processed the runs up to its creation time.",
             "default": false
           },
           "add_to_annotation_queue_id": {
@@ -84907,7 +86287,8 @@
                 "type": "null"
               }
             ],
-            "title": "Add To Annotation Queue Id"
+            "title": "Add To Annotation Queue Id",
+            "description": "ID of an annotation queue to add matching runs to."
           },
           "add_to_dataset_id": {
             "anyOf": [
@@ -84919,11 +86300,13 @@
                 "type": "null"
               }
             ],
-            "title": "Add To Dataset Id"
+            "title": "Add To Dataset Id",
+            "description": "ID of a dataset to add matching runs to as examples."
           },
           "add_to_dataset_prefer_correction": {
             "type": "boolean",
             "title": "Add To Dataset Prefer Correction",
+            "description": "Whether examples added to add_to_dataset_id use a run's corrected output when it has one. Needs add_to_dataset_id.",
             "default": false
           },
           "evaluators": {
@@ -84938,7 +86321,8 @@
                 "type": "null"
               }
             ],
-            "title": "Evaluators"
+            "title": "Evaluators",
+            "description": "An inline LLM-as-judge evaluator for the rule, as a list of one item with a structured key (prompt, model, schema, variable_mapping). A rule has at most one evaluator across evaluators, code_evaluators and evaluator_id."
           },
           "code_evaluators": {
             "anyOf": [
@@ -84952,7 +86336,8 @@
                 "type": "null"
               }
             ],
-            "title": "Code Evaluators"
+            "title": "Code Evaluators",
+            "description": "An inline code evaluator for the rule, as a list of one item with code and language (python or javascript)."
           },
           "evaluator_id": {
             "anyOf": [
@@ -84964,7 +86349,8 @@
                 "type": "null"
               }
             ],
-            "title": "Evaluator Id"
+            "title": "Evaluator Id",
+            "description": "ID of an existing evaluator to attach to the rule, instead of an inline evaluator."
           },
           "alerts": {
             "anyOf": [
@@ -84978,7 +86364,8 @@
                 "type": "null"
               }
             ],
-            "title": "Alerts"
+            "title": "Alerts",
+            "description": "No longer supported. A non-empty list is rejected."
           },
           "webhooks": {
             "anyOf": [
@@ -84992,7 +86379,8 @@
                 "type": "null"
               }
             ],
-            "title": "Webhooks"
+            "title": "Webhooks",
+            "description": "Webhooks to POST matching runs to, each with a url and optional headers."
           },
           "evaluator_version": {
             "anyOf": [
@@ -85003,16 +86391,19 @@
                 "type": "null"
               }
             ],
-            "title": "Evaluator Version"
+            "title": "Evaluator Version",
+            "description": "Version of the evaluator format. Ignored on create, where the server picks the version; on update, unset keeps the stored version."
           },
           "create_alignment_queue": {
             "type": "boolean",
             "title": "Create Alignment Queue",
+            "description": "Whether to create an annotation queue for aligning the evaluator with human judgments. Needs an LLM evaluator.",
             "default": false
           },
           "include_extended_stats": {
             "type": "boolean",
             "title": "Include Extended Stats",
+            "description": "Whether to give the evaluator and webhooks per-type token and cost details for each run. Not for thread or trajectory rules.",
             "default": false
           },
           "group_by": {
@@ -85028,7 +86419,8 @@
                 "type": "null"
               }
             ],
-            "title": "Group By"
+            "title": "Group By",
+            "description": "Process whole threads (thread_id) or agent trajectories (trajectory_id) instead of each run. Unset processes each run. Ignored on dataset rules."
           },
           "spend_limit": {
             "anyOf": [
@@ -85038,7 +86430,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Model spend cap for the rule's evaluator, with limit_usd and window (weekly)."
           }
         },
         "type": "object",
@@ -85052,7 +86445,8 @@
         "properties": {
           "display_name": {
             "type": "string",
-            "title": "Display Name"
+            "title": "Display Name",
+            "description": "Name of the rule."
           },
           "session_id": {
             "anyOf": [
@@ -85064,11 +86458,13 @@
                 "type": "null"
               }
             ],
-            "title": "Session Id"
+            "title": "Session Id",
+            "description": "ID of the tracing project whose runs the rule processes. Set exactly one of session_id and dataset_id."
           },
           "is_enabled": {
             "type": "boolean",
             "title": "Is Enabled",
+            "description": "Whether the rule processes new runs. A disabled rule does nothing.",
             "default": true
           },
           "dataset_id": {
@@ -85081,11 +86477,13 @@
                 "type": "null"
               }
             ],
-            "title": "Dataset Id"
+            "title": "Dataset Id",
+            "description": "ID of the dataset whose experiment runs the rule processes. Set exactly one of session_id and dataset_id."
           },
           "sampling_rate": {
             "type": "number",
-            "title": "Sampling Rate"
+            "title": "Sampling Rate",
+            "description": "Fraction of matching runs the rule processes, from 0 to 1. 1 processes every matching run; 0 processes none."
           },
           "filter": {
             "anyOf": [
@@ -85096,7 +86494,8 @@
                 "type": "null"
               }
             ],
-            "title": "Filter"
+            "title": "Filter",
+            "description": "Run filter in the LangSmith filter query language, for example eq(is_root, true). Only runs that match are processed. Empty matches every run."
           },
           "trace_filter": {
             "anyOf": [
@@ -85107,7 +86506,8 @@
                 "type": "null"
               }
             ],
-            "title": "Trace Filter"
+            "title": "Trace Filter",
+            "description": "Filter applied to the root run of each run's trace. Only runs whose trace root matches are processed."
           },
           "tree_filter": {
             "anyOf": [
@@ -85118,7 +86518,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tree Filter"
+            "title": "Tree Filter",
+            "description": "Filter applied to the other runs in each run's trace. Only runs whose trace contains a matching run are processed."
           },
           "thread_filter": {
             "anyOf": [
@@ -85129,7 +86530,8 @@
                 "type": "null"
               }
             ],
-            "title": "Thread Filter"
+            "title": "Thread Filter",
+            "description": "Filter applied to threads. Only for rules with group_by set to thread_id or trajectory_id."
           },
           "backfill_from": {
             "anyOf": [
@@ -85141,11 +86543,13 @@
                 "type": "null"
               }
             ],
-            "title": "Backfill From"
+            "title": "Backfill From",
+            "description": "Start time (RFC 3339) of a one-time backfill over runs that already exist. Unset processes only runs that arrive after the rule is created. A backfill starts only when the rule is created."
           },
           "use_corrections_dataset": {
             "type": "boolean",
             "title": "Use Corrections Dataset",
+            "description": "Whether to store human corrections of the evaluator's feedback in a corrections dataset and use them as few-shot examples. Needs an LLM evaluator with a single feedback key.",
             "default": false
           },
           "num_few_shot_examples": {
@@ -85157,21 +86561,25 @@
                 "type": "null"
               }
             ],
-            "title": "Num Few Shot Examples"
+            "title": "Num Few Shot Examples",
+            "description": "How many examples from the corrections dataset to include in the evaluator prompt. Used with use_corrections_dataset."
           },
           "extend_only": {
             "type": "boolean",
             "title": "Extend Only",
+            "description": "Whether the rule upgrades matching traces to extended retention. With no evaluator or other action set, that is all it does.",
             "default": false
           },
           "is_tracing_disabled": {
             "type": "boolean",
             "title": "Is Tracing Disabled",
+            "description": "Whether to skip tracing the evaluator's own runs. Set to false to record each evaluation as a trace.",
             "default": true
           },
           "extend_evaluator_trace_retention": {
             "type": "boolean",
             "title": "Extend Evaluator Trace Retention",
+            "description": "Whether traces the evaluator scores upgrade to extended retention. Needs an evaluator; not allowed on dataset rules. On a project rule with an evaluator, omitting it turns it on.",
             "default": false
           },
           "extend_dataset_trace_retention": {
@@ -85183,7 +86591,8 @@
                 "type": "null"
               }
             ],
-            "title": "Extend Dataset Trace Retention"
+            "title": "Extend Dataset Trace Retention",
+            "description": "Whether traces the rule adds to a dataset upgrade to extended retention. Unset means false."
           },
           "extend_annotation_queue_trace_retention": {
             "anyOf": [
@@ -85194,7 +86603,8 @@
                 "type": "null"
               }
             ],
-            "title": "Extend Annotation Queue Trace Retention"
+            "title": "Extend Annotation Queue Trace Retention",
+            "description": "Whether traces the rule adds to an annotation queue upgrade to extended retention. Unset means true, or false on a transient rule."
           },
           "extend_webhook_trace_retention": {
             "anyOf": [
@@ -85205,11 +86615,13 @@
                 "type": "null"
               }
             ],
-            "title": "Extend Webhook Trace Retention"
+            "title": "Extend Webhook Trace Retention",
+            "description": "Whether traces the rule sends to a webhook upgrade to extended retention. Unset means false."
           },
           "transient": {
             "type": "boolean",
             "title": "Transient",
+            "description": "Whether the rule is a one-off backfill, deleted once it has processed the runs up to its creation time.",
             "default": false
           },
           "add_to_annotation_queue_id": {
@@ -85222,7 +86634,8 @@
                 "type": "null"
               }
             ],
-            "title": "Add To Annotation Queue Id"
+            "title": "Add To Annotation Queue Id",
+            "description": "ID of an annotation queue to add matching runs to."
           },
           "add_to_dataset_id": {
             "anyOf": [
@@ -85234,11 +86647,13 @@
                 "type": "null"
               }
             ],
-            "title": "Add To Dataset Id"
+            "title": "Add To Dataset Id",
+            "description": "ID of a dataset to add matching runs to as examples."
           },
           "add_to_dataset_prefer_correction": {
             "type": "boolean",
             "title": "Add To Dataset Prefer Correction",
+            "description": "Whether examples added to add_to_dataset_id use a run's corrected output when it has one. Needs add_to_dataset_id.",
             "default": false
           },
           "evaluators": {
@@ -85253,7 +86668,8 @@
                 "type": "null"
               }
             ],
-            "title": "Evaluators"
+            "title": "Evaluators",
+            "description": "An inline LLM-as-judge evaluator for the rule, as a list of one item with a structured key (prompt, model, schema, variable_mapping). A rule has at most one evaluator across evaluators, code_evaluators and evaluator_id."
           },
           "code_evaluators": {
             "anyOf": [
@@ -85267,7 +86683,8 @@
                 "type": "null"
               }
             ],
-            "title": "Code Evaluators"
+            "title": "Code Evaluators",
+            "description": "An inline code evaluator for the rule, as a list of one item with code and language (python or javascript)."
           },
           "evaluator_id": {
             "anyOf": [
@@ -85279,7 +86696,8 @@
                 "type": "null"
               }
             ],
-            "title": "Evaluator Id"
+            "title": "Evaluator Id",
+            "description": "ID of an existing evaluator to attach to the rule, instead of an inline evaluator."
           },
           "alerts": {
             "anyOf": [
@@ -85293,7 +86711,8 @@
                 "type": "null"
               }
             ],
-            "title": "Alerts"
+            "title": "Alerts",
+            "description": "No longer supported. A non-empty list is rejected."
           },
           "webhooks": {
             "anyOf": [
@@ -85307,7 +86726,8 @@
                 "type": "null"
               }
             ],
-            "title": "Webhooks"
+            "title": "Webhooks",
+            "description": "Webhooks to POST matching runs to, each with a url and optional headers."
           },
           "evaluator_version": {
             "anyOf": [
@@ -85318,16 +86738,19 @@
                 "type": "null"
               }
             ],
-            "title": "Evaluator Version"
+            "title": "Evaluator Version",
+            "description": "Version of the evaluator format. Ignored on create, where the server picks the version; on update, unset keeps the stored version."
           },
           "create_alignment_queue": {
             "type": "boolean",
             "title": "Create Alignment Queue",
+            "description": "Whether to create an annotation queue for aligning the evaluator with human judgments. Needs an LLM evaluator.",
             "default": false
           },
           "include_extended_stats": {
             "type": "boolean",
             "title": "Include Extended Stats",
+            "description": "Whether to give the evaluator and webhooks per-type token and cost details for each run. Not for thread or trajectory rules.",
             "default": false
           },
           "group_by": {
@@ -85343,7 +86766,8 @@
                 "type": "null"
               }
             ],
-            "title": "Group By"
+            "title": "Group By",
+            "description": "Process whole threads (thread_id) or agent trajectories (trajectory_id) instead of each run. Unset processes each run. Ignored on dataset rules."
           },
           "spend_limit": {
             "anyOf": [
@@ -85353,7 +86777,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Model spend cap for the rule's evaluator, with limit_usd and window (weekly)."
           },
           "tracer_session_issue_id": {
             "anyOf": [
@@ -85365,7 +86790,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tracer Session Issue Id"
+            "title": "Tracer Session Issue Id",
+            "description": "ID of an issue in the project that this rule's evaluator was created for. Records the evaluator on the issue. Needs session_id."
           },
           "test_inputs": {
             "anyOf": [
@@ -93544,6 +94970,60 @@
         ],
         "title": "_SSOEmailLookupRequest"
       },
+      "ListFilterViewsResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "description": "Saved views on this page, newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilterView"
+            }
+          },
+          "next_cursor": {
+            "description": "Cursor for the next page; null on the last page.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ListPlaygroundSettingsResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "description": "Playground settings in ascending creation order, as the v1 list returns them.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaygroundSettingsResponse"
+            }
+          },
+          "next_cursor": {
+            "description": "Cursor for the next page, or null on the last page.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "addresses.ResolveResponse": {
         "type": "object",
         "required": [
@@ -97608,6 +99088,14 @@
             "description": "ProjectID is the customer project that hosts the data plane.",
             "type": "string"
           },
+          "image_registry": {
+            "description": "ImageRegistry is an Artifact Registry Docker repository in gcp_project_id\nthat LangSmith copies its images into, for the data plane to pull them\nfrom. The customer creates it. With byoiam_enabled, the customer also\ncreates the langsmith-image-mirror service account and gives it\nroles/artifactregistry.writer on the repository; otherwise LangSmith\ngrants that. LangSmith never deletes images from it. Until a rollout\nfirst copies the images, the data plane pulls them from LangSmith's\nregistry. Omit it to always pull from LangSmith's registry.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/data_planes.DataPlaneImageRegistry"
+              }
+            ]
+          },
           "mtu_bytes": {
             "description": "MTUBytes is the VPC network's MTU, 1300 to 8896, for example 1440 to match\na peered network or interconnect. Defaults to GCP's 1460.",
             "type": "integer"
@@ -97870,6 +99358,23 @@
           }
         }
       },
+      "data_planes.DataPlaneImageRegistry": {
+        "type": "object",
+        "required": [
+          "location",
+          "repository_id"
+        ],
+        "properties": {
+          "location": {
+            "description": "Location is the repository's location, such as us-central1.",
+            "type": "string"
+          },
+          "repository_id": {
+            "description": "RepositoryID is the repository's ID: 1 to 63 lowercase letters, digits or hyphens, starting with a letter and ending with a letter or digit.",
+            "type": "string"
+          }
+        }
+      },
       "data_planes.DataPlaneIngressSettings": {
         "type": "object",
         "properties": {
@@ -98119,6 +99624,14 @@
           },
           "id": {
             "type": "string"
+          },
+          "image_registry": {
+            "description": "ImageRegistry is the customer's repository a GCP data plane pulls LangSmith's images from. Omitted when it pulls them from LangSmith's registry.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/data_planes.DataPlaneImageRegistry"
+              }
+            ]
           },
           "ingress": {
             "$ref": "#/components/schemas/data_planes.DataPlaneIngressSettings"
@@ -100928,6 +102441,671 @@
           }
         }
       },
+      "listing.BotocoreS3Config": {
+        "type": "object",
+        "required": [
+          "addressing_style",
+          "payload_signing_enabled",
+          "us_east_1_regional_endpoint",
+          "use_accelerate_endpoint"
+        ],
+        "properties": {
+          "addressing_style": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "virtual",
+                  "path"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload_signing_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "us_east_1_regional_endpoint": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "regional",
+                  "legacy"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "use_accelerate_endpoint": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "listing.BulkExport": {
+        "type": "object",
+        "required": [
+          "all_experiments",
+          "bulk_export_destination_id",
+          "compression",
+          "created_at",
+          "end_time",
+          "export_fields",
+          "filter",
+          "finished_at",
+          "format",
+          "format_version",
+          "id",
+          "interval_hours",
+          "is_rollup_disabled",
+          "session_id",
+          "source_bulk_export_id",
+          "start_time",
+          "status",
+          "tenant_id",
+          "updated_at"
+        ],
+        "properties": {
+          "all_experiments": {
+            "type": "boolean"
+          },
+          "bulk_export_destination_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "compression": {
+            "type": "string",
+            "enum": [
+              "none",
+              "gzip",
+              "snappy",
+              "zstandard"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "export_fields": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "Parquet"
+            ]
+          },
+          "format_version": {
+            "type": "string",
+            "enum": [
+              "v1",
+              "v2_beta"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "interval_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_rollup_disabled": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_bulk_export_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Cancelled",
+              "Completed",
+              "Created",
+              "IntervalScheduled",
+              "Failed",
+              "TimedOut",
+              "Running"
+            ]
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "listing.BulkExportDestination": {
+        "type": "object",
+        "required": [
+          "config",
+          "created_at",
+          "credentials_keys",
+          "destination_type",
+          "display_name",
+          "id",
+          "tenant_id",
+          "updated_at"
+        ],
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/listing.S3Config"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credentials_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "destination_type": {
+            "type": "string",
+            "enum": [
+              "s3"
+            ]
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "listing.BulkExportRun": {
+        "type": "object",
+        "required": [
+          "bulk_export_id",
+          "created_at",
+          "end_time",
+          "errors",
+          "finished_at",
+          "id",
+          "metadata",
+          "retry_number",
+          "session_id",
+          "start_time",
+          "status",
+          "updated_at"
+        ],
+        "properties": {
+          "bulk_export_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/listing.RunMetadata"
+          },
+          "retry_number": {
+            "type": "integer"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Cancelled",
+              "Completed",
+              "Created",
+              "Failed",
+              "TimedOut",
+              "Running"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "listing.ListBulkExportDestinationsResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "description": "Destinations on this page, newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/listing.BulkExportDestination"
+            }
+          },
+          "next_cursor": {
+            "description": "The cursor for the next page, or null after the last page.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "listing.ListBulkExportRunsResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "description": "Runs on this page, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/listing.BulkExportRun"
+            }
+          },
+          "next_cursor": {
+            "description": "The cursor for the next page, or null after the last page.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "listing.ListBulkExportsResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "description": "Bulk exports on this page, newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/listing.BulkExport"
+            }
+          },
+          "next_cursor": {
+            "description": "The cursor for the next page, or null after the last page.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "listing.PendingUpload": {
+        "type": "object",
+        "required": [
+          "file_path",
+          "rows_count",
+          "target_cursor"
+        ],
+        "properties": {
+          "file_path": {
+            "type": "string"
+          },
+          "rows_count": {
+            "type": "integer"
+          },
+          "target_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "listing.RunMetadata": {
+        "type": "object",
+        "required": [
+          "execution_backend",
+          "prefix",
+          "result"
+        ],
+        "properties": {
+          "end_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "execution_backend": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "clickhouse",
+                  "smithdb"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/listing.RunProgress"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_time": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "listing.RunProgress": {
+        "type": "object",
+        "required": [
+          "export_path",
+          "exported_files",
+          "latest_cursor",
+          "pending_upload",
+          "rows_written"
+        ],
+        "properties": {
+          "export_path": {
+            "type": "string"
+          },
+          "exported_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "latest_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending_upload": {
+            "anyOf": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/listing.PendingUpload"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows_written": {
+            "type": "integer"
+          }
+        }
+      },
+      "listing.S3Config": {
+        "type": "object",
+        "required": [
+          "aws_role_arn",
+          "bucket_name",
+          "config_kwargs_s3",
+          "endpoint_url",
+          "include_bucket_in_prefix",
+          "prefix",
+          "region",
+          "s3_additional_kwargs"
+        ],
+        "properties": {
+          "aws_role_arn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bucket_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "config_kwargs_s3": {
+            "anyOf": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/listing.BotocoreS3Config"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endpoint_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "include_bucket_in_prefix": {
+            "type": "boolean"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "s3_additional_kwargs": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "mcp_vendors.ArcadeAccountOrg": {
         "type": "object",
         "properties": {
@@ -101653,6 +103831,10 @@
             "type": "integer"
           },
           "id_token": {
+            "type": "string"
+          },
+          "issued_token_type": {
+            "description": "IssuedTokenType is set for the token-exchange grant (RFC 8693 §2.2.1).",
             "type": "string"
           },
           "refresh_expires_at": {
@@ -102457,9 +104639,9 @@
             "example": "eyJ2IjoxLCJhIjoicnVucy5xdWVyeSIsImsiOiJwYXNzIiwiYiI6InNkYiIsInQiOiJsdChjdXJzb3IsICcyMDI1LTEyLTEyIDE5OjAzOjI4LjQ4MTI1NTAxOWIxM2YyJykifQ"
           },
           "filter": {
-            "description": "`filter` narrows results to runs matching this LangSmith filter expression, evaluated against each individual run.\nFor example: and(eq(run_type, \"llm\"), gt(latency, 5)) or eq(status, \"error\").\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`filter` narrows results to runs matching this LangSmith filter expression, evaluated against each individual run.\nFor example: run_type:llm AND latency:>5 or status:error.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "type": "string",
-            "example": "and(eq(run_type, \"llm\"), gt(latency, 5))"
+            "example": "run_type:llm AND latency:>5"
           },
           "has_error": {
             "description": "`has_error` filters to runs that errored (true) or completed without error (false).",
@@ -102489,7 +104671,7 @@
             "example": true
           },
           "max_feedback_modified_at": {
-            "description": "`max_feedback_modified_at` is the exclusive upper bound (RFC3339) on feedback `modified_at`, applied to the feedback conditions in `filter`, `trace_filter`, or `tree_filter` (for example eq(feedback_key, \"correctness\")).\nRequires at least one feedback condition. Runs must still fall within the `start_time` window.",
+            "description": "`max_feedback_modified_at` is the exclusive upper bound (RFC3339) on feedback `modified_at`, applied to the feedback conditions in `filter`, `trace_filter`, or `tree_filter` (for example feedback.correctness:*).\nRequires at least one feedback condition. Runs must still fall within the `start_time` window.",
             "type": "string",
             "format": "date-time",
             "example": "2024-12-31T23:59:59Z"
@@ -102501,7 +104683,7 @@
             "example": "2024-12-31T23:59:59Z"
           },
           "min_feedback_modified_at": {
-            "description": "`min_feedback_modified_at` is the inclusive lower bound (RFC3339) on feedback `modified_at`, applied to the feedback conditions in `filter`, `trace_filter`, or `tree_filter` (for example eq(feedback_key, \"correctness\")).\nRequires at least one feedback condition. Runs must still fall within the `start_time` window.",
+            "description": "`min_feedback_modified_at` is the inclusive lower bound (RFC3339) on feedback `modified_at`, applied to the feedback conditions in `filter`, `trace_filter`, or `tree_filter` (for example feedback.correctness:*).\nRequires at least one feedback condition. Runs must still fall within the `start_time` window.",
             "type": "string",
             "format": "date-time",
             "example": "2024-01-01T00:00:00Z"
@@ -102581,9 +104763,9 @@
             "minLength": 1
           },
           "trace_filter": {
-            "description": "`trace_filter` narrows results to runs whose root trace matches this LangSmith filter expression.\nUse this to filter by properties of the trace's root run — for example eq(status, \"success\") to include only traces that completed without error.\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`trace_filter` narrows results to runs whose root trace matches this LangSmith filter expression.\nUse this to filter by properties of the trace's root run — for example status:success to include only traces that completed without error.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "type": "string",
-            "example": "eq(status, \"success\")"
+            "example": "status:success"
           },
           "trace_id": {
             "description": "`trace_id` optionally limits results to runs belonging to this trace UUID.",
@@ -102592,9 +104774,9 @@
             "example": "f47ac10b-58cc-4372-a567-0e02b2c3d479"
           },
           "tree_filter": {
-            "description": "`tree_filter` narrows results to runs that belong to a trace containing at least one run matching this LangSmith filter expression anywhere in the run tree (not just the root).\nUse this to find runs inside traces that involved a specific tool, tag, or model — for example has(tags, \"production\") or eq(name, \"my_tool\").\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`tree_filter` narrows results to runs that belong to a trace containing at least one run matching this LangSmith filter expression anywhere in the run tree (not just the root).\nUse this to find runs inside traces that involved a specific tool, tag, or model — for example tags:production or name:my_tool.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "type": "string",
-            "example": "has(tags, \"production\")"
+            "example": "tags:production"
           }
         }
       },
@@ -102656,7 +104838,7 @@
             "type": "string"
           },
           "max_feedback_modified_at": {
-            "description": "`max_feedback_modified_at` is the exclusive upper bound (RFC3339) on feedback `modified_at`, applied to the feedback conditions in `trace_filter` or `tree_filter` (for example eq(feedback_key, \"correctness\")).\nRequires at least one feedback condition. Root runs must still fall within the `start_time` window.",
+            "description": "`max_feedback_modified_at` is the exclusive upper bound (RFC3339) on feedback `modified_at`, applied to the feedback conditions in `trace_filter` or `tree_filter` (for example feedback.correctness:*).\nRequires at least one feedback condition. Root runs must still fall within the `start_time` window.",
             "type": "string",
             "format": "date-time",
             "example": "2024-12-31T23:59:59Z"
@@ -102668,7 +104850,7 @@
             "example": "2024-12-31T23:59:59Z"
           },
           "min_feedback_modified_at": {
-            "description": "`min_feedback_modified_at` is the inclusive lower bound (RFC3339) on feedback `modified_at`, applied to the feedback conditions in `trace_filter` or `tree_filter` (for example eq(feedback_key, \"correctness\")).\nRequires at least one feedback condition. Root runs must still fall within the `start_time` window.",
+            "description": "`min_feedback_modified_at` is the inclusive lower bound (RFC3339) on feedback `modified_at`, applied to the feedback conditions in `trace_filter` or `tree_filter` (for example feedback.correctness:*).\nRequires at least one feedback condition. Root runs must still fall within the `start_time` window.",
             "type": "string",
             "format": "date-time",
             "example": "2024-01-01T00:00:00Z"
@@ -102716,9 +104898,9 @@
             "minLength": 1
           },
           "trace_filter": {
-            "description": "`trace_filter` narrows results to traces whose root run matches this LangSmith filter expression. This filter targets root runs only — `is_root = true` is implied.\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`trace_filter` narrows results to traces whose root run matches this LangSmith filter expression. This filter targets root runs only — `is_root = true` is implied.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "type": "string",
-            "example": "eq(status, \"error\")"
+            "example": "status:error"
           },
           "trace_ids": {
             "description": "`trace_ids` is an optional fast-path restriction to a known set of trace UUIDs. Equivalent in result to including each UUID in a `trace_filter`, but more efficient at scale.",
@@ -102731,7 +104913,7 @@
           "tree_filter": {
             "description": "`tree_filter` narrows results to traces containing at least one run anywhere in the run tree (root or descendant) that matches this LangSmith filter expression.",
             "type": "string",
-            "example": "has(tags, \"production\")"
+            "example": "tags:production"
           }
         }
       },
@@ -104233,9 +106415,9 @@
             "maxLength": 65536
           },
           "filter": {
-            "description": "Filter narrows which completed root runs count toward a user, using a LangSmith filter expression evaluated\nagainst each root run; users with no matching root run are not returned. For example: eq(status, \"error\").\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "Filter narrows which completed root runs count toward a user, using a LangSmith filter expression evaluated\nagainst each root run; users with no matching root run are not returned. For example: status:error.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "type": "string",
-            "example": "eq(status, \"error\")"
+            "example": "status:error"
           },
           "max_start_time": {
             "description": "MaxStartTime is an exclusive upper bound on root start time; defaults to the current time on the first page. Continuation preserves the original window.",
@@ -105976,7 +108158,7 @@
             }
           },
           "expires_in_seconds": {
-            "description": "ExpiresInSeconds is optional; a link with no expiry never expires.",
+            "description": "ExpiresInSeconds is optional; omitted, the link works for as long as the sandbox exists.",
             "type": "integer"
           },
           "path": {
@@ -108469,17 +110651,17 @@
           "thread_filter": {
             "description": "`thread_filter` narrows eligible threads using a LangSmith filter expression evaluated against the complete thread summary.",
             "type": "string",
-            "example": "gte(turn_count, 3)"
+            "example": "turn_count:>=3"
           },
           "trace_filter": {
             "description": "`trace_filter` narrows eligible threads to those containing a trace whose root run matches this LangSmith filter expression.",
             "type": "string",
-            "example": "eq(status, \"error\")"
+            "example": "status:error"
           },
           "tree_filter": {
             "description": "`tree_filter` narrows eligible threads to those containing a matching run anywhere in a trace tree.",
             "type": "string",
-            "example": "has(tags, \"production\")"
+            "example": "tags:production"
           }
         }
       },
@@ -108627,7 +110809,7 @@
             "type": "string"
           },
           "filter": {
-            "description": "`filter` narrows which threads are returned, using a LangSmith filter expression evaluated against each thread's root run.\nFor example: has(tags, \"production\") or eq(status, \"error\").\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`filter` narrows which threads are returned, using a LangSmith filter expression evaluated against each thread's root run.\nFor example: tags:production or status:error.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "type": "string"
           },
           "max_start_time": {
@@ -108661,19 +110843,19 @@
             "minLength": 1
           },
           "thread_filter": {
-            "description": "`thread_filter` narrows results using a LangSmith filter expression evaluated against each complete thread summary.\nSelf-hosted deployments require LangSmith v0.17 or later; unsupported deployments return 501.\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`thread_filter` narrows results using a LangSmith filter expression evaluated against each complete thread summary.\nSelf-hosted deployments require LangSmith v0.17 or later; unsupported deployments return 501.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "type": "string",
-            "example": "gte(turn_count, 3)"
+            "example": "turn_count:>=3"
           },
           "trace_filter": {
-            "description": "`trace_filter` narrows results to threads containing at least one trace whose root run matches this LangSmith filter expression.\nTrace-level aggregate fields are evaluated using the complete trace summary.\nSelf-hosted deployments require LangSmith v0.17 or later; unsupported deployments return 501.\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`trace_filter` narrows results to threads containing at least one trace whose root run matches this LangSmith filter expression.\nTrace-level aggregate fields are evaluated using the complete trace summary.\nSelf-hosted deployments require LangSmith v0.17 or later; unsupported deployments return 501.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "type": "string",
-            "example": "eq(status, \"error\")"
+            "example": "status:error"
           },
           "tree_filter": {
-            "description": "`tree_filter` narrows results to threads containing at least one trace with a matching run anywhere in its run tree.\nSelf-hosted deployments require LangSmith v0.17 or later; unsupported deployments return 501.\nSee https://docs.langchain.com/langsmith/trace-query-syntax#filter-query-language for syntax.",
+            "description": "`tree_filter` narrows results to threads containing at least one trace with a matching run anywhere in its run tree.\nSelf-hosted deployments require LangSmith v0.17 or later; unsupported deployments return 501.\nSee https://docs.langchain.com/langsmith/filter-traces#query-syntax for syntax.",
             "type": "string",
-            "example": "has(tags, \"production\")"
+            "example": "tags:production"
           }
         }
       },
