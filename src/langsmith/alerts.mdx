@@ -1,7 +1,7 @@
 ---
 title: Alerts in LangSmith
 sidebarTitle: Alerts
-description: Get notified when run count, errors, cost, latency, or feedback scores in LangSmith cross a threshold you set.
+description: Receive an alert when errors, latency, cost, run count, or feedback scores in LangSmith cross a threshold or change from the previous day or week.
 ---
 
 <Note>
@@ -17,7 +17,9 @@ Effective observability in LLM applications requires proactive detection of fail
 
 An alert is scoped to one [environment](/langsmith/agent-environments#select-an-environment) of one [agent](/langsmith/agent-registry#agent), so each environment you monitor needs its own alert. Alerting on production behavior therefore does not require a filter that excludes test traffic because the environment already excludes it.
 
-Alerts created from the LLM Gateway or the **Evaluators** page are the exception. Gateway alerts watch all traffic routed through the gateway, and evaluator alerts watch the runs of the workspace's evaluators, instead of an agent environment. For more information on gateway alerts, see [Alert on gateway traffic](/langsmith/llm-gateway-monitoring#alert-on-gateway-traffic).
+<Note>
+Alerts created from the [LLM Gateway](/langsmith/llm-gateway) or the [**Evaluators**](/langsmith/evaluators) page are the exception. Gateway alerts watch all traffic routed through the gateway, and evaluator alerts watch the runs of the workspace's evaluators, instead of an agent environment. For more information on gateway alerts, see [Alert on gateway traffic](/langsmith/llm-gateway-monitoring#alert-on-gateway-traffic).
+</Note>
 
 Follow these steps to configure an alert in the UI, or, where available, ask [Engine](/langsmith/ask-engine#set-up-alerts-follow-ups-and-scheduled-reports) to create and manage alerts in LangSmith or Slack.
 
@@ -32,7 +34,7 @@ You can create an alert from any of the following places in the [UI](https://smi
 
 ## Step 2: Select metric type
 
-LangSmith provides threshold-based alerting on the following metrics:
+Choose a metric to monitor:
 
 | Metric type | Description | Use case |
 | --- | --- | --- |
@@ -44,32 +46,52 @@ LangSmith provides threshold-based alerting on the following metrics:
 
 For **Run Count**, **Errors**, and **Latency**, use the filter builder under **Filtered On** to narrow which runs the metric counts. Stack conditions on fields such as **Run Type**, **Tag**, and **Error**. For example, you can scope an error alert to runs where **Run Type** is `llm`, **Tag** is `support_agent`, and **Error** matches `RateLimitExceeded`. An **Errors** alert already counts only runs with status `error`, so its **Status** filter is locked.
 
-Alert filters combine conditions with AND only. For the filter syntax that alert rules accept through the API, refer to [Alert filters](/langsmith/trace-query-syntax#alert-filters).
+Alert filters combine conditions with `AND` only. For the filter syntax that alert rules accept through the API, refer to [Alert filters](/langsmith/trace-query-syntax#alert-filters).
 
 <Tip>
-To alert on online evaluator results, the [`langchain-agent-monitoring`](https://github.com/langchain-ai/langchain-skills/tree/main/skills/langchain-agent-monitoring) skill helps your coding agent turn evaluator feedback into **Feedback Score** alerts. To install it, see [LangSmith skills](/langsmith/skills).
+To alert on [online evaluator](/langsmith/online-evaluations-llm-as-judge) results, the [`langchain-agent-monitoring`](https://github.com/langchain-ai/langchain-skills/tree/main/skills/langchain-agent-monitoring) skill helps your coding agent turn evaluator feedback into **Feedback Score** alerts. To install it, see [LangSmith skills](/langsmith/skills).
 </Tip>
 
 ## Step 3: Define alert conditions
 
-Under **Alert When**, the condition reads as a sentence that the metric you chose in Step 2 shapes. For example, a **Latency** alert reads "The average trace latency is `>=` 60 seconds in the last 5 minutes."
+Select **Threshold** to compare the metric with a fixed value, or **Change** to compare it with the same window yesterday or last week.
 
-Every condition has the same three inputs:
+### Set a fixed threshold
 
-- **Comparison operator**: `>=`, `>`, `<=`, or `<`.
-- **Threshold**: The value that triggers the alert.
-- **Window**: The number of most recent minutes the metric is calculated over, from 1 to 60. The default is 5.
+A threshold alert fires when a metric crosses a fixed value. To define the condition, set these inputs:
 
-The metric sets how values are aggregated over the window, so you do not choose an aggregation method for most metrics. **Run Count**, **Errors**, and **Cost** use a total, and **Latency** and **Feedback Score** use an average. Two metrics add an input:
+- **Comparison operator**: Choose `>=`, `>`, `<=`, or `<`.
+- **Threshold**: Enter the value that triggers the alert.
+- **Window**: Enter the number of minutes to evaluate, from 1 to 60. The default is 5.
+
+### Set a percentage change
+
+A change alert compares a metric with its value over the same time window yesterday or last week. Use it when the expected value varies by time of day or day of week. To define the condition, set these inputs:
+
+- **Window**: Enter the number of minutes to evaluate, from 1 to 1,440.
+- **Percentage and direction**: Enter a percentage above 0 and choose **higher** or **lower**. For **lower**, enter a percentage below 100.
+- **Compare with**: Choose **yesterday** or **last week**. The default is **last week**.
+
+For example, alert when the error rate over the last 15 minutes is 50% higher than in the same window last week.
+
+The **Collecting history** banner shows when a new change alert can first fire. It also appears when an edit restarts history collection, such as changing the filter or switching from **yesterday** to **last week**. Renaming the alert or changing its notification settings does not restart history collection.
+
+<Note>
+LangSmith evaluates alerts when new runs arrive. A change alert for a drop in traffic cannot fire if runs stop completely.
+</Note>
+
+### Review the metric and preview
+
+The selected metric determines how LangSmith aggregates values over the window. **Run Count**, **Errors**, and **Cost** use a total, and **Latency** and **Feedback Score** use an average. Two metrics add an input:
 
 - **Errors**: Choose **Count** to alert on the number of errored runs, or **Percent** to alert on errored runs as a percentage of all runs.
 - **Feedback Score**: Choose the feedback key to average.
 
-You can preview alert behavior over a historical time window to understand how many data points, and which ones, would have triggered an alert at a chosen threshold (indicated in red). For example, setting an average latency threshold of 60 seconds for a project lets you visualize potential alerts, as shown in the following screenshot.
+The preview shows how the condition would evaluate against historical data. For change alerts, it shows the comparison data and the line at which the alert would fire. The following threshold example uses an average latency of 60 seconds.
 
 <div style={{ textAlign: 'center' }}>
 
-![Alert Metrics](/langsmith/images/alert-preview.png)
+![Threshold alert preview for average latency](/langsmith/images/alert-preview.png)
 
 </div>
 
@@ -85,9 +107,9 @@ An alert sends a notification each time its condition is met. Under **Notificati
     The native Slack notification type is available on LangSmith Cloud and on self-hosted deployments with a [configured Slack app](/langsmith/self-host-slack). If your self-hosted deployment does not support that connection, use the [webhook Slack recipe](#example-recipes) in the **Webhook** tab.
     </Note>
 
-    **Prerequisites**
+    ### Prerequisites
 
-    - A Slack workspace connected to your LangSmith organization. If you have not connected one yet, LangSmith will prompt you to do so inline when you configure this notification type.
+    To receive notifications, connect a Slack workspace to your LangSmith organization. If no workspace is connected, LangSmith prompts you to connect one during setup.
 
     ### 1. Configure the Slack notification
 
@@ -107,8 +129,15 @@ An alert sends a notification each time its condition is met. Under **Notificati
     When an alert triggers, LangSmith posts a structured Slack message that includes:
 
     - **Headline**: The alert name and your LangSmith workspace name.
-    - **Detail line**: The metric attribute, triggered value, comparison operator, configured threshold, aggregation method, and time window — for example: `Total Cost: $12.50 ≥ $5.00 · avg · 30 min`.
+    - **Detail line**: The observed metric value and time window, with a comparison to the fixed threshold or the earlier window. Change alerts report the observed percentage change, not the percentage set in the rule.
     - **Action buttons**: **View Alert** (links to the alert preview in LangSmith) and **View Runs** (links to the filtered runs that triggered the alert).
+
+    Example detail lines:
+
+    - Threshold alert: Run Count was **35** in the last 30 minutes, above the alert threshold of 32.
+    - Change alert: Run Count was **10** in the last 60 minutes, 75% below the same window last week.
+
+    If the comparison value is zero or negative, a change alert uses threshold wording instead of reporting a percentage change.
   </Tab>
   <Tab title="PagerDuty">
     Configure PagerDuty as a notification channel using PagerDuty's [Events API v2](https://developer.pagerduty.com/docs/events-api-v2-overview). This integration allows critical LLM application issues to trigger PagerDuty incidents, enabling rapid response through your established incident management workflow.
@@ -274,7 +303,7 @@ An alert sends a notification each time its condition is met. Under **Notificati
         - `alert_rule_id`: A UUID to identify the LangSmith alert. This can be used as a de-duplication key in the webhook service.
         - `alert_rule_name`: The name of the alert rule.
         - `alert_rule_description`: The description of the alert rule (empty string if none set).
-        - `alert_rule_type`: The type of alert (as of 04/01/2025 all alerts are of type `threshold`).
+        - `alert_rule_type`: The type of alert: `threshold` or `change`.
         - `alert_rule_attribute`: The metric the alert rule tracks: `run_count`, `total_cost`, `error_count`, `feedback_score`, `latency`, or `run_latency`.
         - `alert_rule_url`: A direct link to the alert rule in LangSmith.
         - `runs_url`: A direct link to the runs that triggered the alert in LangSmith.
