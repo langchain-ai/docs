@@ -34,11 +34,11 @@ from deepagents.backends import CompositeBackend, StoreBackend
 from deepagents.backends.langsmith import LangSmithSandbox
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langgraph.runtime import Runtime
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
 # :remove-start:
 if not _LIVE_SANDBOX:
-    SandboxClient = _LocalSandboxClient  # noqa: N806
+    Sandboxes = _LocalSandboxClient  # noqa: N806
     LangSmithSandbox = _local_langsmith_sandbox  # noqa: N806
 # :remove-end:
 
@@ -92,8 +92,8 @@ class SandboxSyncMiddleware(AgentMiddleware):
                 )
 
 
-client = SandboxClient()
-ls_sandbox = client.create_sandbox()
+sandboxes = Sandboxes()
+ls_sandbox = sandboxes.create_sandbox()
 sandbox_backend = LangSmithSandbox(sandbox=ls_sandbox)
 
 backend = CompositeBackend(
@@ -154,6 +154,6 @@ if __name__ == "__main__":
         print("✓ deepagents-production-sandbox-sync-py validated")
     finally:
         if _LIVE_SANDBOX:
-            client.delete_sandbox(ls_sandbox.name)
+            sandboxes.delete_sandbox(ls_sandbox.name)
         _tmpdir.cleanup()
 # :remove-end:

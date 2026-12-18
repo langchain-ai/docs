@@ -26,9 +26,9 @@ val project = client.sessions().list(
 val runs = client.runs().queryV2(
     RunQueryV2Params.builder()
         .addProjectId(project.id())
-        .filter("eq(name, \"RetrieveDocs\")")
-        .traceFilter("and(eq(feedback_key, \"user_score\"), eq(feedback_score, 1))")
-        .treeFilter("eq(name, \"ExpandQuery\")")
+        .filter("name:RetrieveDocs")
+        .traceFilter("feedback.user_score.score:1")
+        .treeFilter("name:ExpandQuery")
         .build()
 ).items()
 // :remove-start:

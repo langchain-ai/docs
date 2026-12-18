@@ -17,6 +17,6 @@ curl -X POST "https://api.smith.langchain.com/api/v2/threads/query" \
     "project_id": $pid,
     "min_start_time": $min,
     "max_start_time": $max,
-    "filter": "eq(status, \"error\")"
+    "filter": "status:error"
   }')"
 # :snippet-end:

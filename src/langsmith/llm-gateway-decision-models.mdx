@@ -1,6 +1,6 @@
 ---
 title: Decision models
-description: Call TypeSafe and OpenAI decision models through the LangSmith LLM Gateway using the System One API or the OpenAI Decisions API.
+description: Call TypeSafe, OpenAI, and Gemini decision APIs through the LangSmith LLM Gateway.
 ---
 
 Decision models classify or score text and return structured answers instead of generated chat messages. Call them through the [LLM Gateway](/langsmith/llm-gateway). Each model uses its own API:
@@ -9,8 +9,9 @@ Decision models classify or score text and return structured answers instead of 
 |-------|-----|----------|-------------|
 | [TypeSafe (Jev)](#use-typesafe-jev) | System One | `/v1/systemone` | `TYPESAFE_API_KEY` provider secret |
 | [OpenAI decision models](#use-openai-decision-models) | OpenAI Decisions | `/openai/v1/decisions` | `OPENAI_API_KEY` provider secret |
+| [Gemini Decisions](#use-gemini-decisions) | Gemini Decisions | `/gemini/v1beta/decisions` | `GOOGLE_API_KEY` provider secret |
 
-Both models require a workspace-scoped LangSmith API key and the matching workspace [provider secret](/langsmith/llm-gateway-provider-authentication#add-a-provider-key). For key types, permissions, and the header each client sends, see [Authenticate to the LLM Gateway](/langsmith/llm-gateway-authentication). Set your LangSmith API key before you run the examples on this page:
+These endpoints require a workspace-scoped LangSmith API key and the matching workspace [provider secret](/langsmith/llm-gateway-provider-authentication#add-a-provider-key). For key types, permissions, and the header each client sends, see [Authenticate to the LLM Gateway](/langsmith/llm-gateway-authentication). Set your LangSmith API key before you run the examples on this page:
 
 ```bash
 export LANGSMITH_API_KEY="<your-api-key>"
@@ -26,7 +27,7 @@ TypeSafe (Jev) uses the System One API. Pass the text to evaluate in `state` and
 - **`choice`**: Classifies the state into one of the supplied options.
 - **`score`**: Scores the state against a rubric.
 
-The response contains `answers` keyed by question name rather than a chat message. Streaming is not supported.
+The System One response contains `answers` keyed by question name rather than a chat message. Streaming is not supported.
 
 The `typesafe/` prefix routes the request through your workspace's TypeSafe provider secret. Pass your LangSmith API key, not your TypeSafe API key, as the SDK's `api_key` or `apiKey`. Use the gateway base URL without `/v1` for the SDKs:
 
@@ -51,7 +52,7 @@ client = TypeSafeClient(
 
 response = client.system_one(
     state="Hello!",
-    model="typesafe/jev-1.13.0",
+    model="typesafe/jev-1.14.0",
     questions={
         "is_helpful": Noul(
             instructions="Does this explain what an LLM gateway does?"
@@ -79,11 +80,77 @@ const client = new TypeSafeClient({
 
 const response = await client.systemOne({
   state: "Hello!",
-  model: "typesafe/jev-1.13.0",
+  model: "typesafe/jev-1.14.0",
   questions: {
     is_helpful: noul("Does this explain what an LLM gateway does?"),
   },
 });
+```
+
+</Tab>
+<Tab title="LangChain (Python)">
+
+Install `langchain-typesafe` to call the gateway with `TypeSafeClassifier`. This example requires Python 3.11 or later.
+
+```bash
+pip install "langchain-typesafe>=0.1.0"
+```
+
+```python
+import os
+
+from langchain_core.decisions import Noul
+from langchain_typesafe import TypeSafeClassifier
+
+classifier = TypeSafeClassifier(
+    api_key=os.environ["LANGSMITH_API_KEY"],
+    base_url="https://gateway.smith.langchain.com",
+    model="typesafe/jev-1.14.0",
+)
+
+response = classifier.invoke(
+    {
+        "state": "Hello!",
+        "questions": {
+            "is_helpful": Noul(
+                instructions="Does this explain what an LLM gateway does?"
+            ),
+        },
+    }
+)
+print(response.nouls["is_helpful"].noul)
+```
+
+`TypeSafeClassifier` groups answers by type. Use `response.nouls` to read `noul` answers by question name.
+
+</Tab>
+<Tab title="LangChain (TypeScript)">
+
+Install `@langchain/typesafe` to call the gateway with `TypeSafeClassifier`. This example requires Node.js 20 or later.
+
+```bash
+npm install @langchain/typesafe @langchain/core
+```
+
+```typescript
+import { TypeSafeClassifier } from "@langchain/typesafe";
+
+const classifier = new TypeSafeClassifier({
+  apiKey: process.env.LANGSMITH_API_KEY,
+  baseUrl: "https://gateway.smith.langchain.com",
+  model: "typesafe/jev-1.14.0",
+});
+
+const response = await classifier.invoke({
+  state: "Hello!",
+  questions: {
+    is_helpful: {
+      type: "noul",
+      instructions: "Does this explain what an LLM gateway does?",
+    },
+  },
+});
+console.log(response.nouls.is_helpful.noul);
 ```
 
 </Tab>
@@ -95,7 +162,7 @@ curl https://gateway.smith.langchain.com/v1/systemone \
     -H "Content-Type: application/json" \
     -d '{
       "state": "Hello!",
-      "model": "typesafe/jev-1.13.0",
+      "model": "typesafe/jev-1.14.0",
       "questions": {
         "is_helpful": {
           "type": "noul",
@@ -107,6 +174,8 @@ curl https://gateway.smith.langchain.com/v1/systemone \
 
 </Tab>
 </Tabs>
+
+To call a System One model that another server hosts, such as OpenRouter or your own server, save a TypeSafe-compatible [model configuration](/langsmith/llm-gateway-model-configurations). Then set `model` to `custom/<name>` in a `/v1/systemone` request. The gateway sends the configuration's model name to the configured base URL with the API key secret that the configuration names. For example base URLs, see [Connect to a compatible decision model provider](/langsmith/compatible-decision-model-provider).
 
 ## Use OpenAI decision models
 
@@ -159,6 +228,10 @@ The gateway preserves the native request and response format:
 ```
 
 Gateway [access](/langsmith/llm-gateway-model-access-policies), [rate-limit](/langsmith/llm-gateway-rate-limit-policies), and [budget policies](/langsmith/llm-gateway-spend-policies) apply to Decisions requests, and token usage counts toward spend caps. The gateway traces each request to LangSmith with the request as input and the answers and token usage as output.
+
+## Use Gemini Decisions
+
+Send Gemini Decisions requests to `POST /gemini/v1beta/decisions`. The gateway forwards requests using your workspace's `GOOGLE_API_KEY` secret and returns Google's response and status code unchanged. The gateway does not trace these requests in LangSmith or count their tokens toward usage. It does not enforce gateway policies on this endpoint, including model access, rate limit, spend, and [data policies](/langsmith/llm-gateway-data-policy).
 
 ## See also
 

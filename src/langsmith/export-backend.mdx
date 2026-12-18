@@ -1,80 +1,151 @@
 ---
 title: Export LangSmith telemetry to your observability backend
-sidebarTitle: Export LangSmith telemetry to your observability backend
-description: Collect logs, metrics, and traces from a self-hosted LangSmith deployment on Kubernetes and export them to your observability collector or backend.
+sidebarTitle: Export telemetry
+description: Collect metrics, logs, and traces from self-hosted LangSmith on Kubernetes and send them to your monitoring backend with OpenTelemetry.
 ---
 
-<Warning>
-**This section is only applicable for Kubernetes deployments.**
-</Warning>
+Self-hosted LangSmith services expose [metrics](#metrics), write [logs](#logs), and optionally send [traces](#traces) to a collector. Use your Kubernetes monitoring stack to retain this data, build dashboards, and set alerts. To check instance health without a collector, use [built-in observability](/langsmith/self-host-instance-health).
 
-Self-Hosted LangSmith instances produce telemetry data in the form of logs, metrics and traces. This section will show you how to access and export that data to an observability collector or backend.
+<Note>
+This page covers telemetry about LangSmith's own services. To trace your own application with OpenTelemetry, see [Trace with OpenTelemetry](/langsmith/trace-with-opentelemetry).
+</Note>
 
-This section assumes that you have monitoring infrastructure set up already, or you will set up this infrastructure and want to know how to configure LangSmith to collect data from it.
+## Configure your collector
 
-Infrastructure refers to:
+The examples use the [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/configuration/) Contrib distribution. They assume a Helm release and namespace both named `langsmith`. Replace those names to match your installation. Keep metrics endpoints and collector listeners private.
 
-* Collectors, such as [OpenTelemetry](https://opentelemetry.io/docs/collector/), [FluentBit](https://docs.fluentbit.io/manual) or [Prometheus](https://prometheus.io/).
-* Observability backends, such as [Datadog](https://www.datadoghq.com/) or the [Grafana](https://grafana.com/) ecosystem.
+To collect the signals you need:
 
-## Logs
+1. Run one gateway collector to scrape metrics and receive traces. Multiple replicas that scrape the same targets produce duplicate samples.
+2. If you collect container logs, run a collector on each node as a DaemonSet. Skip this step if your cluster already forwards container logs with [Fluent Bit](https://docs.fluentbit.io/manual/pipeline/inputs/tail), [Datadog](https://docs.datadoghq.com/containers/kubernetes/log/?tab=datadogoperator), or another agent.
+3. Merge the relevant examples below into each collector's configuration, not your LangSmith Helm values. Add this exporter to each collector and replace the endpoint with your backend's OTLP HTTP base URL. Configure authentication as your backend requires.
 
-For a reference setup, see the [OTel collector example](/langsmith/langsmith-collector#logs).
+```yaml
+exporters:
+  otlp_http:
+    endpoint: https://example.com:4318
+```
 
-All services that are part of the LangSmith self-hosted deployment write logs to their node's filesystem and to stdout. In order to access these logs, you need to set up your collector to read from either the filesystem or stdout. Most popular collectors support reading logs from filesystems.
-
-* **OpenTelemetry**: [File Log Receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver)
-* **FluentBit**: [Tail Input](https://docs.fluentbit.io/manual/pipeline/inputs/tail)
-* **Datadog**: [Kubernetes Log Collection](https://docs.datadoghq.com/containers/kubernetes/log/?tab=datadogoperator)
+Older collectors may require `otlphttp` and `filelog` instead of `otlp_http` and `file_log`. Use the same names in `service.pipelines` as in `exporters` and `receivers`. If you combine examples, merge the `receivers` and `service.pipelines` keys rather than replacing them.
 
 ## Metrics
 
-For a reference setup, see the [OTel collector example](/langsmith/langsmith-collector#metrics).
+LangSmith services expose Prometheus metrics at `/metrics`. Scrape each pod behind the Kubernetes Service so you collect samples from every replica. The table lists the default Service names and ports for the example release.
 
-### LangSmith services
+| Component | Service | Port |
+| --- | --- | --- |
+| Backend | `langsmith-backend` | `1984` |
+| Platform backend | `langsmith-platform-backend` | `1986` |
+| Playground | `langsmith-playground` | `1988` |
+| Standalone host backend | `langsmith-host-backend` | `1985` |
+| In-cluster ClickHouse | `langsmith-clickhouse` | `9363` |
 
-The following LangSmith services expose metrics at an endpoint, in the Prometheus metrics format. The frontend does not currently expose metrics.
+When `hostBackend.topology` is `unified` (the default), the host backend Service routes to the backend pods. The `drop` rule below skips those duplicate targets. With `cluster`, the job scrapes the separate host backend pods.
 
-* **Backend**: `http://<langsmith_release_name>-backend.<namespace>.svc.cluster.local:1984/metrics`
-* **Platform Backend**: `http://<langsmith_release_name>-platform-backend.<namespace>.svc.cluster.local:1986/metrics`
-* **Playground**: `http://<langsmith_release_name>-playground.<namespace>.svc.cluster.local:1988/metrics`
-* **(LangSmith Control Plane only) Host Backend**: `http://<langsmith_release_name>-host-backend.<namespace>.svc.cluster.local:1985/metrics`
+Grant the gateway's service account `get`, `list`, and `watch` permissions on pods, Services, and EndpointSlices in the LangSmith namespace. Add this configuration to the gateway. If you already run Prometheus, use only the `scrape_configs` section in your Prometheus configuration.
 
-You can use a [Prometheus](https://prometheus.io/docs/prometheus/latest/getting_started/#configure-prometheus-to-monitor-the-sample-targets) or [OpenTelemetry](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/prometheusreceiver) collector to scrape the endpoints, and export metrics to the backend of your choice.
+```yaml
+receivers:
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: langsmith-services
+          metrics_path: /metrics
+          scrape_interval: 15s
+          kubernetes_sd_configs:
+            - role: endpointslice
+              namespaces:
+                names: [langsmith]
+          relabel_configs:
+            - source_labels: [__meta_kubernetes_service_name]
+              regex: 'langsmith-(backend|platform-backend|playground|host-backend|clickhouse)'
+              action: keep
+            - source_labels: [__meta_kubernetes_endpointslice_port_name]
+              regex: 'backend|platform|playground|host-backend|metrics'
+              action: keep
+            - source_labels: [__meta_kubernetes_service_name, __meta_kubernetes_pod_label_app_kubernetes_io_component]
+              regex: 'langsmith-host-backend;langsmith-backend'
+              action: drop
+            - source_labels: [__meta_kubernetes_namespace]
+              target_label: namespace
+            - source_labels: [__meta_kubernetes_service_name]
+              target_label: service
+            - source_labels: [__meta_kubernetes_pod_name]
+              target_label: pod
+service:
+  pipelines:
+    metrics:
+      receivers: [prometheus]
+      exporters: [otlp_http]
+```
 
-### Sandbox hosts
+Check that each expected pod appears as a healthy scrape target. Use the names on `/metrics` when you query your backend. The [telemetry metrics reference](/langsmith/self-host-telemetry-metrics) lists names LangSmith reports to LangChain, which can differ from local names.
 
-For tabbed SmithDB and Sandbox dashboards, see [Monitor self-hosted LangSmith with Datadog or Grafana](/langsmith/self-host-observability-dashboards). The guide covers component collection settings, deployment filters, platform coverage, and compatibility.
+### Collect additional metrics
 
-### Frontend Nginx
+The scrape job covers only the Services in the table. Configure other targets separately:
 
-The frontend service exposes its Nginx metrics at the following endpoint: `langsmith-frontend.langsmith.svc.cluster.local:80/nginx_status`. You can either scrape them yourself, or bring up a [Prometheus Nginx exporter](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus-nginx-exporter).
+- **SmithDB and ingestion workers**: Follow [Configure SmithDB observability](/langsmith/self-host-smithdb-observability#metrics) for component ports and pod annotations.
+- **Automation rules**: The backend already exposes queue depth. For worker metrics, enable the [queue metrics endpoint](/langsmith/self-host-run-rules-metrics) and scrape the worker pods directly.
+- **Sandbox hosts**: Use the collection examples for the [Datadog and Grafana dashboards](/langsmith/self-host-observability-dashboards).
+- **PostgreSQL and Redis**: Use Prometheus exporters for in-cluster [PostgreSQL](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus-postgres-exporter) and [Redis](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus-redis-exporter). For external databases, use your provider's monitoring tools.
+- **Frontend**: The default NGINX configuration allows access to `/nginx_status` only from localhost. Run an [NGINX exporter](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus-nginx-exporter) in the frontend pod rather than scraping the frontend Service.
 
-<Warning>
-**The following sections apply for in-cluster databases only. If you are using external databases, you will need to configure exposing and fetching metrics.**
-</Warning>
+## Logs
 
-### Postgres + Redis
+Kubernetes writes container output to log files on each node. To collect new entries, mount the node's `/var/log/pods` directory read-only at the same path in the DaemonSet. Run the collector in a separate namespace so it does not ingest its own logs.
 
-If you are using in-cluster Postgres/Redis instances, you can use a Prometheus exporter to expose metrics from your instance. You can deploy a [Postgres exporter](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus-postgres-exporter) and/or [Redis exporter](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus-redis-exporter).
+This [file log receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/receiver/filelogreceiver) reads all pods in the `langsmith` namespace. Narrow the file pattern if other applications share the namespace.
 
-### Clickhouse
+```yaml
+receivers:
+  file_log:
+    include: [/var/log/pods/langsmith_*/*/*.log]
+    include_file_path: true
+    start_at: end
+    operators:
+      - type: container
+service:
+  pipelines:
+    logs:
+      receivers: [file_log]
+      exporters: [otlp_http]
+```
 
-The in-cluster Clickhouse is configured to expose metrics without the need for an exporter. You can use your collector to scrape metrics at `http://<langsmith_release_name>-clickhouse.<namespace>.svc.cluster.local:9363/metrics`
+Check for a new log entry in your backend after the collector starts. If logs are missing from one node, check that a collector pod runs there and can read the mounted files.
 
 ## Traces
 
-For a reference setup, see the [OTel collector example](/langsmith/langsmith-collector#traces).
+Service tracing is off by default. Enable the OpenTelemetry Protocol (OTLP) receiver on the gateway before you update LangSmith. Use gRPC to collect traces from all services because [SmithDB](/langsmith/self-host-smithdb-observability#logs-and-traces) supports only gRPC.
 
-The LangSmith Backend, Platform Backend, Playground and LangSmith Queue deployments have been instrumented to emit [Otel](https://opentelemetry.io/docs/concepts/signals/traces/) traces. Tracing is toggled off by default, and can be enabled for all LangSmith services with the following in your `langsmith_config.yaml` (or equivalent) file:
+Add this configuration to the gateway and expose port `4317` through its internal Kubernetes Service:
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlp_http]
+```
+
+To receive logs over OTLP as well, add a `logs` pipeline on the gateway with `receivers: [otlp]` and `exporters: [otlp_http]`.
+
+Merge the following into your **LangSmith Helm values**. Replace `<collector-service>` and `<namespace>` with the gateway Service name and namespace. This example uses plaintext gRPC inside the cluster. If your receiver uses TLS, keep the default `useTls: true`.
 
 ```yaml
 config:
   observability:
     tracing:
       enabled: true
-      endpoint: "<your_collector_endpoint>"
-      useTls: true # / false
-      env: "ls_self_hosted" # This value will be set as an "env" attribute in your spans
-      exporter: "http" # must be either http or grpc
+      endpoint: "<collector-service>.<namespace>.svc.cluster.local:4317"
+      useTls: false
+      env: "ls_self_hosted"
+      exporter: "grpc"
 ```
+
+[Apply your Helm values](/langsmith/self-host-upgrades), then open a project in LangSmith. Check your backend for new service spans. If none arrive, check that the protocol, port, and TLS settings match the gateway receiver.
