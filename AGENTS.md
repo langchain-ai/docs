@@ -248,12 +248,12 @@ Six tabs, all files flat in `src/langsmith/`:
 
 | Tab | Groups |
 |-----|--------|
-| Overview | Hosting, Agent Registry |
+| Overview | Hosting, Agent Registry, Policies, Additional resources |
 | Account | Billing & usage |
 | Cloud | Network, Reference |
 | BYOC | No groups |
-| Self-hosted | Get started by cloud provider, Deploy with Terraform (AWS, GCP, Azure), Install an instance (Additional features → Enable Sandboxes), Configure an instance, Connect external services, Platform auth & access control, SmithDB, Manage an instance, Self-hosted observability, Hybrid, Scripts, Reference |
-| Govern | Organization (Workspace setup), Users & access control, Auditing, Data & compliance, Additional resources (FAQ) |
+| Self-hosted | Get started by cloud provider, Deploy with Terraform (AWS, GCP, Azure), Install an instance (Additional features → Enable Sandboxes), Configure an instance, Connect external services, Platform auth & access control, SmithDB, Manage an instance, Monitor an instance, Scripts, Reference |
+| Govern | Organization (Workspace setup), Users & access control, Auditing, Data & compliance |
 
 #### LLM Gateway
 
