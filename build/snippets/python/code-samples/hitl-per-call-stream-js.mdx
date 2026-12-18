@@ -1,0 +1,30 @@
+```ts
+const streamInterrupts = [];
+for await (const [mode, chunk] of await agent.stream(
+  {
+    messages: [
+      { role: "user", content: "Archive old orders, then delete them." },
+    ],
+  },
+  { ...config, streamMode: ["updates", "messages"] },
+)) {
+  if (mode === "updates" && "__interrupt__" in chunk) {
+    streamInterrupts.push(...chunk.__interrupt__.filter(isToolApprovalInterrupt));
+  }
+}
+
+const streamDecisions = Object.fromEntries(
+  streamInterrupts.map((interrupt) => [interrupt.id, { type: "approve" }]),
+);
+for await (const [mode, chunk] of await agent.stream(
+  new Command({ resume: streamDecisions }),
+  { ...config, streamMode: ["updates", "messages"] },
+)) {
+  if (mode === "messages") {
+    const [token] = chunk;
+    if (token.text) {
+      process.stdout.write(token.text);
+    }
+  }
+}
+```
