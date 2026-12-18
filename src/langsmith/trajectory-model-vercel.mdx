@@ -5,7 +5,9 @@ tag: Beta
 description: Call raven-1, LangChain's trajectory model, through Vercel AI Gateway with a Vercel API key and no LangSmith account.
 ---
 
-**raven-1** is LangChain's trajectory model. Given an agent [trajectory](/langsmith/observability-concepts#trajectories) and typed questions, it returns an answer to each question, with evidence quoted from the trajectory. You can call raven-1 on [Vercel AI Gateway](https://vercel.com/ai-gateway/models/langchain/raven-1) with a Vercel API key, without a LangSmith account. raven-1 accepts the [LangSmith trajectory format](/langsmith/trajectory-model-llm-gateway#langsmith-trajectory-format) and four other formats: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and ATIF.
+import Raven1TrajectoryFormats from '/snippets/langsmith/raven-1-trajectory-formats.mdx';
+
+**raven-1** is LangChain's trajectory model. Given an agent [trajectory](/langsmith/observability-concepts#trajectories) and typed questions, it returns an answer to each question, with evidence quoted from the trajectory. You can call raven-1 on [Vercel AI Gateway](https://vercel.com/ai-gateway/models/langchain/raven-1) with a Vercel API key, without a LangSmith account. raven-1 accepts the [LangSmith trajectory format](#langsmith-trajectory-format) and four other formats: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and ATIF.
 
 To call raven-1 with your LangSmith account instead, see [Use raven-1 on LLM Gateway](/langsmith/trajectory-model-llm-gateway). To evaluate threads stored in LangSmith without writing code, see [trajectory model evaluators](/langsmith/online-evaluations-trajectory-model).
 
@@ -21,14 +23,14 @@ You need a [Vercel](https://vercel.com) account and a [Vercel AI Gateway API key
 
 Vercel AI Gateway serves raven-1 through its [OpenAI-compatible Decisions API](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions). Send `model`, `input`, and `questions` to the `https://ai-gateway.vercel.sh/v1/decisions` endpoint, with `langchain/raven-1` as the model, the trajectory in `input`, and your questions in `questions`. To send a trajectory as JSON, put it in the `data` field of a single `input_json` part in a user message, as shown below.
 
-Vercel passes the trajectory in `input_json.data` to raven-1 unchanged. The trajectory format is independent of the endpoint. For details on each format, see [Supported trajectory formats](/langsmith/trajectory-model-llm-gateway#supported-trajectory-formats).
+Vercel passes the trajectory in `input_json.data` to raven-1 unchanged. The trajectory format is independent of the endpoint. For details on each format, see [Supported trajectory formats](#supported-trajectory-formats).
 
 The following request asks raven-1 a question about a trajectory in the LangSmith trajectory format. Set `AI_GATEWAY_API_KEY` to your Vercel AI Gateway API key. The Python example uses the `requests` package, and the TypeScript example uses the built-in `fetch`:
 
 <CodeGroup>
 
 ```bash cURL
-curl --fail-with-body https://ai-gateway.vercel.sh/v1/decisions \
+curl https://ai-gateway.vercel.sh/v1/decisions \
   -H "Authorization: Bearer $AI_GATEWAY_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -192,28 +194,30 @@ When raven-1 returns evidence, Vercel passes it through unchanged in `provider_m
 - **`text`**: The quoted excerpt.
 - **`score`**: The passage's evidence score. Higher scores mean stronger evidence.
 - **`start`** and **`end`**: Offsets into the text raven-1 read, not into the original trajectory. To find the passage in your input, use `sources`.
-- **`sources`**: The locations of the excerpt in the trajectory you sent in `input_json.data`. The shape of each source depends on the trajectory format. See [Supported trajectory formats](/langsmith/trajectory-model-llm-gateway#supported-trajectory-formats).
+- **`sources`**: The locations of the excerpt in the trajectory you sent in `input_json.data`. For every format except the LangSmith trajectory format, each source has a `path` into the trajectory as you sent it. Sources for the [LangSmith trajectory format](#langsmith-trajectory-format) use `message` and `block` instead.
 
 The response also reports the answering model, token `usage`, and AI Gateway routing and cost metadata under `provider_metadata.gateway`. For the full schema, see Vercel's [response format reference](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions#response-format).
 
+In the format reference below, `state` is the value you send in `input_json.data`.
+
+<Raven1TrajectoryFormats />
+
 ## Limits
 
-- **Questions**: 1 to 10 per request, with up to 500 tokens per question, including instructions, answer options, and scoring criteria.
-- **Trajectory length**: Up to 5 million tokens, subject to the request size limit. raven-1 answers from the passages most relevant to your questions.
+- **Questions**: 1 to 10 per request, and at most 500 tokens per question, including its instructions and criteria. Requests past either limit are rejected.
+- **Trajectory length**: Up to 5 million tokens, within the request size limit. raven-1 answers from the passages most relevant to your questions.
 - **Request size**: 40 MB. Vercel AI Gateway may enforce a lower limit.
-- **Model**: Use `langchain/raven-1` as the `model` value.
+- **Model**: An unknown `model` value is rejected.
 
 ## Pricing
 
-Check the [model listing](https://vercel.com/ai-gateway/models/langchain/raven-1) for current pricing and availability. For how AI Gateway bills usage, see [Vercel AI Gateway pricing](https://vercel.com/docs/ai-gateway/pricing).
+Check the [raven-1 model listing on Vercel AI Gateway](https://vercel.com/ai-gateway/models/langchain/raven-1) for current pricing and availability. For how Vercel AI Gateway bills usage, see [Vercel AI Gateway pricing](https://vercel.com/docs/ai-gateway/pricing).
 
 ## Data handling
 
-raven-1 runs inference in the United States and does not retain the trajectories, questions, or answers it processes. For details on storage, training, and compliance, see [raven-1 security](/langsmith/online-evaluations-trajectory-model-security).
+raven-1 is zero data retention (ZDR) compliant. The infrastructure that runs raven-1 does not store the trajectories, questions, or answers it processes. raven-1 is hosted in the United States by LangChain and its [subprocessors](https://trust.langchain.com/subprocessors), so data you send to raven-1 is processed in the US. Vercel AI Gateway's [data policies](https://vercel.com/docs/ai-gateway/faq#what-does-ai-gateway-log-about-my-requests) also apply.
 
-Vercel AI Gateway does not retain request or response content after a request completes. It logs request metadata, such as the model, token usage, and duration. This policy covers Vercel AI Gateway itself, not the upstream model provider. See [what Vercel AI Gateway logs](https://vercel.com/docs/ai-gateway/faq#what-does-ai-gateway-log-about-my-requests).
-
-Use of raven-1 is subject to LangChain's [terms of service](https://www.langchain.com/standard-terms-of-service) and [privacy policy](https://www.langchain.com/privacy-policy).
+For what raven-1 stores, training, and compliance, see [raven-1 security](/langsmith/online-evaluations-trajectory-model-security).
 
 ## See also
 
