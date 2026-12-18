@@ -32,7 +32,7 @@ The gateway picks the source from the request:
 
 ## Add a provider key
 
-The gateway reads provider keys from the secrets of the workspace that the caller's API key belongs to. Each workspace that calls a provider needs its own copy of that provider's key. For `<provider>/<model>` calls, the gateway does not fall back to organization secrets. Organization secrets apply only to [organization-scoped model configurations](/langsmith/llm-gateway-model-configurations).
+The gateway reads provider keys from the secrets of the workspace that the caller's API key belongs to. Each workspace that calls a provider needs its own copy of that provider's key. For `<provider>/<model>` calls, the gateway does not fall back to provider keys stored as organization secrets. Organization secrets apply to [organization-scoped model configurations](/langsmith/llm-gateway-model-configurations) and to workload identity, such as [Gemini Enterprise Agent Platform workload identity](#use-workload-identity).
 
 Adding a provider key requires [permission to manage secrets](/langsmith/workspace-secrets#required-permission) in that workspace. [Add a workspace secret](/langsmith/workspace-secrets#add-a-secret) and select the provider under **Provider** to fill in the secret name.
 
@@ -46,7 +46,7 @@ The gateway reads these secret names:
 | Baseten | `BASETEN_API_KEY` |
 | DeepSeek | `DEEPSEEK_API_KEY` |
 | Fireworks | `FIREWORKS_API_KEY` |
-| Gemini Enterprise Agent Platform | `GOOGLE_VERTEX_AI_WEB_CREDENTIALS`. See [Configure Gemini Enterprise Agent Platform](#configure-gemini-enterprise-agent-platform). |
+| Gemini Enterprise Agent Platform | `GOOGLE_VERTEX_AI_WEB_CREDENTIALS`, or workload identity. See [Configure Gemini Enterprise Agent Platform](#configure-gemini-enterprise-agent-platform). |
 | Google Gemini | `GOOGLE_API_KEY` |
 | Groq | `GROQ_API_KEY` |
 | Mistral | `MISTRAL_API_KEY` |
@@ -171,7 +171,11 @@ If Azure returns `PermissionDenied`, confirm that the `Foundry User` role is ass
 
 ## Configure Gemini Enterprise Agent Platform
 
-Gemini Enterprise Agent Platform, listed as **Google Vertex AI** in the provider form, authenticates with a Google Cloud service account key in JSON format. The gateway exchanges the key for short-lived access tokens. It does not support workload identity federation, Application Default Credentials, or other external account credentials. A credential file whose `type` is not `service_account` returns a `400`.
+Gemini Enterprise Agent Platform is listed as **Google Vertex AI** in the provider form. The gateway authenticates to it with either a Google Cloud service account key in JSON format or [workload identity federation](#use-workload-identity). It does not support Application Default Credentials or other external account credentials.
+
+### Use a service account key
+
+The gateway exchanges the key for short-lived access tokens. A credential file whose `type` is not `service_account` returns a `400`.
 
 To add the service account key:
 
@@ -186,7 +190,30 @@ The gateway reads two optional custom secrets:
 - **`VERTEX_PROJECT`**: the Google Cloud project to call. Defaults to the `project_id` in the key.
 - **`VERTEX_LOCATION`**: `global` or a Google Cloud region, such as `us-central1`. Defaults to `global`.
 
-On self-hosted LangSmith, [GKE workload identity](/langsmith/self-host-gke-vertex-ai-workload-identity) does not cover the gateway. The gateway still needs a service account key.
+On self-hosted LangSmith, [GKE workload identity](/langsmith/self-host-gke-vertex-ai-workload-identity) does not cover the gateway.
+
+### Use workload identity
+
+With workload identity, the gateway exchanges a LangSmith-signed token for short-lived Google Cloud credentials and impersonates your service account, so LangSmith stores no service account key. Only the gateway uses workload identity. The Playground and other features keep using a saved service account key.
+
+You can set up workload identity for one workspace or for the whole organization. Each scope has its own subject, which the form shows. The gateway uses the organization's workload identity only for workspaces that have no Vertex AI workload identity or service account key of their own.
+
+The **Workload identity** method appears in the provider form only where the LLM Gateway is enabled.
+
+To set up workload identity:
+
+1. In LangSmith, open the workspace or organization secrets page and click **+ Secret**. Under **Provider**, select **Google Vertex AI**, then select the **Workload identity** method.
+1. In Google Cloud, [create a workload identity pool and an OIDC provider](https://cloud.google.com/iam/docs/workload-identity-federation-with-other-providers) that uses the issuer shown in the form. Keep the provider's default audience, and map `google.subject` to `assertion.sub`.
+1. Grant the Workload Identity User role on your service account to the subject shown in the form only. Give the service account access to Vertex AI in the project that serves inference.
+1. In the form, enter these values:
+    - **Workload Identity Provider Resource Name**: the provider's full resource name, starting with `//iam.googleapis.com/projects/`. The form then shows the audience.
+    - **Service Account Email**: the email of the service account to impersonate.
+    - **Google Cloud Inference Project ID**: the project ID, not the project number, of the project that serves inference.
+    - **Vertex AI Location** (optional): `global`, `us`, `eu`, or a region. Defaults to `global`.
+1. (Optional) Click **Verify**. Verify tests the token exchange and service account impersonation with the values as typed, without saving them. It does not test access to Vertex AI.
+1. Click **Save**.
+
+The form saves these values as `VERTEX_WIF_PROVIDER`, `VERTEX_WIF_SERVICE_ACCOUNT`, `VERTEX_WIF_PROJECT`, and `VERTEX_WIF_LOCATION`. Saving them does not remove a service account key. When a workspace has both, the gateway uses workload identity first, and uses the key if the workload identity exchange fails.
 
 ## Fix provider credential errors
 
