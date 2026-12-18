@@ -3,7 +3,7 @@ title: Add custom authentication
 sidebarTitle: Add custom authentication
 ---
 
-Custom authentication lets LangSmith Agent Server identify the end user behind each request. If your application shares one API key across users, the key identifies its owner, not the individual users. A custom handler verifies each user's credentials and makes their identity available to [graph nodes](#enable-agent-authentication).
+Custom authentication lets LangSmith Agent Server identify the end user behind each request. If your application shares one API key across users, the key identifies its owner, not the individual users. A custom handler verifies each user's credentials and makes their identity available to [graph nodes](#enable-agent-authentication) and [Deep Agents tools](#access-the-authenticated-user-in-a-deep-agents-tool).
 
 This guide applies to [cloud](/langsmith/cloud) and [self-hosted](/langsmith/self-hosted) deployments. Invoking a graph directly with the [LangGraph library](/oss/langgraph/overview) does not run the handler.
 
@@ -180,7 +180,72 @@ If a node requires an authenticated user, stop when server info or the user is m
 
 With the test token, the node returns `User user-123 in organization org-456` in `result`. To call an external service on the user's behalf, use `user.identity` to fetch credentials from a secret store. Keep credentials out of graph state. See [Use user-scoped MCP tools](/langsmith/server-mcp#use-user-scoped-mcp-tools-in-your-deployment).
 
-### Authorizing a user for Studio
+## Access the authenticated user in a Deep Agents tool
+
+In a [Deep Agents](/oss/deepagents/overview) tool, read the authenticated user from `runtime.server_info.user` in Python or `runtime.serverInfo.user` in TypeScript. The [tool runtime](/oss/langchain/runtime#inside-tools) supplies the identity, so the model cannot choose whose data to read.
+
+Add this tool to `agent.py` or `agent.ts` to read the theme saved in [Isolate store data per user](/langsmith/store-auth#use-namespaces-in-agent-code). The examples use `model` for your configured chat model:
+
+<Tabs>
+    <Tab title="Python">
+    ```python
+    from deepagents import create_deep_agent
+    from langchain.tools import ToolRuntime, tool
+
+
+    @tool
+    async def get_theme(runtime: ToolRuntime) -> str:
+        """Get the current user's saved theme."""
+        user = runtime.server_info.user if runtime.server_info else None
+        if not user or not user.is_authenticated or not user.identity:
+            raise PermissionError("Authentication required")
+        if runtime.store is None:
+            raise RuntimeError("Store required")
+
+        namespace = (user.identity, "memories", "preferences")
+        item = await runtime.store.aget(namespace, "settings")
+        return item.value["theme"] if item else "No theme saved"
+
+
+    graph = create_deep_agent(model=model, tools=[get_theme])
+    ```
+    </Tab>
+    <Tab title="TypeScript">
+    ```typescript
+    import type { LangGraphRunnableConfig } from "@langchain/langgraph";
+    import { createDeepAgent } from "deepagents";
+    import { tool } from "langchain";
+    import * as z from "zod";
+
+    const getTheme = tool(
+      async (_, runtime: LangGraphRunnableConfig) => {
+        const user = runtime.serverInfo?.user;
+        if (!user?.is_authenticated || !user.identity) {
+          throw new Error("Authentication required");
+        }
+        if (!runtime.store) {
+          throw new Error("Store required");
+        }
+
+        const namespace = [user.identity, "memories", "preferences"];
+        const item = await runtime.store.get(namespace, "settings");
+        return item?.value.theme ?? "No theme saved";
+      },
+      {
+        name: "get_theme",
+        description: "Get the current user's saved theme.",
+        schema: z.object({}),
+      }
+    );
+
+    export const graph = createDeepAgent({ model, tools: [getTheme] });
+    ```
+    </Tab>
+</Tabs>
+
+To test the agent, use the same token and replace the earlier `input` with `{"messages": [{"role": "user", "content": "Use get_theme to check my theme."}]}`. The tool reads from `("user-123", "memories", "preferences")`. It adds the user prefix itself because calls to `runtime.store` do not run `@auth.on.store`.
+
+## Authorize a user for Studio {#authorizing-a-user-for-studio}
 
 By default, if you add custom authorization on your resources, this will also apply to interactions made from [Studio](/langsmith/studio). If you want, you can handle logged-in Studio users differently by checking [is_studio_user()](https://reference.langchain.com/python/langgraph-sdk/auth/types/StudioUser).
 
