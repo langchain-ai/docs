@@ -1735,7 +1735,7 @@
               ],
               "default": ["run_modes"],
               "title": "Stream Modes",
-              "description": "Stream modes to control which events are returned. 'lifecycle' returns only run start/end events and `interrupts` events (the interrupts a run answers), 'run_modes' returns all run events (default behavior), 'state_update' returns only state update events."
+              "description": "Stream modes to control which events are returned. 'lifecycle' returns only run start/end events, `interrupts` events (the interrupts a run answers) and `run_status` events, 'run_modes' returns all run events and `run_status` events (default behavior), 'state_update' returns only state update events. A `run_status` event (`{\"run_id\": ..., \"status\": ...}`) reports each change to the status of any run on the thread, including runs that haven't started yet. `status` is the run's status after the change, as the runs API returns it (`pending`, `running`, `success`, `error`, `timeout` or `interrupted`), or `deleted` once the run is deleted. Runs removed with their thread, when the thread is deleted or expires, get no event. Ignore statuses you don't recognize: later versions may add more. A run's `run_status` events arrive in the order its status changed. They are best-effort: a client that misses one sees the change on its next read of the thread's runs. A stream resumed with `Last-Event-ID` replays them for as long as the resumable stream TTL keeps events (120 seconds by default), whatever the run's `stream_resumable`."
             },
             "name": "stream_modes",
             "in": "query"
@@ -1802,7 +1802,8 @@
       "post": {
         "tags": ["Streaming"],
         "summary": "Protocol v2 Event Stream (SSE)",
-        "description": "Open a connection-scoped SSE event stream for a thread. The request body is a `ProtocolEventStreamRequest` carrying channel and namespace filters; the server replies with `Content-Type: text/event-stream` and pushes matching `ProtocolEvent` frames for the lifetime of the connection. Closing the connection unsubscribes — no state is persisted server-side.\n\nReconnect: clients pass the last `seq` they received as `since` in the body. Buffered events with `seq > since` are replayed before the stream goes live. The endpoint is POST-only, so browser-native `EventSource` auto-resume (`Last-Event-ID`) does not apply — clients drive resume explicitly via the body.",
+        "deprecated": true,
+        "description": "Deprecated: start and stream runs with `POST /threads/{thread_id}/runs/stream` and rejoin a thread with `GET /threads/{thread_id}/stream` instead.\n\nOpen a connection-scoped SSE event stream for a thread. The request body is a `ProtocolEventStreamRequest` carrying channel and namespace filters; the server replies with `Content-Type: text/event-stream` and pushes matching `ProtocolEvent` frames for the lifetime of the connection. Closing the connection unsubscribes — no state is persisted server-side.\n\nReconnect: clients pass the last `seq` they received as `since` in the body. Buffered events with `seq > since` are replayed before the stream goes live. The endpoint is POST-only, so browser-native `EventSource` auto-resume (`Last-Event-ID`) does not apply — clients drive resume explicitly via the body.",
         "operationId": "protocol_thread_events_post",
         "parameters": [
           {
@@ -1945,7 +1946,8 @@
                   "multitask_strategy",
                   "langsmith_session_name",
                   "cancel_reason",
-                  "priority"
+                  "priority",
+                  "refused_resume"
                 ]
               },
               "title": "Select",
@@ -2381,7 +2383,8 @@
       "delete": {
         "tags": ["Thread Runs"],
         "summary": "Delete Run",
-        "description": "Delete a run by ID.",
+        "description": "Delete a run by ID.\n\nDeprecated. To stop a run and discard what it wrote, cancel it with `action=rollback`. A finished run stays in its thread's history until the thread is deleted.",
+        "deprecated": true,
         "operationId": "delete_run_threads__thread_id__runs__run_id__delete",
         "parameters": [
           {
@@ -2728,7 +2731,7 @@
             "in": "query"
           },
           {
-            "description": "Use `taken` to mark run input absorbed for steering. Records a `cancel_reason` starting with `taken:`. Only supported with `action=interrupt`; cancellation behavior is unchanged. A 404 response means the run was not cancelled.",
+            "description": "Use `taken` to mark run input absorbed for steering. Records a `cancel_reason` starting with `taken:`. Only supported with `action=interrupt`, and only for a run that hasn't started: a run that's already running is neither taken nor cancelled. A 404 response means the run was not cancelled.",
             "required": false,
             "schema": {
               "type": "string",
@@ -4359,7 +4362,8 @@
       "post": {
         "tags": ["Streaming"],
         "summary": "Protocol v2 Command",
-        "description": "Send a single protocol command scoped to a thread. The request body is a `ProtocolCommand` envelope with a `method` (e.g. `run.start`, `input.respond`, `agent.getTree`) and method-specific `params`. The response is either a `ProtocolSuccess` (with method-specific `result`) or a `ProtocolError`.\n\nCommands that create runs (`run.start`, `input.respond`) leave the run executing in the background on the worker queue. Event streaming for that run is observed via a concurrent `POST /threads/{thread_id}/stream/events` connection.\n\nWebSocket clients use the same command envelope in-band on `/threads/{thread_id}/stream/events` and additionally have access to `subscription.subscribe` / `subscription.unsubscribe` over the same connection.",
+        "deprecated": true,
+        "description": "Deprecated: start and stream runs with `POST /threads/{thread_id}/runs/stream` and rejoin a thread with `GET /threads/{thread_id}/stream` instead.\n\nSend a single protocol command scoped to a thread. The request body is a `ProtocolCommand` envelope with a `method` (e.g. `run.start`, `input.respond`, `agent.getTree`) and method-specific `params`. The response is either a `ProtocolSuccess` (with method-specific `result`) or a `ProtocolError`.\n\nCommands that create runs (`run.start`, `input.respond`) leave the run executing in the background on the worker queue. Event streaming for that run is observed via a concurrent `POST /threads/{thread_id}/stream/events` connection.\n\nWebSocket clients use the same command envelope in-band on `/threads/{thread_id}/stream/events` and additionally have access to `subscription.subscribe` / `subscription.unsubscribe` over the same connection.",
         "operationId": "protocol_thread_command_post",
         "parameters": [
           {
@@ -4850,7 +4854,9 @@
                     "updates",
                     "events",
                     "debug",
-                    "custom"
+                    "custom",
+                    "tools",
+                    "lifecycle"
                   ]
                 },
                 "type": "array"
@@ -4866,12 +4872,14 @@
                   "updates",
                   "events",
                   "debug",
-                  "custom"
+                  "custom",
+                  "tools",
+                  "lifecycle"
                 ]
               }
             ],
             "title": "Stream Mode",
-            "description": "The stream mode(s) to use.",
+            "description": "The stream mode(s) of each run the cron starts. See `stream_mode` on run create for what `tools` and `lifecycle` send.",
             "default": ["values"]
           },
           "stream_subgraphs": {
@@ -4892,6 +4900,19 @@
             "title": "Durability",
             "description": "Durability level for the run. Must be one of `sync`, `async`, or `exit`. See [durability modes](https://docs.langchain.com/oss/python/langgraph/checkpointers#durability-modes) for more details.",
             "default": "async"
+          },
+          "cron_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Cron Id",
+            "description": "The ID of the cron. If not provided, a random UUID will be generated."
+          },
+          "if_exists": {
+            "type": "string",
+            "enum": ["raise", "do_nothing"],
+            "title": "If Exists",
+            "description": "How to handle a create with an existing `cron_id`. Must be either 'raise' (raise error if duplicate), or 'do_nothing' (return the existing cron unchanged). Has no effect without `cron_id`.",
+            "default": "raise"
           }
         },
         "type": "object",
@@ -5030,7 +5051,9 @@
                     "updates",
                     "events",
                     "debug",
-                    "custom"
+                    "custom",
+                    "tools",
+                    "lifecycle"
                   ]
                 },
                 "type": "array"
@@ -5046,12 +5069,14 @@
                   "updates",
                   "events",
                   "debug",
-                  "custom"
+                  "custom",
+                  "tools",
+                  "lifecycle"
                 ]
               }
             ],
             "title": "Stream Mode",
-            "description": "The stream mode(s) to use.",
+            "description": "The stream mode(s) of each run the cron starts. See `stream_mode` on run create for what `tools` and `lifecycle` send.",
             "default": ["values"]
           },
           "stream_subgraphs": {
@@ -5350,6 +5375,11 @@
             "maximum": 5,
             "title": "Priority",
             "description": "Queue priority level of the run, from -5 to 5. When all workers are busy, runs at a lower level start first."
+          },
+          "refused_resume": {
+            "type": "boolean",
+            "title": "Refused Resume",
+            "description": "Whether strict resume refused the run's answer to an interrupt before anything ran. False for runs that finished before this field was recorded."
           }
         },
         "type": "object",
@@ -7194,7 +7224,9 @@
                     "updates",
                     "events",
                     "debug",
-                    "custom"
+                    "custom",
+                    "tools",
+                    "lifecycle"
                   ]
                 },
                 "type": "array"
@@ -7210,12 +7242,14 @@
                   "updates",
                   "events",
                   "debug",
-                  "custom"
+                  "custom",
+                  "tools",
+                  "lifecycle"
                 ]
               }
             ],
             "title": "Stream Mode",
-            "description": "The stream mode(s) to use.",
+            "description": "The stream mode(s) of each run the cron starts. See `stream_mode` on run create for what `tools` and `lifecycle` send.",
             "default": ["values"]
           },
           "stream_subgraphs": {
@@ -7236,6 +7270,19 @@
             "title": "Durability",
             "description": "Durability level for the run. Must be one of `sync`, `async`, or `exit`. See [durability modes](https://docs.langchain.com/oss/python/langgraph/checkpointers#durability-modes) for more details.",
             "default": "async"
+          },
+          "cron_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Cron Id",
+            "description": "The ID of the cron. If not provided, a random UUID will be generated."
+          },
+          "if_exists": {
+            "type": "string",
+            "enum": ["raise", "do_nothing"],
+            "title": "If Exists",
+            "description": "How to handle a create with an existing `cron_id`. Must be either 'raise' (raise error if duplicate), or 'do_nothing' (return the existing cron unchanged). Has no effect without `cron_id`.",
+            "default": "raise"
           }
         },
         "type": "object",

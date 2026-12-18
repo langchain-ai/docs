@@ -43,9 +43,9 @@ For setup instructions, see [Integrate Slack with an agent](/langsmith/fleet/sla
 
 ### Add a Microsoft Teams channel
 
-The Teams channel activates your agent when messages are sent in Microsoft Teams conversations.
+The Teams channel gives your agent its own Microsoft Teams bot. Message the bot or **@mention** it in a channel to start a run. On LangSmith Cloud, Fleet can create the bot in your Microsoft organization in one click. You can also connect your own Azure Bot.
 
-For full setup instructions including Azure Bot creation, credential registration, and tool configuration, see [Integrate Microsoft Teams with an agent](/langsmith/fleet/teams-app).
+For setup instructions, Teams admin approval, and who the agent runs as, see [Integrate Microsoft Teams with an agent](/langsmith/fleet/teams-app).
 
 ## Pause and resume channels
 

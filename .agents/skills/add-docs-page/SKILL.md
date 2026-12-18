@@ -21,7 +21,7 @@ Use the "Source directory summary" table in `AGENTS.md` to go from subject to
 directory. Two traps:
 
 - Directory names do not match navigation names. `src/langsmith/fleet/` appears
-  as "No-code agents"; `src/langsmith/managed-deep-agents*.mdx` appears under
+  as "No-code agents"; `src/langsmith/managed-agents*.mdx` appears under
   Build, not under a LangSmith menu.
 - Lifecycle menus mix products. Build draws from both `src/oss/` and
   `src/langsmith/`; Test, Deploy, and Monitor all draw from `src/langsmith/`.
@@ -85,6 +85,25 @@ Three rules:
 
 Integration pages are the exception. Add them to the component's `index.mdx`
 instead, and touch `docs.json` only when creating a brand-new component group.
+
+## Step 3b. Check the code owner
+
+`.github/CODEOWNERS` sets the required reviewers for every file, and the last
+matching rule wins. `src/langsmith/` is flat, so most LangSmith ownership goes
+by filename prefix or by page. A new file that matches no specific rule falls to
+a catch-all: `/src/langsmith/ @fjmorris @lnhsingh` for LangSmith pages, or `*`
+for anything else.
+
+Find the last rule that matches each new file. When it is a catch-all, compare
+the page's subject with the writer areas listed at the top of `CODEOWNERS`. The
+LangSmith catch-all is correct for an Obs/Evals page. For a page in another
+writer's area, add a rule in that area's section, in alphabetical order. Use a
+prefix rule, such as `/src/langsmith/tool-gateway*`, when the page starts a
+family of pages that share a prefix.
+
+Run the same check for a new snippet under `src/snippets/` and for a moved or
+renamed page. `docs mv` does not update `CODEOWNERS`, so a rule that names the
+old path stops matching.
 
 ## Step 4. Add redirects for a move, rename, or deletion
 
@@ -234,6 +253,8 @@ an existing PR, use `docs-edit` instead. Two rules apply to the PR description:
 - [ ] `src/docs.json` entry in the right product, menu item, tab, and group.
 - [ ] Both language entries added if the page is language-versioned.
 - [ ] Index page first if a new group was created.
+- [ ] Each new or moved file checked against `.github/CODEOWNERS`, with a rule
+      added when it falls to a catch-all outside its writer's area.
 - [ ] Redirect added for every moved, renamed, or deleted path.
 - [ ] Inbound `#anchor` links checked before any heading was reworded.
 - [ ] A block now on three or more pages extracted to `src/snippets/`, and its

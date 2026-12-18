@@ -78,6 +78,10 @@ If you're routing requests through a proxy or service emulator, you can set the 
 2. `OPENAI_API_BASE` — read by LangChain at init.
 3. `OPENAI_BASE_URL` — read by the underlying `openai` SDK client. LangChain also inspects this to decide whether to default-enable `stream_usage`; when set, the default is left off because many non-OpenAI endpoints don't support streaming token usage.
 
+<Note>
+    `ChatOpenAI` forwards multi-part @[`SystemMessage`] content blocks as an array of `{"type": "text", "text": "..."}` objects, which the [OpenAI Chat Completions API](https://platform.openai.com/docs/api-reference/chat/create#chat_create-messages) supports. If a third-party proxy only accepts a plain string for `system` message `content`, flatten the message before sending the request. See [OpenAI-compatible endpoints](/oss/deepagents/models#openai-compatible-endpoints) for an example `ChatOpenAI` subclass.
+</Note>
+
 If you want to get automated tracing of your model calls you can also set your [LangSmith](/langsmith/observability) API key:
 
 ```python
@@ -300,11 +304,24 @@ AIMessage(content='', additional_kwargs={'refusal': None}, response_metadata={'t
 
 ### Strict mode
 
-<Info>
-    **Requires `langchain-openai>=0.1.21`**
-</Info>
+OpenAI tools accept a `strict` argument. In strict mode, OpenAI constrains the model's tool arguments to match the tool's JSON schema. [See more](https://platform.openai.com/docs/guides/function-calling).
 
-As of Aug 6, 2024, OpenAI supports a `strict` argument when calling tools that will enforce that the tool argument schema is respected by the model. [See more](https://platform.openai.com/docs/guides/function-calling).
+When you bind tools without `strict`, strict mode is off on both APIs:
+
+- **Chat Completions**: `ChatOpenAI` leaves `strict` out of the request, and strict mode is off by default.
+- **Responses API**: `ChatOpenAI` sends `strict: false` (`langchain-openai>=1.8.8`). Without it, OpenAI would apply strict mode to the tool, which makes every parameter required, so the model would invent values, such as an empty string, for optional parameters the request gives no reason to set.
+
+`ChatOpenAI` uses the [Responses API](#responses-api) automatically in some cases, for example when a `gpt-6` model is called with tools (`langchain-openai>=1.6.3`).
+
+<Note>
+    `with_structured_output(method="function_calling")` without `strict` leaves `strict` out of the request on both APIs, so on the Responses API, OpenAI applies strict mode to its tool and checks the output against the schema.
+</Note>
+
+<Warning>
+    Versions of `langchain-openai` before 1.8.8 leave `strict` out on the Responses API too, so tool calls can carry invented values for optional parameters. Upgrade to `langchain-openai>=1.8.8`, or pass `strict=False` to `bind_tools`.
+</Warning>
+
+To enforce strict mode on either API, pass `strict=True`:
 
 <Note>
     If `strict=True` the tool definition will also be validated, and a subset of JSON schema are accepted. Crucially, schema cannot have optional args (those with default values).
@@ -360,10 +377,6 @@ def lookup_price(sku: str) -> str:
 
 ### Custom tools
 
-<Info>
-**Requires `langchain-openai>=0.3.29`**
-</Info>
-
 [Custom tools](https://platform.openai.com/docs/guides/function-calling#custom-tools) support tools with arbitrary string inputs. They can be particularly useful when you expect your string arguments to be long or complex.
 
 ```python
@@ -382,12 +395,11 @@ llm = ChatOpenAI(model="gpt-6.1-sol", use_responses_api=True)
 agent = create_agent(llm, [execute_code])
 
 input_message = {"role": "user", "content": "Use the tool to calculate 3^3."}
-stream = agent.stream_events(
+for step in agent.stream(
     {"messages": [input_message]},
-    version="v3",
-)
-for snapshot in stream.values:
-    snapshot["messages"][-1].pretty_print()
+    stream_mode="values",
+):
+    step["messages"][-1].pretty_print()
 ```
 
 ```text
@@ -447,12 +459,11 @@ llm = ChatOpenAI(model="gpt-6.1-sol", use_responses_api=True)
 agent = create_agent(llm, [do_math])
 
 input_message = {"role": "user", "content": "Use the tool to calculate 3^3."}
-stream = agent.stream_events(
+for step in agent.stream(
     {"messages": [input_message]},
-    version="v3",
-)
-for snapshot in stream.values:
-    snapshot["messages"][-1].pretty_print()
+    stream_mode="values",
+):
+    step["messages"][-1].pretty_print()
 ```
 
 ```text
@@ -592,13 +603,9 @@ structured_response = structured_llm.invoke(
 
 ## Responses API
 
-<Info>
-    **Requires `langchain-openai>=0.3.9`**
-</Info>
-
 OpenAI supports a [Responses](https://platform.openai.com/docs/guides/responses-vs-chat-completions) API that is oriented toward building [agentic](/oss/langchain/agents) applications. It includes a suite of [built-in tools](https://platform.openai.com/docs/guides/tools?api-mode=responses), including web and file search. It also supports management of [conversation state](https://platform.openai.com/docs/guides/conversation-state?api-mode=responses), allowing you to continue a conversational thread without explicitly passing in previous messages, as well as the output from [reasoning processes](https://platform.openai.com/docs/guides/reasoning?api-mode=responses).
 
-@[`ChatOpenAI`] will route to the Responses API if one of these features is used. You can also specify `use_responses_api=True` when instantiating @[`ChatOpenAI`].
+@[`ChatOpenAI`] will route to the Responses API if one of these features is used, or when a `gpt-6` model is called with tools (`langchain-openai>=1.6.3`). You can also specify `use_responses_api=True` when instantiating @[`ChatOpenAI`].
 
 ### Web search
 
@@ -657,9 +664,8 @@ response.content_blocks
 **You can recover just the text content of the response as a string by using `response.text`. For example, to stream response text:**
 
 ```python
-stream = llm_with_tools.stream_events("...", version="v3")
-for token in stream.text:
-    print(token, end="|")
+for token in llm_with_tools.stream("..."):
+    print(token.text, end="|")
 ```
 
 See the [streaming guide](/oss/langchain/streaming/) for more detail.
@@ -667,10 +673,6 @@ See the [streaming guide](/oss/langchain/streaming/) for more detail.
 </Tip>
 
 ### Image generation
-
-<Info>
-**Requires `langchain-openai>=0.3.19`**
-</Info>
 
 To trigger an image generation, pass `{"type": "image_generation"}` to the model as you would another tool.
 
@@ -1792,10 +1794,6 @@ content_block = {
 
 ## Predicted output
 
-<Info>
-**Requires `langchain-openai>=0.2.6`**
-</Info>
-
 Some OpenAI models (such as their `gpt-4o` and `gpt-4o-mini` series) support [Predicted Outputs](https://platform.openai.com/docs/guides/latency-optimization#use-predicted-outputs), which allow you to pass in a known portion of the LLM's expected output ahead of time to reduce latency. This is useful for cases such as editing text or code, where only a small part of the model's output will change.
 
 Here's an example:
@@ -1866,10 +1864,6 @@ Predictions are billed as additional tokens and may increase your usage and cost
 </Note>
 
 ## Audio generation (Preview)
-
-<Info>
-Requires `langchain-openai>=0.2.3`
-</Info>
 
 OpenAI has a new [audio generation feature](https://platform.openai.com/docs/guides/audio?audio-generation-quickstart-example=audio-out) that allows you to use audio inputs and outputs with the `gpt-4o-audio-preview` model.
 
@@ -1948,8 +1942,14 @@ response = llm.invoke(
     prompt_cache_key="translation-assistant-v1"
 )
 
-# Check cache usage
-cache_read_tokens = response.usage_metadata.input_token_details.cache_read
+# Check cache usage. On "priority" or "flex" tiers, read "priority_cache_read"
+# or "flex_cache_read" instead of "cache_read".
+details = response.usage_metadata["input_token_details"]
+cache_read_tokens = (
+    details.get("cache_read")
+    or details.get("priority_cache_read")
+    or details.get("flex_cache_read")
+)
 print(f"Cached tokens used: {cache_read_tokens}")
 ```
 
@@ -2040,7 +2040,15 @@ When OpenAI writes new content to the prompt cache, it reports `cache_write_toke
 
 <OpenaiPromptCacheWriteTokensPy />
 
-On the `"priority"` and `"flex"` service tiers, these keys are prefixed with the tier name — for example, `"priority_cache_read"` and `"priority_cache_creation"`.
+<Note>
+**Service tier changes cache field names in `usage_metadata`.** On the `"priority"` and `"flex"` service tiers, `ChatOpenAI` prefixes cache-related keys with the tier name. `"cache_read"` becomes `"priority_cache_read"` or `"flex_cache_read"`. `"cache_creation"` becomes `"priority_cache_creation"` or `"flex_cache_creation"`. Reasoning tokens use the same prefix (`"priority_reasoning"` or `"flex_reasoning"`). OpenAI's API keeps `cached_tokens` consistent across tiers and reports the tier separately. Any code that only reads the standard keys treats flex and priority tokens as uncached or unpriced. Use the field name that matches the tier, including when setting per-token prices in [LangSmith cost tracking](/langsmith/cost-tracking#llm-calls-automatically-track-costs-based-on-token-counts).
+
+| Service tier | Cache read field | Cache creation field |
+|---|---|---|
+| Standard (default) | `cache_read` | `cache_creation` |
+| Priority | `priority_cache_read` | `priority_cache_creation` |
+| Flex | `flex_cache_read` | `flex_cache_creation` |
+</Note>
 
 ---
 

@@ -25,7 +25,7 @@ Use LangGraph when you need to:
 ## When NOT to use
 
 - For a simple tool-calling agent, use [LangChain](https://docs.langchain.com/oss/langchain/overview) agents instead—less boilerplate for common patterns
-- For a batteries-included agent with planning and subagents, use [Deep Agents](https://docs.langchain.com/oss/deepagents/overview) instead
+- For a batteries-included agent with planning and subagents, use [Deep Agents](https://docs.langchain.com/oss/python/deepagents/overview) instead
 - LangGraph is the **orchestration layer**—use it when you need fine-grained control over agent behavior
 
 ## Install

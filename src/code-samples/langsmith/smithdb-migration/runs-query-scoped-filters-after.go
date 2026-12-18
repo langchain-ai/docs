@@ -27,9 +27,9 @@ project := sessions.Items[0]
 
 runs, err := client.Runs.QueryV2(ctx, langsmith.RunQueryV2Params{
 	ProjectIDs:  langsmith.F([]string{project.ID}),
-	Filter:      langsmith.F(`eq(name, "RetrieveDocs")`),
-	TraceFilter: langsmith.F(`and(eq(feedback_key, "user_score"), eq(feedback_score, 1))`),
-	TreeFilter:  langsmith.F(`eq(name, "ExpandQuery")`),
+	Filter:      langsmith.F(`name:RetrieveDocs`),
+	TraceFilter: langsmith.F(`feedback.user_score.score:1`),
+	TreeFilter:  langsmith.F(`name:ExpandQuery`),
 })
 // :remove-start:
 if err != nil {

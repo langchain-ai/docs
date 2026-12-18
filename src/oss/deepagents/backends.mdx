@@ -118,9 +118,11 @@ graph TB
 - Stores files in LangGraph agent state for the current thread via @[`StateBackend`].
 - Persists across multiple agent turns on the same thread via checkpoints. Files are not shared across threads.
 
+:::python
 <Warning>
-Designed to be used from within a graph. Calling backend methods (e.g., `state_backend.upload_files(...)`) outside of a graph run won't take effect until the graph executes.
+Call `StateBackend.upload_files()` from a LangGraph node or tool. If you call it outside a graph run, it raises `RuntimeError` immediately.
 </Warning>
+:::
 
 **Best for:**
 - A scratch pad for the agent to write intermediate results.
@@ -216,6 +218,10 @@ const agent = createDeepAgent({
 
 This way, agent reads and writes under `/workspace/` go to real disk, while offloaded tool results and other internal data stay in ephemeral state. See [Route to different backends](#route-to-different-backends) for more routing patterns.
 </Tip>
+
+<Note>
+For a mounted volume (for example a Kubernetes `ReadWriteMany` PVC), set `root_dir` to the mount path and use the `CompositeBackend` pattern above. Keep language package installs off shared network filesystems. For untrusted shell execution, use a [sandbox backend](/oss/deepagents/sandboxes) instead of host shell access.
+</Note>
 
 ### LocalShellBackend (local shell)
 
@@ -477,17 +483,17 @@ Notes:
 Binary content offloading stores inline media in the backend instead of keeping base64 payloads in message history. This reduces checkpoint size for agents that read binary files or receive inline media in user messages. Offloading is opt-in and disabled by default.
 
 :::python
-<Note>
-Binary content offloading requires `deepagents>=0.7.21`.
-</Note>
+Offloading covers:
+- Inline `base64` payloads in human messages and tool results
+- `data:` URLs in human messages and tool results (image URLs, screenshots, and other embedded media)
 
-Set `offload_binary_content=True` on `FilesystemMiddleware` and pass it in the `middleware` list to `create_deep_agent`. Use the same backend for the agent and the middleware.
+Set `offload_binary_content=True` on `FilesystemMiddleware` and pass it in the `middleware` list to `create_deep_agent`. Use the same backend for the agent and the middleware. All tool results, not only `read_file`, are scanned for inline media.
 
 Payloads are stored under `/blobs/<sha256>` by default. If you set `artifacts_root` on the middleware, blobs are stored under that root instead.
 :::
 
 :::js
-Set `offloadBinaryContent: true` in `createFilesystemMiddleware` and pass the middleware in the `middleware` array to `createDeepAgent`. Use the same backend for the agent and the middleware.
+Set `offloadBinaryContent: true` in `createFilesystemMiddleware` and pass the middleware in the `middleware` array to `createDeepAgent`. Use the same backend for the agent and the middleware. Only `read_file` results and inline human-message media are offloaded.
 
 Payloads are stored under `/blobs/<sha256>`.
 :::
@@ -516,8 +522,10 @@ Subclass @[`BackendProtocol`] and implement the following methods:
 | `write` | `(file_path: str, content: str) -> WriteResult` | Create or overwrite a file. |
 | `edit` | `(file_path: str, old_string: str, new_string: str, replace_all: bool) -> EditResult` | Find-and-replace within an existing file. |
 | `glob` | `(pattern: str, path: str | None) -> GlobResult` | Return paths matching a glob pattern. |
-| `grep` | `(pattern: str, path: str | None, glob: str | None) -> GrepResult` | Search file contents for a literal string. |
+| `grep` | `(pattern: str, path: str | None, glob: str | None, ignore_case: bool) -> GrepResult` | Search file contents for a literal string. When `ignore_case` is `True`, the match is case-insensitive. |
 | `delete` | `(file_path: str) -> DeleteResult` | Optional. Remove a file or, recursively, a directory. If the backend does not support deletion, the tool is automatically hidden from the model at request time. |
+
+<Note>The `ignore_case` parameter on `grep` requires `deepagents>=0.7.47`. Backends that do not accept it are called without it and fall back to case-sensitive search.</Note>
 
 To also support the `execute` tool (running shell commands), implement @[`SandboxBackendProtocol`] instead, which extends `BackendProtocol` with an `execute` method.
 
@@ -572,7 +580,7 @@ class S3Backend(BackendProtocol):
     def read(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         ...
 
-    def grep(self, pattern: str, path: str | None = None, glob: str | None = None) -> GrepResult:
+    def grep(self, pattern: str, path: str | None = None, glob: str | None = None, ignore_case: bool = False) -> GrepResult:
         ...
 
     def glob(self, pattern: str, path: str | None = None) -> GlobResult:
@@ -753,8 +761,9 @@ class PolicyWrapper(BackendProtocol):
 
     def read(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
         return self.inner.read(file_path, offset=offset, limit=limit)
-    def grep(self, pattern: str, path: str | None = None, glob: str | None = None) -> GrepResult:
-        return self.inner.grep(pattern, path, glob)
+    def grep(self, pattern: str, path: str | None = None, glob: str | None = None, ignore_case: bool = False) -> GrepResult:
+        kwargs = {"ignore_case": True} if ignore_case else {}
+        return self.inner.grep(pattern, path, glob, **kwargs)
     def glob(self, pattern: str, path: str | None = None) -> GlobResult:
         return self.inner.glob(pattern, path)
     def write(self, file_path: str, content: str) -> WriteResult:
@@ -994,8 +1003,8 @@ Required methods:
     - Return entries with at least `path`. Include `is_dir`, `size`, `modified_at` when available. Sort by `path` for deterministic output.
 - `read(file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult`
     - Return file data on success. On missing file, return `ReadResult(error="Error: File '/x' not found")`.
-- `grep(pattern: str, path: Optional[str] = None, glob: Optional[str] = None) -> GrepResult`
-    - Return structured matches. On error, return `GrepResult(error="...")` (do not raise).
+- `grep(pattern: str, path: Optional[str] = None, glob: Optional[str] = None, ignore_case: bool = False) -> GrepResult`
+    - Return structured matches. When `ignore_case` is `True`, match the pattern without regard to case. The framework forwards `ignore_case` only to backends whose `grep` method accepts it; others fall back to case-sensitive search. On error, return `GrepResult(error="...")` (do not raise).
 - `glob(pattern: str, path: Optional[str] = None) -> GlobResult`
     - Return matched files as `FileInfo` entries (empty list if none).
 - `write(file_path: str, content: str) -> WriteResult`
