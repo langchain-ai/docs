@@ -540,54 +540,11 @@ The role's maximum session duration must be 12 hours.
 GCS workload identity is not available on BYOC deployments.
 </Note>
 
-Workload identity lets LangSmith export to a GCS bucket without HMAC keys. The destination names an outbound identity, a workspace record that LangSmith signs short-lived OpenID Connect (OIDC) tokens as. Google Cloud [Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation) exchanges the token for a short-lived access token. LangSmith stores no Google credentials for the destination.
+Workload identity lets LangSmith export to a GCS bucket without HMAC keys. The destination names an [outbound identity](/langsmith/outbound-identities), and Google Cloud Workload Identity Federation exchanges the identity's short-lived token for a Google access token. LangSmith stores no Google credentials for the destination.
 
-Each token carries:
-
-| Claim | Value |
-| ----- | ----- |
-| `iss` | Your region's LangSmith API host: `https://api.smith.langchain.com` (US), `https://eu.api.smith.langchain.com` (GCP EU), `https://apac.api.smith.langchain.com` (GCP APAC), or `https://aws.api.smith.langchain.com` (AWS US). |
-| `sub` | `ws:<workspace_id>:identity:<identity_id>` |
-| `aud` | The audience you choose for the outbound identity. |
-
-<Warning>
-Every workspace in a region shares the LangSmith issuer. Always pin the exact subject with the attribute condition below, and grant access to the exact `principal://` subject, never to the whole pool (`principalSet://.../*`). Otherwise the provider accepts tokens from any workspace.
-</Warning>
-
-### Create an outbound identity
-
-Create one outbound identity per destination, so each destination has its own subject. Creating an identity requires the `workspaces:integrations:manage` permission.
-
-```bash
-curl --request POST \
-  --url 'https://api.smith.langchain.com/v1/agent-auth/outbound-identities' \
-  --header 'Content-Type: application/json' \
-  --header 'X-API-Key: YOUR_API_KEY' \
-  --header 'X-Tenant-Id: YOUR_WORKSPACE_ID' \
-  --data '{
-    "name": "gcs-export-prod",
-    "audience": "langsmith-bulk-export",
-    "allowed_urls": ["https://sts.googleapis.com"]
-  }'
-```
-
-The response includes the identity's `id` and the `subject` to trust. `allowed_urls` is optional; setting it to Google's token service means LangSmith issues the identity's tokens only for that exchange. Do not limit the identity to agents (`allowed_agent_uuids`), because bulk exports do not run as an agent.
-
-### Configure Google Cloud
-
-1. Create a workload identity pool and an OIDC provider that trusts LangSmith's issuer for the identity's subject and allows its audience. The subject mapping and the attribute condition are both required:
-
-    ```bash
-    gcloud iam workload-identity-pools create langsmith --location global
-    gcloud iam workload-identity-pools providers create-oidc langsmith \
-      --location global --workload-identity-pool langsmith \
-      --issuer-uri https://api.smith.langchain.com \
-      --allowed-audiences langsmith-bulk-export \
-      --attribute-mapping 'google.subject=assertion.sub' \
-      --attribute-condition "assertion.sub == 'ws:<workspace_id>:identity:<identity_id>'"
-    ```
-
-1. Grant the subject write access to the bucket:
+1. [Create an outbound identity](/langsmith/outbound-identities#create-an-outbound-identity). Use one per destination, include `https://sts.googleapis.com` if you set `allowed_urls`, and do not limit it to agents.
+1. [Trust the identity from Google Cloud](/langsmith/outbound-identities#trust-an-identity-from-google-cloud).
+1. Grant write access to the bucket, either to the identity's subject or to the service account it impersonates:
 
     ```bash
     gcloud storage buckets add-iam-policy-binding gs://<bucket> \
@@ -597,15 +554,7 @@ The response includes the identity's `id` and the `subject` to trust. `allowed_u
 
     Add `roles/storage.objectViewer` so LangSmith can read back each exported file's size, as described in [GCS permissions](#google-cloud-storage-gcs-permissions).
 
-    To act as a service account instead, grant the bucket roles to that service account, then let the subject impersonate it:
-
-    ```bash
-    gcloud iam service-accounts add-iam-policy-binding <service_account_email> \
-      --role roles/iam.workloadIdentityUser \
-      --member "principal://iam.googleapis.com/projects/<project_number>/locations/global/workloadIdentityPools/langsmith/subject/ws:<workspace_id>:identity:<identity_id>"
-    ```
-
-IAM binding changes can take a few minutes to take effect.
+1. Create the destination, as described below.
 
 ### Create the destination
 
@@ -635,11 +584,7 @@ curl --request POST \
 
 ### Self-hosted deployments
 
-Self-hosted LangSmith supports GCS workload identity when its signing key set (`LANGSMITH_SIGNING_JWKS`) holds an RS256 key after the Ed25519 key. Without that key, creating a destination returns `Workload identity is not configured on this deployment.`
-
-Google must be able to verify the tokens. Either expose the issuer's `/.well-known/openid-configuration` and `/.well-known/jwks.json` to the internet, or upload the public key set to the provider with `--jwk-json-path` and set `--issuer-uri` to the issuer. With an uploaded key set, upload the new public keys after each key rotation.
-
-The deployment must be able to reach `https://sts.googleapis.com`, `https://iamcredentials.googleapis.com` when the destination impersonates a service account, and `https://storage.googleapis.com`.
+Self-hosted deployments need the setup in [Outbound identities: self-hosted deployments](/langsmith/outbound-identities#self-hosted-deployments), and must also be able to reach `https://storage.googleapis.com`.
 
 ## Switch authentication mode
 
@@ -692,7 +637,7 @@ curl --request PATCH \
 
 ### Switch from HMAC keys to GCS workload identity
 
-[Create an outbound identity](#create-an-outbound-identity) and [configure Google Cloud](#configure-google-cloud) first, then provide the provider and identity in the PATCH body. This clears the stored HMAC keys. The destination must already set `bucket_name` with `include_bucket_in_prefix` at `true`. PATCH cannot change those fields, so if the bucket name is in `prefix`, create a new destination instead.
+[Set up workload identity](#authenticate-to-gcs-with-workload-identity) first, then provide the provider and identity in the PATCH body. This clears the stored HMAC keys. The destination must already set `bucket_name` with `include_bucket_in_prefix` at `true`. PATCH cannot change those fields, so if the bucket name is in `prefix`, create a new destination instead.
 
 ```bash
 curl --request PATCH \
