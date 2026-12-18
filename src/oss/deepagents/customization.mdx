@@ -630,6 +630,61 @@ Declarative subagents defined via `subagents=` do not inherit the main agent's m
         Skill names, paths, and any hand-written hints in `create_deep_agent`'s `system_prompt`
         are the caller's responsibility to keep in sync when skills change.
     </Accordion>
+    <Accordion title="Customize the skills listing text" icon="edit">
+        <Note>
+        Subclassing `SkillsMiddleware` to override `format_skills_locations` or `format_skills_list` requires `deepagents>=0.7.48`.
+        </Note>
+
+        Subclass @[`SkillsMiddleware`] and override `format_skills_locations()` or `format_skills_list()` to change the rendered text that fills the `{skills_locations}` and `{skills_list}` slots in the system prompt template, without rewriting the entire `system_prompt` string.
+
+        - `format_skills_locations()` returns the text for the `{skills_locations}` slot. By default it renders each source as `**{label} Skills**: \`{source_path}\``.
+        - `format_skills_list(skills)` receives the deduplicated list of `SkillMetadata` and returns the text for the `{skills_list}` slot. By default it renders each skill as `- **{name}**: {description}` with a `-> Read \`{path}\`` pointer.
+
+        The example below groups skills by source directory instead of a flat list:
+
+        ```python
+        from deepagents.backends.filesystem import FilesystemBackend
+        from deepagents.middleware.skills import SkillMetadata, SkillsMiddleware
+        from deepagents import create_deep_agent
+
+
+        class GroupedSkillsMiddleware(SkillsMiddleware):
+            """Group skills under their source directory."""
+
+            def format_skills_list(self, skills: list[SkillMetadata]) -> str:
+                if not skills:
+                    return "(No skills available yet.)"
+
+                by_source: dict[str, list[SkillMetadata]] = {}
+                for skill in skills:
+                    # Group by the second-to-last path component
+                    source = "/".join(skill["path"].split("/")[:-2])
+                    by_source.setdefault(source, []).append(skill)
+
+                lines = []
+                for source, group in by_source.items():
+                    lines.append(f"### `{source}`")
+                    for skill in group:
+                        lines.append(f"- **{skill['name']}**: {skill['description']}")
+                        lines.append(f"  -> Read `{skill['path']}` for full instructions")
+                return "\n".join(lines)
+
+
+        backend = FilesystemBackend(root_dir="/project")
+
+        agent = create_deep_agent(
+            model="anthropic:claude-sonnet-4-6",
+            middleware=[
+                GroupedSkillsMiddleware(
+                    backend=backend,
+                    sources=["/skills/base/", "/skills/project/"],
+                ),
+            ],
+        )
+        ```
+
+        This approach is more targeted than the `system_prompt=` template override: it changes only the listing content while preserving the surrounding prompt structure, progressive-disclosure instructions, and load warnings.
+    </Accordion>
 </AccordionGroup>
 :::
 
