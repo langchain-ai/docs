@@ -79,7 +79,7 @@ The gateway supports workload identity for OpenAI, Anthropic, Azure Foundry, Ama
 | --- | --- | --- |
 | OpenAI | In the OpenAI dashboard, an identity provider for the issuer and a service account that trusts it. | `OPENAI_WIF_IDENTITY_PROVIDER_ID`, `OPENAI_WIF_SERVICE_ACCOUNT_ID` |
 | Anthropic | In the Anthropic Console, a federation rule that trusts the issuer. The rule decides the service account the gateway acts as. | `ANTHROPIC_WIF_ORGANIZATION_ID` (a UUID), `ANTHROPIC_WIF_FEDERATION_RULE_ID` (`fdrl_...`). Optionally `ANTHROPIC_WIF_SERVICE_ACCOUNT_ID` (`svac_...`), and `ANTHROPIC_WIF_WORKSPACE_ID` (`wrkspc_...`), which is required when the rule covers more than one Anthropic workspace. |
-| Azure Foundry | In Microsoft Entra ID, a federated credential with the **Other issuer** scenario, on an app registration or a user-assigned managed identity. Assign it the role described in [Use an Entra ID service principal](#use-an-entra-id-service-principal). | `AZURE_WIF_TENANT_ID`, `AZURE_WIF_CLIENT_ID`, `AZURE_WIF_RESOURCE_NAME` |
+| Azure Foundry | In Microsoft Entra ID, a federated credential with the **Other issuer** scenario, on an app registration or a user-assigned managed identity. Assign it the role described in [Use an Entra ID service principal](#use-an-entra-id-service-principal). | `AZURE_WIF_TENANT_ID`, `AZURE_WIF_CLIENT_ID`, `AZURE_WIF_RESOURCE_NAME` (defaults to `AZURE_FOUNDRY_RESOURCE_NAME`) |
 | Amazon Bedrock | In AWS IAM, an OpenID Connect provider for the issuer and audience, and a role that trusts it, with conditions on the audience and on the subject (`<issuer-host>:sub`). Give the role the permissions in [Use an IAM role](#use-an-iam-role). | `AWS_WIF_ROLE_ARN`. Optionally `AWS_WIF_REGION`. |
 | Gemini Enterprise Agent Platform | In Google Cloud, an OIDC workload identity pool provider for the issuer, with the default audience and `google.subject` mapped to `assertion.sub`. Grant only the subject the Workload Identity User role on a service account that can call Gemini Enterprise Agent Platform. | `VERTEX_WIF_PROVIDER`, `VERTEX_WIF_SERVICE_ACCOUNT`, `VERTEX_WIF_PROJECT`. Optionally `VERTEX_WIF_LOCATION`. |
 
@@ -89,11 +89,13 @@ When a workspace has both workload identity and a provider key for the same prov
 
 Workload identity saved for the organization applies to each workspace that has no credential of its own for that provider. A workspace's own workload identity or provider key takes precedence.
 
+On self-hosted LangSmith, the provider fetches LangSmith's signing keys from the issuer URL, so the provider must be able to reach that URL. If the form shows no issuer, your instance does not sign workload identity tokens, and workload identity is unavailable.
+
 For Azure Foundry and Amazon Bedrock, the gateway uses a stored key in place of workload identity only when the key reaches the same Foundry resource or AWS Region.
 
 ## Configure Amazon Bedrock
 
-Amazon Bedrock supports three credential methods, which you set in the provider form, and [workload identity federation](#use-workload-identity-federation):
+Amazon Bedrock supports [workload identity federation](#use-workload-identity-federation) and three other credential methods, all set in the provider form:
 
 | Method | Secrets | Notes |
 | --- | --- | --- |
@@ -103,7 +105,7 @@ Amazon Bedrock supports three credential methods, which you set in the provider 
 
 On self-hosted LangSmith, the gateway can also use the AWS credentials of its own pod, such as an IAM role for the `agent-gateway` service account, when the workspace has no Bedrock secrets. Set the role annotation in `agentGateway.serviceAccount.annotations` in your Helm values.
 
-If a workspace has secrets for more than one method, the gateway uses the first it finds in this order: bearer token, IAM role, AWS credentials, then, on self-hosted, the pod's credentials.
+If a workspace has secrets for more than one method, the gateway uses the first it finds in this order: workload identity, bearer token, IAM role, AWS credentials, then, on self-hosted, the pod's credentials. When the workload identity exchange fails, the gateway uses the next method only if it calls the same AWS Region.
 
 Every method also reads an optional `AWS_BEDROCK_REGION`, which defaults to `us-east-1`. Set it to a bare Region name, not a URL. When it is unset and the model ID is a [cross-Region inference profile](https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html), such as one starting with `eu.`, the gateway uses a Region in that profile's geography.
 
@@ -154,9 +156,9 @@ Send a test request with a `bedrock/<model-id>` model ID, using a model ID from 
 
 ## Configure Azure Foundry
 
-Azure Foundry supports either an API key or a Microsoft Entra ID service principal. Service principal authentication lets you use resources that [disable local authentication](https://learn.microsoft.com/en-us/azure/ai-services/disable-local-auth).
+Azure Foundry supports an API key, a Microsoft Entra ID service principal, or [workload identity federation](#use-workload-identity-federation). Service principal authentication and workload identity let you use resources that [disable local authentication](https://learn.microsoft.com/en-us/azure/ai-services/disable-local-auth).
 
-Both methods require `AZURE_FOUNDRY_RESOURCE_NAME`. Set it to the Azure resource name, not a URL or deployment name. The gateway sends requests to `<resource-name>.openai.azure.com` in the Azure public cloud.
+The API key and service principal methods require `AZURE_FOUNDRY_RESOURCE_NAME`. Workload identity reads `AZURE_WIF_RESOURCE_NAME`, and uses `AZURE_FOUNDRY_RESOURCE_NAME` when it is unset. Set either to the Azure resource name, not a URL or deployment name. The gateway sends requests to `<resource-name>.openai.azure.com` in the Azure public cloud.
 
 For API key authentication, add `AZURE_FOUNDRY_API_KEY` and `AZURE_FOUNDRY_RESOURCE_NAME` through the Azure Foundry provider form, as described in [Add a provider key](#add-a-provider-key).
 
@@ -177,7 +179,7 @@ To use an Entra ID service principal instead of an API key:
    | `AZURE_CLIENT_ID` | Application (client) ID. |
    | `AZURE_CLIENT_SECRET` | Client secret value. |
 
-   Select **Custom** in the provider selector to enter each secret's name and value. The Azure Foundry provider form only exposes API key authentication.
+   Select **Custom** in the provider selector to enter each secret's name and value. The Azure Foundry provider form offers the API key and workload identity methods, not a client secret.
 
 1. Remove `AZURE_FOUNDRY_API_KEY` from the workspace if it is set. An API key takes precedence over service principal credentials, even when the resource disables API key authentication.
 
