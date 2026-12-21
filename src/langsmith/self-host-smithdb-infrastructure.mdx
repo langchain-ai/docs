@@ -121,7 +121,7 @@ The examples below use the `small` tier. Substitute the sizes for your tier.
 <Tabs>
 <Tab title="LangSmith 0.17">
 
-Set `storageClassName`, or leave it empty to use the cluster default. The tier sets the volume size, CPU, and memory. The chart sets `fsGroup: 1001` and the query disk cache limit. On OpenShift, the namespace's group replaces `1001`. See [OpenShift](#openshift).
+Set `storageClassName`, or leave it empty to use the cluster default. The tier sets the volume size, CPU, and memory. The chart sets `fsGroup: 1001` and the query disk cache limit. On OpenShift, when the chart leaves the IDs out, the namespace's group replaces `1001`. See [OpenShift](#openshift).
 
 ```yaml
 smithdb:
@@ -1162,19 +1162,35 @@ smithdb:
 
 ## OpenShift
 
-SmithDB runs under the default `restricted-v2` security context constraint (SCC). It does not need root, added capabilities, or a custom SCC. Do not grant the `privileged` or `anyuid` SCC to the SmithDB service account.
+SmithDB can run under the default `restricted-v2` security context constraint (SCC). It does not need root, added capabilities, or a custom SCC. Do not grant the `privileged` or `anyuid` SCC to the SmithDB or RustFS service accounts.
 
-OpenShift assigns user and group IDs to pods from a range for each namespace, and `restricted-v2` rejects pods that request other IDs. With Helm chart `0.19.0` or later, the chart leaves `runAsUser`, `runAsGroup`, and `fsGroup` out of the SmithDB pods on OpenShift. OpenShift then assigns the IDs, and the cache volume belongs to the namespace's group.
+OpenShift assigns user and group IDs to pods from a range for each namespace, and `restricted-v2` rejects pods that request other IDs. The chart can leave `runAsUser`, `runAsGroup`, and `fsGroup` out of the SmithDB pods on OpenShift. OpenShift then assigns the IDs, and the cache volume belongs to the namespace's group.
 
 `openshift.adaptSecurityContext` controls this behavior:
 
 | Value | Behavior |
 |---|---|
-| `auto` | The default. Leaves the IDs out when the cluster serves the `security.openshift.io/v1` API. On other clusters, the chart sets the IDs. |
+| `auto` | Leaves the IDs out when the cluster serves the `security.openshift.io/v1` API. On other clusters, the chart sets the IDs. |
 | `force` | Always leaves the IDs out. |
 | `disabled` | Always sets the IDs. |
 
-Helm detects the API only when it reads the cluster's API list. `helm install`, `helm upgrade`, and `helm install --dry-run=server` read it. Argo CD passes the destination cluster's API list to Helm, so `auto` works there too. `helm template` and client-side `helm install --dry-run` do not read it. With `auto`, they render the IDs as if the cluster were not OpenShift, and `restricted-v2` rejects the pods.
+The minimum chart version and the default value depend on the LangSmith version:
+
+| LangSmith version | Helm chart | Default |
+|---|---|---|
+| 0.18 | `0.18.37` or later | `disabled` |
+| 0.19 | `0.19.0` or later | `auto` |
+
+On LangSmith 0.18, set `auto` to run SmithDB on OpenShift:
+
+```yaml
+openshift:
+  adaptSecurityContext: auto
+```
+
+With `auto`, the chart detects OpenShift only when Helm has the destination cluster's API list. Helm reads it during `helm install` and `helm upgrade`, also with `--dry-run` on Helm 3 and with `--dry-run=server` on Helm 4. Argo CD supplies the destination cluster's API list to Helm, so detection works there too. An Argo CD config management plugin that runs `helm template` does not supply it.
+
+`helm template` and `--dry-run=client` on Helm 4 do not read the cluster's API list. Without it, the chart renders the IDs as it would for a cluster that is not OpenShift, and `restricted-v2` rejects the pods.
 
 If you render the chart without the cluster's API list, set `force`:
 
@@ -1182,6 +1198,8 @@ If you render the chart without the cluster's API list, set `force`:
 openshift:
   adaptSecurityContext: force
 ```
+
+Use `force` only on OpenShift. Other clusters do not assign the IDs, so SmithDB cannot write to `/data`, and RustFS does not start.
 
 Alternatively, pass the API to `helm template`:
 
@@ -1191,11 +1209,23 @@ helm template langsmith langchain/langsmith --values langsmith_config.yaml --ver
 
 The value also applies to the bundled [RustFS](/langsmith/self-host-blob-storage#use-the-bundled-rustfs) and the TaskDB PostgreSQL of the migration. With `auto` on OpenShift, or with `force`, the chart also leaves out IDs that you set for these components. To keep your IDs, set `disabled` and grant an SCC that allows them.
 
+When the chart leaves the IDs out, SmithDB pods also use `commonPodSecurityContext`. The chart leaves out the IDs that `commonPodSecurityContext` sets, so that OpenShift assigns them.
+
+When the chart leaves the IDs out, it also sets the pod annotation `openshift.io/required-scc: restricted-v2` on these pods. OpenShift 4.14 and later then admit the pods only with `restricted-v2`, also when the service account can use `anyuid`. With `anyuid`, OpenShift does not assign the IDs. SmithDB then cannot write to `/data`, and RustFS does not start. To require a different SCC, set `openshift.requiredSCC`. To leave the annotation out, set `openshift.requiredSCC` to `""`. OpenShift 4.13 and earlier ignore the annotation, so remove `anyuid` grants from these service accounts there.
+
+To see the SCC that OpenShift used for a pod, run:
+
+```bash
+oc get pod <pod> -n <namespace> -o jsonpath='{.metadata.annotations.openshift\.io/scc}'
+```
+
+The command prints `restricted-v2`.
+
 For the cache, use a StorageClass that sets a filesystem type, so that Kubernetes applies the namespace's group to `/data`. On AWS, use the gp3 StorageClass in the AWS tab of [Provider setup](#provider-setup). OpenShift on AWS installs the EBS CSI driver.
 
 On AWS, OpenShift clusters that use AWS Security Token Service (STS) give pods IAM roles through the pod identity webhook. Use the IRSA Helm values in the AWS tab of [Provider setup](#provider-setup). In the role's trust policy, name the cluster's OIDC provider and the SmithDB service account.
 
-SmithDB on OpenShift is tested with OKD 5.0, the community distribution of OpenShift, on AWS. The test used the cluster topology, Amazon RDS for the metastore, and Amazon S3 for object storage.
+SmithDB on OpenShift is tested with OKD 5.0, the community distribution of OpenShift, on AWS, with LangSmith 0.19. The test used the cluster topology, Amazon RDS for the metastore, and Amazon S3 for object storage. It did not include the bundled RustFS, the TaskDB PostgreSQL of the migration, or the unified topology.
 
 ## Pod network access
 

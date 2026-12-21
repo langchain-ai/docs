@@ -58,13 +58,15 @@ kubectl exec -n NAMESPACE SMITHDB_INGESTION_POD -- ls -ldn /data
 
 Owner and group `0 0` mean root. StorageClass parameters cannot be changed in place. Create a new StorageClass with `csi.storage.k8s.io/fstype: ext4` as shown in [Cache storage](/langsmith/self-host-smithdb-infrastructure#cache-storage), set `smithdb.cache.storageClassName` to its name, and apply your Helm update. This recreates the affected SmithDB pods with new cache volumes.
 
-**SmithDB pods are not created on OpenShift.** The query, ingestion, and compaction worker Deployments stay at zero ready replicas. Their ReplicaSet events show `unable to validate against any security context constraint` and `fsGroup: Invalid value: [1001]: 1001 is not an allowed group`. List the events:
+On OpenShift, the `anyuid` SCC can also cause this error. With `anyuid`, OpenShift does not assign the pod's `fsGroup`. The chart requires `restricted-v2` on OpenShift 4.14 and later, so this occurs only when `openshift.requiredSCC` is empty or on OpenShift 4.13 and earlier. Remove the `anyuid` grant from the SmithDB service account. To see the SCC of a pod, see [OpenShift](/langsmith/self-host-smithdb-infrastructure#openshift).
+
+**SmithDB pods are not created on OpenShift.** The query, ingestion, and compaction worker Deployments stay at zero ready replicas. Their ReplicaSet events show `unable to validate against any security context constraint` and `1001 is not an allowed group`. With the bundled RustFS, its StatefulSet does not create a pod either, and its events show `10001 is not an allowed group`. List the events:
 
 ```bash
 kubectl get events -n NAMESPACE --field-selector reason=FailedCreate
 ```
 
-The pods request `fsGroup: 1001`, and the `restricted-v2` SCC allows only the namespace's group. Use Helm chart `0.19.0` or later. If you render the chart without the cluster's API list, as `helm template` and client-side `helm install --dry-run` do, set `openshift.adaptSecurityContext: force`. If you set it to `disabled`, remove that setting. Do not grant the `privileged` or `anyuid` SCC to SmithDB. See [OpenShift](/langsmith/self-host-smithdb-infrastructure#openshift).
+The pods request `fsGroup: 1001`, and the `restricted-v2` SCC allows only the namespace's group. Use Helm chart `0.18.37` or later. On LangSmith 0.18, set `openshift.adaptSecurityContext: auto`. On LangSmith 0.19, `auto` is the default, so remove a `disabled` setting if you have one. If you render the chart without the cluster's API list, as `helm template` does, set `openshift.adaptSecurityContext: force`. Do not grant the `privileged` or `anyuid` SCC to SmithDB. See [OpenShift](/langsmith/self-host-smithdb-infrastructure#openshift).
 
 **SmithDB logs `Too many open files (os error 24)`.** The query disk cache can hold more than 100,000 open files. At startup, each SmithDB service raises its open-file soft limit to the hard limit that the container runtime sets. Find the limit in the startup log line `Raised the open-file soft limit to the hard limit` or `Open-file soft limit is already at the hard limit`:
 
