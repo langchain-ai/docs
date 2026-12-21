@@ -40,20 +40,24 @@ The [Splunk example](#forward-events-to-splunk) follows all of these except retr
 An agent access token is a short-lived token that identifies a deployed agent to other services. Each time LangSmith issues one, it records an event with the operation `mint_agent_access_token`:
 
 - The event belongs to the agent's organization and workspace. This includes [Fleet](/langsmith/fleet/index) agents, whose tokens LangSmith requests on your behalf.
-- A failed request does not record an event.
+- A failed request does not record an event, except one that LangSmith refuses because the agent environment is disabled. That refusal records a failed event without the token's details.
 - The token itself is never recorded.
 
-The token's details are under `unmapped.original_audit_log.enrichments.agent_access_token`. Each field uses the name of the matching claim in the token. To match an event to a token, use its `jti` or `sub`.
+The token's details are under `unmapped.original_audit_log.enrichments.agent_access_token`. Each field uses the name of the matching claim in the token. To match an event to a token, use its `jti` or `sub`. To check a token itself, see [Verify agent access tokens](/langsmith/agent-access-tokens).
+
+<Note>
+LangSmith does not issue [delegated tokens](/langsmith/agent-access-tokens#tell-app-only-and-delegated-tokens-apart) yet. Until it does, no event has a `sub` of the form `user:<ls_user_id>`, and a search for delegated tokens finds nothing.
+</Note>
 
 | Field | Description |
 | --- | --- |
-| `sub` | The token's subject, in the form `ws:<workspace_id>:agent:<agent_uuid>:env:<environment>`. |
+| `sub` | The token's subject: the agent environment, in the form `agent:<agent_uuid>:env:<environment>`. In a [delegated token](/langsmith/agent-access-tokens#tell-app-only-and-delegated-tokens-apart), the user, in the form `user:<ls_user_id>`. |
 | `ls_agent_id` | The agent's ID. |
 | `ls_agent_uuid` | The agent's UUID. |
 | `ls_env` | The agent environment, for example `PRODUCTION`. |
 | `ls_deployment_id` | The deployment that requested the token. |
-| `ls_proof` | How the deployment proved its identity: `deployment_key`, `pod_token`, or `sandbox_callback`. |
-| `ls_user_id` | The user the agent acts for. Present only when the run acts for a user. |
+| `ls_proof` | How the deployment proved its identity, such as `deployment_key`, `pod_token`, or `sandbox_callback`. |
+| `ls_user_id` | The user linked to the run, if any. The token is delegated only when `sub` is `user:<ls_user_id>`. |
 | `ls_trigger` | What started the run, such as a cron job, as `kind` and `id`. Present only for triggered runs. |
 | `aud` | The audience: the service the token is for. |
 | `jti` | The token's unique ID. |
@@ -173,7 +177,8 @@ Then add one of these:
 | Every token for one agent | `\| search token.ls_agent_id="<agent-id>" \| table _time token.ls_env token.ls_proof token.aud token.jti` |
 | Token requests by environment and proof | `\| stats count by token.ls_env token.ls_proof` |
 | One token | `\| search token.jti="<jti>"` |
-| Tokens an agent requested for one user | `\| search token.ls_user_id="<user-id>"` |
+| Tokens that name one user | `\| search token.ls_user_id="<user-id>"` |
+| Delegated tokens for one user | `\| search token.sub="user:<user-id>"` |
 | Cloud provider tokens | `\| search token.aud IN ("sts.amazonaws.com/langsmith-agents", "api://AzureADTokenExchange/langsmith-agents", "https://iam.googleapis.com/langsmith-agents") \| table _time token.sub token.aud token.exp` |
 
 ## See also
