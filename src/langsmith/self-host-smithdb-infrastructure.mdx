@@ -1201,31 +1201,15 @@ openshift:
 
 Use `force` only on OpenShift. Other clusters do not assign the IDs, so SmithDB cannot write to `/data`, and RustFS does not start.
 
-Alternatively, pass the API to `helm template`:
-
-```bash
-helm template langsmith langchain/langsmith --values langsmith_config.yaml --version <version> -n <namespace> --api-versions security.openshift.io/v1
-```
-
 The value also applies to the bundled [RustFS](/langsmith/self-host-blob-storage#use-the-bundled-rustfs) and the TaskDB PostgreSQL of the migration. With `auto` on OpenShift, or with `force`, the chart also leaves out IDs that you set for these components. To keep your IDs, set `disabled` and grant an SCC that allows them.
 
-When the chart leaves the IDs out, SmithDB pods also use `commonPodSecurityContext`. The chart leaves out the IDs that `commonPodSecurityContext` sets, so that OpenShift assigns them.
+SmithDB pods ignore `commonPodSecurityContext`, except on OpenShift with `auto` or `force`. There, the chart applies it without `runAsUser`, `runAsGroup`, and `fsGroup`, so that OpenShift still assigns the IDs.
 
-When the chart leaves the IDs out, it also sets the pod annotation `openshift.io/required-scc: restricted-v2` on these pods. OpenShift 4.14 and later then admit the pods only with `restricted-v2`, also when the service account can use `anyuid`. With `anyuid`, OpenShift does not assign the IDs. SmithDB then cannot write to `/data`, and RustFS does not start. To require a different SCC, set `openshift.requiredSCC`. To leave the annotation out, set `openshift.requiredSCC` to `""`. OpenShift 4.13 and earlier ignore the annotation, so remove `anyuid` grants from these service accounts there.
+The chart also sets the pod annotation `openshift.io/required-scc: restricted-v2`, so OpenShift 4.14 and later use `restricted-v2` even when the service account can use `anyuid`. OpenShift 4.13 and earlier ignore the annotation, so remove `anyuid` grants from these service accounts there.
 
-To see the SCC that OpenShift used for a pod, run:
-
-```bash
-oc get pod <pod> -n <namespace> -o jsonpath='{.metadata.annotations.openshift\.io/scc}'
-```
-
-The command prints `restricted-v2`.
-
-For the cache, use a StorageClass that sets a filesystem type, so that Kubernetes applies the namespace's group to `/data`. On AWS, use the gp3 StorageClass in the AWS tab of [Provider setup](#provider-setup). OpenShift on AWS installs the EBS CSI driver.
+For the cache, use a StorageClass that sets a filesystem type, so that Kubernetes applies the namespace's group to `/data`. See [Cache storage](#cache-storage).
 
 On AWS, OpenShift clusters that use AWS Security Token Service (STS) give pods IAM roles through the pod identity webhook. Use the IRSA Helm values in the AWS tab of [Provider setup](#provider-setup). In the role's trust policy, name the cluster's OIDC provider and the SmithDB service account.
-
-SmithDB on OpenShift is tested with OKD 5.0, the community distribution of OpenShift, on AWS, with LangSmith 0.19. The test used the cluster topology, Amazon RDS for the metastore, and Amazon S3 for object storage. It did not include the bundled RustFS, the TaskDB PostgreSQL of the migration, or the unified topology.
 
 ## Pod network access
 

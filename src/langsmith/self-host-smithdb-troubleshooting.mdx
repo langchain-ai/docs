@@ -58,7 +58,13 @@ kubectl exec -n NAMESPACE SMITHDB_INGESTION_POD -- ls -ldn /data
 
 Owner and group `0 0` mean root. StorageClass parameters cannot be changed in place. Create a new StorageClass with `csi.storage.k8s.io/fstype: ext4` as shown in [Cache storage](/langsmith/self-host-smithdb-infrastructure#cache-storage), set `smithdb.cache.storageClassName` to its name, and apply your Helm update. This recreates the affected SmithDB pods with new cache volumes.
 
-On OpenShift, the `anyuid` SCC can also cause this error. With `anyuid`, OpenShift does not assign the pod's `fsGroup`. The chart requires `restricted-v2` on OpenShift 4.14 and later, so this occurs only when `openshift.requiredSCC` is empty or on OpenShift 4.13 and earlier. Remove the `anyuid` grant from the SmithDB service account. To see the SCC of a pod, see [OpenShift](/langsmith/self-host-smithdb-infrastructure#openshift).
+On OpenShift, the `anyuid` SCC can also cause this error. With `anyuid`, OpenShift does not assign the pod's `fsGroup`. The chart requires `restricted-v2` on OpenShift 4.14 and later, so this occurs only on OpenShift 4.13 and earlier. Check the SCC of the pod:
+
+```bash
+oc get pod SMITHDB_INGESTION_POD -n NAMESPACE -o jsonpath='{.metadata.annotations.openshift\.io/scc}'
+```
+
+If the command prints `anyuid`, remove the `anyuid` grant from the SmithDB service account. See [OpenShift](/langsmith/self-host-smithdb-infrastructure#openshift).
 
 **SmithDB pods are not created on OpenShift.** The query, ingestion, and compaction worker Deployments stay at zero ready replicas. Their ReplicaSet events show `unable to validate against any security context constraint` and `1001 is not an allowed group`. With the bundled RustFS, its StatefulSet does not create a pod either, and its events show `10001 is not an allowed group`. List the events:
 
