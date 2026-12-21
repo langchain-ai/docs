@@ -397,6 +397,8 @@ async def main() -> None:
 
 Locally, `FoundryCheckpointSaver` writes to `~/.agentserver/state_stores` (override with `AGENTSERVER_STATE_ROOT`). In Foundry-hosted agents, it uses Foundry State Store with container protocol `2.0.0`. For database-backed checkpoints, use the async `CosmosDBSaver` from `langchain-azure-cosmosdb`.
 
+For persisted per-user state, set `user_isolation=True`. See [Foundry State Store partitioning](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-state-store#partition-data) for shared state and caller identity requirements.
+
 ### Azure cosmos DB chat message history
 
 > [Azure Cosmos DB](https://learn.microsoft.com/azure/cosmos-db/) provides chat message history storage for conversational AI applications, enabling you to persist and retrieve conversation history with low latency and high availability.
@@ -610,7 +612,8 @@ See the [vector store guide](/oss/integrations/vectorstores/azuresearch) and the
 Before you begin, you need an Azure subscription, a Foundry project, a deployed chat model, Python 3.11 or later, and Azure CLI authentication. Deploying the agent also requires the Foundry Project Manager role on the project.
 
 - **Why host on Microsoft Foundry:** Read [Hosting your LangGraph application on Microsoft Foundry Agents](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/hosting-your-langgraph-application-on-microsoft-foundry-agents/4573342) for an overview of the architecture and managed runtime benefits.
-- **Migrating an existing graph:** Follow the step-by-step [LangGraph-to-Foundry migration guide](https://github.com/langchain-ai/langchain-azure/blob/main/libs/azure-ai/docs/hosting/host-langgraph-on-foundry.md).
+- **New Foundry agents with Microsoft Entra ID:** Use [`AzureAIOpenAIApiChatModel`](#openai-compatible-models) with `use_responses_api=True` for a Foundry model deployment that supports the Responses API.
+- **Migrating an existing graph:** Keep your current model calls when moving the graph to Foundry. Follow the [LangGraph-to-Foundry migration guide](https://github.com/langchain-ai/langchain-azure/blob/main/libs/azure-ai/docs/hosting/host-langgraph-on-foundry.md).
 - **New or migrated agents:** Use the [LangGraph hosting guide](https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/langchain-hosted-agents) and the [Foundry LangGraph samples](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph) for prerequisites, local runs, and deployment.
 
 Choose a hosting protocol based on how clients interact with the agent:
@@ -621,6 +624,8 @@ Choose a hosting protocol based on how clients interact with the agent:
 | Invocations | `--protocol invocations` | `InvocationsHostServer` | `/invocations` | You need a custom JSON shape, a webhook-style endpoint, or non-conversational processing.                                           |
 
 <Note>For hosted graphs using `BaseChatOpenAI`-based models with the Responses API, use `output_version="responses/v1"`. You can omit this setting in `langchain-openai` 1.0.0 or later, unless overridden by `LC_OUTPUT_VERSION`. This guidance applies to both Responses and Invocations hosting protocols.</Note>
+
+Set `store=False` on the Responses model client when the graph carries message history. The `store` flag on a hosted Responses request controls the hosted response record separately.
 
 See the complete run samples for the [Responses protocol](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/responses/10-run) and [Invocations protocol](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/invocations/03-run).
 
@@ -647,7 +652,7 @@ Set the Foundry project endpoint and model deployment name, then select the prot
     </Tab>
 </Tabs>
 
-For deployment, set `codeConfiguration.entryPoint` on the agent service in `azure.yaml` to the same runner and protocol. Keep the existing project path, runtime, and dependency resolution settings:
+Set `startupCommand` in `azure.yaml` for local runs with `azd ai agent run`. For source deployment, set the agent service's `codeConfiguration.entryPoint` to the same runner and protocol. Keep the existing project path, runtime, and dependency resolution settings:
 
 <Tabs>
         <Tab title="Responses">
@@ -703,7 +708,7 @@ ResponsesHostServer(graph, enable_response_branching=True).run()
 
 See the [branching sample](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/responses/15-branching) for full requirements and client examples.
 
-The Microsoft Learn guide includes complete examples for both protocols, conversation state, human-in-the-loop flows, testing, deployment, and troubleshooting.
+See the [Microsoft Learn hosting guide](https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/langchain-hosted-agents) for protocol examples, conversation state, recovery, and deployment. Use the built-in host instrumentation and see [hosted agent telemetry](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-hosted-agent-telemetry) for export settings and content capture.
 
 ### Durable LangGraph execution with Azure Durable Task Scheduler
 
