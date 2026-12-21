@@ -28,7 +28,7 @@ Each request uses one of these credential sources. Each source has a different b
 
 The gateway picks the source from the request:
 
-- **Model ID**: a `<provider>/<model>` ID, such as `anthropic/claude-opus-5`, uses your provider key for that provider. A `custom/<name>` ID uses the configuration's secret. A hosted model ID listed on [Gateway Credits](/langsmith/llm-gateway-credits#available-models), such as `moonshotai/kimi-k3`, uses Gateway Credits.
+- **Model ID**: a `<provider>/<model>` ID, such as `anthropic/claude-opus-5`, uses your workload identity or provider key for that provider. A `custom/<name>` ID uses the configuration's secret. A hosted model ID listed on [Gateway Credits](/langsmith/llm-gateway-credits#available-models), such as `moonshotai/kimi-k3`, uses Gateway Credits.
 - **Claude subscription**: when a request carries an Anthropic OAuth token, the gateway forwards it to Anthropic and does not load the workspace's `ANTHROPIC_API_KEY`.
 
 ## Add a provider key
@@ -42,8 +42,8 @@ The gateway reads these secret names:
 | Provider | Secret name |
 | --- | --- |
 | Anthropic | `ANTHROPIC_API_KEY`, or [workload identity](#use-workload-identity-federation) |
-| AWS Bedrock | `AWS_IAM_ROLE_ARN`, access keys, or `AWS_BEARER_TOKEN_BEDROCK`. See [Configure Amazon Bedrock](#configure-amazon-bedrock). |
-| Azure Foundry | `AZURE_FOUNDRY_API_KEY` and `AZURE_FOUNDRY_RESOURCE_NAME`. For Entra ID, see [Configure Azure Foundry](#configure-azure-foundry). |
+| AWS Bedrock | `AWS_IAM_ROLE_ARN`, access keys, `AWS_BEARER_TOKEN_BEDROCK`, or workload identity. See [Configure Amazon Bedrock](#configure-amazon-bedrock). |
+| Azure Foundry | `AZURE_FOUNDRY_API_KEY` and `AZURE_FOUNDRY_RESOURCE_NAME`. For Entra ID or workload identity, see [Configure Azure Foundry](#configure-azure-foundry). |
 | Baseten | `BASETEN_API_KEY` |
 | DeepSeek | `DEEPSEEK_API_KEY` |
 | Fireworks | `FIREWORKS_API_KEY` |
@@ -56,7 +56,7 @@ The gateway reads these secret names:
 | TypeSafe | `TYPESAFE_API_KEY` |
 | xAI | `XAI_API_KEY` |
 
-If a workspace has no key for a provider, the Simulator marks that provider's models as **Needs key** and asks for a key before it runs a request. It saves the key as a workspace secret in the current workspace.
+If a workspace has no provider key or workload identity for a provider, either its own or the organization's, the Simulator marks that provider's models as **Needs key** and asks for a key before it runs a request. It saves the key as a workspace secret in the current workspace.
 
 ## Use workload identity federation
 
@@ -72,8 +72,10 @@ The gateway supports workload identity for OpenAI, Anthropic, Azure Foundry, Ama
     - **Audience**: the provider's default audience. Gemini Enterprise Agent Platform uses the audience of the workload identity provider you create.
     - **Subject**: `ws:<workspace-id>:gateway` for a workspace, or `org:<organization-id>:gateway` for an organization.
 1. At the provider, create the trust with these values, as described for each provider in the table below. Restrict the trust to the subject, so that it accepts no other LangSmith workspace or organization.
-1. Enter the IDs the provider gives you, and click **Verify**. The gateway runs the token exchange with these IDs and reports whether the provider accepted it.
+1. Enter the IDs the provider gives you, and click **Verify**. The gateway runs the token exchange with these IDs and reports whether the provider accepted it. A passing check confirms the exchange, not access to the models. For Azure Foundry, it does not check the resource name. For Gemini Enterprise Agent Platform, it does not check the project or location.
 1. Click **Save**.
+
+Each provider needs its own trust and returns its own IDs. The following table lists what to create at each provider and the secrets that hold the IDs:
 
 | Provider | Trust to create at the provider | Secrets |
 | --- | --- | --- |
@@ -85,9 +87,14 @@ The gateway supports workload identity for OpenAI, Anthropic, Azure Foundry, Ama
 
 ### Understand which credential the gateway uses
 
-When a workspace has both workload identity and a provider key for the same provider, the gateway uses workload identity. If the provider refuses the token, or the setup is incomplete, the gateway uses the key for that call instead. You can therefore save the IDs before the trust exists at the provider, and remove the key once requests succeed.
+When a workspace has both workload identity and a provider key for the same provider, the gateway uses workload identity. If the token exchange fails, for example because the trust does not exist yet or the setup is incomplete, the gateway uses the key for that call instead. If the exchange succeeds and the provider then rejects the request, the gateway returns the provider's error and does not use the key. You can therefore save the IDs before the trust exists at the provider.
 
-Workload identity saved for the organization applies to each workspace that has no credential of its own for that provider. A workspace's own workload identity or provider key takes precedence.
+Because of this fallback, a successful request does not show that workload identity works: the key may have served it. Before you remove the key:
+
+- Click **Verify** on the workload identity secret and confirm that the exchange passes.
+- Keep the key if the Playground or evaluators in the workspace call that provider. They do not read workload identity.
+
+Workload identity saved for the organization applies to each workspace that has no credential of its own for that provider. A workspace's own workload identity or provider key takes precedence, even when it is incomplete: a workspace that holds only some of a provider's secrets, such as `AZURE_WIF_TENANT_ID` alone, does not use the organization's workload identity for that provider. Organization workload identity does not apply to workspaces on a [BYOC](/langsmith/byoc) data plane.
 
 On self-hosted LangSmith, the provider fetches LangSmith's signing keys from the issuer URL, so the provider must be able to reach that URL. If the form shows no issuer, your instance does not sign workload identity tokens, and workload identity is unavailable.
 
@@ -105,7 +112,7 @@ Amazon Bedrock supports [workload identity federation](#use-workload-identity-fe
 
 On self-hosted LangSmith, the gateway can also use the AWS credentials of its own pod, such as an IAM role for the `agent-gateway` service account, when the workspace has no Bedrock secrets. Set the role annotation in `agentGateway.serviceAccount.annotations` in your Helm values.
 
-If a workspace has secrets for more than one method, the gateway uses the first it finds in this order: workload identity, bearer token, IAM role, AWS credentials, then, on self-hosted, the pod's credentials. When the workload identity exchange fails, the gateway uses the next method only if it calls the same AWS Region.
+If a workspace has secrets for more than one method, the gateway uses the first it finds in this order: workload identity, bearer token, IAM role, AWS credentials, then, on self-hosted, the pod's credentials. When the workload identity exchange fails, the gateway uses the next stored method only if it calls the same AWS Region. It does not fall back to the pod's credentials: on a self-hosted instance that relies on them, a failed exchange fails the call. To return to the pod's credentials, delete the `AWS_WIF_ROLE_ARN` secret.
 
 Every method also reads an optional `AWS_BEDROCK_REGION`, which defaults to `us-east-1`. Set it to a bare Region name, not a URL. When it is unset and the model ID is a [cross-Region inference profile](https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html), such as one starting with `eu.`, the gateway uses a Region in that profile's geography.
 
@@ -230,11 +237,12 @@ On self-hosted LangSmith, [GKE workload identity](/langsmith/self-host-gke-verte
 
 The gateway passes provider errors through to the caller, so most credential problems show up as the provider's own status code and error body. The [`X-LangSmith-Gateway-Metadata`](/langsmith/llm-gateway-api-formats#read-response-metadata) response header tells the two apart: for a provider error, it includes `"outcome":"upstream_error"` and `"upstream_error_source":"provider_response"`, with the provider's status in `upstream_status_code`.
 
-To see which providers the caller's workspace can reach, call [`GET /v1/models`](/langsmith/llm-gateway-api-formats#list-models). It lists `<provider>/<model>` IDs only for providers that have a key in that workspace.
+To see which providers the caller's workspace can reach, call [`GET /v1/models`](/langsmith/llm-gateway-api-formats#list-models). It lists `<provider>/<model>` IDs only for providers that the workspace can reach with a provider key or workload identity.
 
 | Status and response | Cause | Fix |
 | --- | --- | --- |
 | `424` with `Required workspace secret "<SECRET_NAME>" is missing.` | The workspace that the caller's API key belongs to has no key for the provider in the model ID. | [Add the provider key](#add-a-provider-key) to that workspace, or use an API key from a workspace that has one. |
+| `424` with `incomplete <provider> workload identity configuration` | The workspace or organization has some of the provider's workload identity secrets, but not all the required ones. | Add the missing secrets the error names, as listed in [Set up the trust](#set-up-the-trust), or add a provider key. |
 | An API key error from the provider, such as OpenAI's `Incorrect API key provided: sk-...`, or a `400` from xAI with `Incorrect API key provided.` | The provider key stored in LangSmith is invalid or revoked. | Replace the stored provider key. |
 | Anthropic's `invalid x-api-key`, with the client's base URL set to the gateway | The stored Anthropic key is invalid or revoked. | Replace the stored `ANTHROPIC_API_KEY`. |
 
