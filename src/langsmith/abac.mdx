@@ -331,11 +331,22 @@ Requests authenticated with a service key have no associated `ls_user_id`, so co
 
 ### Responses under metadata conditions
 
-When metadata conditions apply to a user in a project, LangSmith filters that user's reads in the project to the traces they can see:
+When root run metadata or owner conditions limit `runs:read` in a project, LangSmith filters reads to the traces the user can see:
 
 - Run lists, trace lists, and run analytics omit hidden traces.
 - Requesting a hidden trace or one of its runs by ID returns `404 Not Found`. This includes downloading the trace and opening its messages or trajectory.
 - The project list omits run and feedback statistics for the project.
+- Creating public links for traces or threads and comparing experiments return `403 Forbidden`.
+
+#### Threads under trace conditions
+
+On LangSmith Cloud with SmithDB, the **Threads** tab lists threads with at least one trace you can read. The list returns thread IDs without previews, trace IDs, timestamps, or aggregate metrics. Opening a thread shows only the traces you can read, without their original turn numbers.
+
+When listing threads through the API, you can optionally narrow the results with `trace_filter`. The `filter`, `tree_filter`, `thread_filter`, and `sem_filter` parameters are not supported for conditioned thread lists.
+
+Thread statistics and whole-thread message and trajectory views remain unavailable. Messages and trajectories for individual visible traces still depend on your [input and output permissions](#control-access-to-run-inputs-and-outputs).
+
+The legacy query backend does not support filtered thread lists or details. On self-hosted LangSmith, chart 0.18.36 does not support them even with SmithDB. Chart 0.19.0-rc.39 supports them with SmithDB.
 
 ## Control trace access by root run owner
 
@@ -693,8 +704,13 @@ If you rely on the LangSmith SDK to auto-create tracing projects during trace in
 - For access through a `root_run_ls_user_id` condition, check that the user sent the trace with their own PAT or `langsmith auth login` sign-in
 - Traces sent with a service key have no owner and never match a `root_run_ls_user_id` condition
 
-**Threads, sharing, or experiment comparison returning `403 Forbidden`?**
-- These surfaces are unavailable in any project where `root_run_metadata` or `root_run_ls_user_id` conditions apply to the user. For the full list, refer to [Responses under metadata conditions](#responses-under-metadata-conditions)
+**Missing threads or thread details?**
+
+If a root run condition limits `runs:read`, the thread list and details may omit traces or fields that you normally see. See [Threads under trace conditions](#threads-under-trace-conditions) for supported deployments, filters, and views.
+
+**Public sharing or experiment comparison returning `403 Forbidden`?**
+
+Check whether root run conditions limit `runs:read`. See [Responses under metadata conditions](#responses-under-metadata-conditions).
 
 **Policy not taking effect?**
 - Confirm the policy is attached to the correct role
