@@ -248,12 +248,12 @@ Six tabs, all files flat in `src/langsmith/`:
 
 | Tab | Groups |
 |-----|--------|
-| Overview | Hosting, Agent Registry, Policies, Additional resources |
+| Overview | Hosting, Policies, Additional resources |
 | Account | Billing & usage |
 | Cloud | Network, Reference |
 | BYOC | No groups |
 | Self-hosted | Get started by cloud provider, Deploy with Terraform (AWS, GCP, Azure), Install an instance (Additional features → Enable Sandboxes), Configure an instance, Connect external services, Platform auth & access control, SmithDB, Manage an instance, Monitor an instance, Scripts, Reference |
-| Govern | Organization (Workspace setup), Users & access control, Auditing, Data & compliance |
+| Govern | Agent Registry, Organization (Workspace setup), Users & access control, Auditing, Data & compliance |
 
 #### LLM Gateway
 
@@ -282,7 +282,7 @@ Because nav names and directories diverge, use this to go from a file to its pla
 | `src/langsmith/tool-gateway*.mdx` | Agent Governance → Tool Gateway |
 | `src/langsmith/fleet/` | Agent Runtime → No-code agents → Fleet |
 | `src/langsmith/build-an-agent.mdx` | Build → Managed Agents (Get started) |
-| `src/langsmith/agent-registry.mdx`, `agent-environments.mdx`, `navigate-agents.mdx`, `create-an-agent.mdx`, `build-an-agent-link.mdx` (stub for `build-an-agent.mdx`), `deploy-to-agent-environment.mdx` | Agent Governance → LangSmith setup → Overview → Agent Registry |
+| `src/langsmith/agent-registry.mdx`, `agent-environments.mdx`, `navigate-agents.mdx`, `create-an-agent.mdx`, `build-an-agent-link.mdx` (stub for `build-an-agent.mdx`), `deploy-to-agent-environment.mdx` | Agent Governance → LangSmith setup → Govern → Agent Registry |
 | `src/langsmith/*.mdx` (everything else) | Test, Deploy, Monitor, or LangSmith setup, depending on subject |
 
 ### Reference docs
