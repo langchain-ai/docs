@@ -58,7 +58,7 @@ Replace the default **Workspace Viewer** role before saving the group. Choose th
 
 [Create a policy](/langsmith/abac#create-an-access-policy-in-the-ui) with a **Project** rule for `runs:read` that matches the project tag.
 
-- If the traces must share a project too, add a [root run metadata condition](/langsmith/abac#control-trace-access-with-root-run-metadata) to the same rule. Set the metadata before sending the trace. A trace without the expected metadata does not match a deny rule. If you cannot guarantee that label is present, use a separate project or workspace instead. In a project where a metadata condition applies to a user, threads, sharing, and experiment comparison are unavailable to that user. See [Responses under metadata conditions](/langsmith/abac#responses-under-metadata-conditions).
+- If the traces must share a project too, add a [root run metadata condition](/langsmith/abac#control-trace-access-with-root-run-metadata) to the same rule. Set the metadata before sending the trace. A trace without the expected metadata does not match a deny rule. If you cannot guarantee that label is present, use a separate project or workspace instead. Check [how trace conditions affect threads, sharing, and experiment comparison](/langsmith/abac#responses-under-metadata-conditions) before using this approach.
 - If the leads need trace contents through an allow policy, add two **Project** rules: `runs:read-inputs` and `runs:read-outputs`. Use the same conditions as `runs:read`. See [Control access to run inputs and outputs](/langsmith/abac#control-access-to-run-inputs-and-outputs).
 
 Leave **Roles** empty when you create the policy. Then [attach the policy to the group](/langsmith/user-groups#access-policies).
@@ -196,7 +196,7 @@ How a user signs in for the first time depends on how they were added to the org
 - **Not provisioned through SCIM** (for example, added through JIT provisioning): On a first sign-in, email lookup on the sign-in page does not find the user's organization. Open LangSmith from your IdP or use the unique login URL from **Settings** > **Login & Provisioning** > **SSO**.
 - **Provisioned through SCIM**: Any sign-in method works, including opening LangSmith from your IdP, email lookup on the sign-in page, or the unique login URL.
 
-If prompted, the user verifies their email address through the link LangSmith emails them.
+If prompted, the user verifies their email address through the link LangSmith emails them. Users on a [DNS-verified domain](#verify-email-domains-through-dns) skip this step.
 
 ### SAML Attribute Mapping
 
@@ -476,7 +476,7 @@ OIDC SSO is available on request for organizations on the [Enterprise plan](http
 
 ### Request OIDC SSO
 
-Contact [LangChain support](https://support.langchain.com) with your organization ID and every email domain your users sign in with, for example `example.com`. LangSmith accepts an OIDC sign-in only from these domains, matched exactly. Once support enables OIDC SSO, **Settings** > **Login & Provisioning** > **SSO** shows the OIDC form and lists your trusted email domains.
+Contact [LangChain support](https://support.langchain.com) with your organization ID and the email domains your users sign in with, for example `example.com`. LangSmith accepts an OIDC sign-in only from a trusted email domain, matched exactly. A domain is trusted when support adds it for your organization, or when you [verify it through DNS](#verify-email-domains-through-dns) yourself. Once support enables OIDC SSO, **Settings** > **Login & Provisioning** > **SSO** shows the OIDC form and lists your trusted email domains.
 
 ### Initial configuration
 
@@ -499,6 +499,23 @@ Contact [LangChain support](https://support.langchain.com) with your organizatio
 
 Turn it on only if your IdP is the authority for every email in your trusted email domains. Switching from SAML SSO requires it.
 
+### Verify email domains through DNS
+
+DNS domain verification lets you prove that your organization owns an email domain by publishing a DNS TXT record. OIDC SSO then trusts that domain without a request to support. The same setting also applies to [SAML SSO](#set-up-saml-sso-for-your-organization), where users on a verified domain skip the email verification step.
+
+To verify a domain:
+
+1. Go to **Settings** > **Login & Provisioning** > **SSO** and select the **OIDC** or **SAML** tab.
+2. Under **DNS Domain Verification**, select **Edit**.
+3. Turn on **Trust Verified Domains**, add each email domain, then select **Save**. LangSmith generates a TXT record for each new domain.
+4. At your DNS provider, publish a TXT record with the **TXT name** and **TXT value** shown for each domain. Keep the record published after verification.
+
+LangSmith checks the record when a user on that domain signs in and keeps a successful check for one day. After that, the next sign-in checks the record again. If the record is gone or the lookup fails, LangSmith refuses an OIDC sign-in, and a SAML user must verify their email address instead. Verified domains appear as **DNS-verified domains** on the **OIDC** tab.
+
+- Each domain is matched exactly. Verifying a parent domain does not cover its subdomains.
+- Turning off **Trust Verified Domains** or removing a domain stops LangSmith from trusting it right away. LangSmith refuses later OIDC sign-ins from that domain unless support added it. It does not remove members from the organization or undo SAML email verifications already completed.
+- Domains that support added for your organization stay trusted without a DNS check.
+
 ### Sign in
 
 Users sign in from the SSO login URL shown on the **SSO** settings page, in the form `https://smith.langchain.com/sso/login/<slug>`. After a user's first OIDC sign-in, they can also select **SSO** on the login page and enter their work email.
@@ -517,7 +534,7 @@ To switch from SAML to OIDC:
 
 1. [Request OIDC SSO](#request-oidc-sso), then set it up on the **OIDC** tab with the [**Link to Existing Accounts**](#link-existing-accounts) toggle on.
 2. Under **Sign-in protocol**, open the OIDC test login URL in a private window and sign in.
-3. Select **OIDC**, then **Switch to OIDC**. The SSO login URL, the **SSO** option on the login page, and new invites now use OIDC.
+3. Select **OIDC**, then **Switch to OIDC**. The SSO login URL, the **SSO** option on the login page, and new invites now use OIDC. The switch requires at least one trusted email domain: a domain support added, or a [DNS-verified domain](#verify-email-domains-through-dns) whose TXT record is published when you switch.
 4. Ask members to sign in through OIDC once. The **SAML** tab lists members who have not done so yet.
 5. Delete the SAML configuration. LangSmith blocks this while any active member has not signed in through OIDC. Have those members sign in, or remove members who no longer need access.
 
@@ -534,12 +551,28 @@ Deleting the configuration removes members' OIDC sign-ins. Members keep their ac
 | Message or symptom | Check |
 | --- | --- |
 | The IdP rejects the redirect | The redirect URI in your IdP matches the one on the **SSO** settings page. |
-| "Your email domain isn't allowed for this organization's SSO." | The user's email domain was in your request to support. |
+| "Your email domain isn't allowed for this organization's SSO." | Support added the user's email domain, or the domain is [verified through DNS](#verify-email-domains-through-dns) and its TXT record is still published. |
 | "An account with your email already exists, and this organization's SSO isn't set up to link to it." | **Link to Existing Accounts** is on. |
 | "You aren't an active member of this organization." | JIT provisioning is on, or the user has an invite. |
 | "You are not a member of any authorized groups for this organization." | The user's groups follow the [naming convention](#group-naming-convention), or the SSO Groups Sync [login gate](#behavior) is off. |
 
 For other issues, contact [LangChain support](https://support.langchain.com).
+
+## Domain login policies
+
+On LangSmith Cloud, a domain login policy controls non-SSO sign-ins with email addresses on the [DNS-verified domains](#verify-email-domains-through-dns) it covers. Unlike **SSO-Only Login**, it applies to the email domain, not to access within a single organization. It matches the exact domain, not its subdomains.
+
+- **`require_sso`**: LangSmith refuses password, Google, and GitHub sign-ins and directs users to the organization's SSO login. This policy requires an SSO login URL and an eligible SSO provider in LangSmith. If that configuration is missing, the policy does not refuse non-SSO sign-ins. An outage at your identity provider does not trigger this fallback.
+- **`block`**: LangSmith refuses those same sign-in methods and displays the organization's configured message. This policy requires a block message.
+
+A policy covers the domains that were DNS-verified when the policy was applied or the domain list was last saved. Coverage does not follow later DNS changes:
+
+- A domain whose TXT record you publish later is not covered until the policy is applied again.
+- A covered domain stays covered if you remove its TXT record.
+
+The **DNS Domain Verification** editor cannot choose a policy, but its changes affect coverage. Removing a domain there ends the policy for that domain. Adding a domain whose TXT record already resolves brings it under the policy.
+
+Neither policy blocks SSO sign-ins or changes API key or personal access token (PAT) authentication. Turning off **Trust Verified Domains** does not turn off a domain login policy. Before enforcing `require_sso`, test the SSO login in a separate browser session. For help configuring or removing a domain login policy, contact [LangChain support](https://support.langchain.com).
 
 ## Set up SCIM for your organization
 

@@ -331,11 +331,22 @@ Requests authenticated with a service key have no associated `ls_user_id`, so co
 
 ### Responses under metadata conditions
 
-When metadata conditions apply to a user in a project, LangSmith filters that user's reads in the project to the traces they can see:
+When root run metadata or owner conditions limit `runs:read` in a project, LangSmith filters reads to the traces the user can see:
 
 - Run lists, trace lists, and run analytics omit hidden traces.
 - Requesting a hidden trace or one of its runs by ID returns `404 Not Found`. This includes downloading the trace and opening its messages or trajectory.
 - The project list omits run and feedback statistics for the project.
+- Creating public links for traces or threads and comparing experiments return `403 Forbidden`.
+
+#### Threads under trace conditions
+
+On LangSmith Cloud with SmithDB, the **Threads** tab lists threads with at least one trace you can read. The list returns thread IDs without previews, trace IDs, timestamps, or aggregate metrics. Opening a thread shows only the traces you can read, without their original turn numbers.
+
+When listing threads through the API, you can optionally narrow the results with `trace_filter`. The `filter`, `tree_filter`, `thread_filter`, and `sem_filter` parameters are not supported for conditioned thread lists.
+
+Thread statistics and whole-thread message and trajectory views remain unavailable. Messages and trajectories for individual visible traces still depend on your [input and output permissions](#control-access-to-run-inputs-and-outputs).
+
+The legacy query backend does not support filtered thread lists or details. On self-hosted LangSmith, chart 0.18.36 does not support them even with SmithDB. [Helm chart version 0.19.0-rc.39](https://github.com/langchain-ai/helm/releases/tag/langsmith-0.19.0-rc.39) or later supports them with SmithDB.
 
 ## Control trace access by root run owner
 
@@ -667,7 +678,8 @@ If you rely on the LangSmith SDK to auto-create tracing projects during trace in
 
 ## Troubleshooting
 
-**Access unexpectedly denied?**
+### Access is unexpectedly denied
+
 - Check if a deny policy is matching (deny always takes precedence)
 - Check if the user has RBAC permissions or a matching allow policy
 - Verify the resource has the expected tag and value
@@ -675,28 +687,37 @@ If you rely on the LangSmith SDK to auto-create tracing projects during trace in
 - For case-sensitive operators (`equals`, `not_equals`), check for case mismatches
 - With multiple conditions in a group, all must match (AND logic)
 
-**Access unexpectedly granted?**
+### Access is unexpectedly granted
+
 - Review RBAC permissions (users may have access via their role)
 - Check if an allow policy is too broad (e.g., using wildcards)
 - `_if_exists` operators match resources missing that tag key
 
-**Run inputs or outputs missing?**
+### Run inputs or outputs are missing
+
 - Check that the user's role grants `runs:read-inputs` and `runs:read-outputs`, or that an allow policy grants them for the run's project
 - Check for a deny policy on `runs:read-inputs` or `runs:read-outputs` that matches the project's tags
 - If an allow policy grants them with `root_run_metadata` or `root_run_ls_user_id` conditions, check that those conditions match the conditions of the policy's `runs:read` rule
 - Message and trajectory views return `403 Forbidden` unless both permissions are granted
 
-**Traces missing or returning `404 Not Found`?**
+### Traces are missing or return `404 Not Found`
+
 - Check for a deny policy with a `root_run_metadata` condition that matches the trace's root run metadata
 - If the user's access comes from an allow policy with `root_run_metadata` conditions, check that the root run has the metadata key and the exact value, including case
 - Conditions match top-level keys on the root run only, not metadata on child runs
 - For access through a `root_run_ls_user_id` condition, check that the user sent the trace with their own PAT or `langsmith auth login` sign-in
 - Traces sent with a service key have no owner and never match a `root_run_ls_user_id` condition
 
-**Threads, sharing, or experiment comparison returning `403 Forbidden`?**
-- These surfaces are unavailable in any project where `root_run_metadata` or `root_run_ls_user_id` conditions apply to the user. For the full list, refer to [Responses under metadata conditions](#responses-under-metadata-conditions)
+### Threads or thread details are missing
 
-**Policy not taking effect?**
+If a root run condition limits `runs:read`, the **Threads** tab lists only threads that contain a trace you can read, and opening a thread shows only those traces. For the supported deployments, filters, and views, see [Threads under trace conditions](#threads-under-trace-conditions).
+
+### Public sharing or experiment comparison returns `403 Forbidden`
+
+Creating public links for traces or threads and comparing experiments are unavailable in a project where root run conditions limit `runs:read`. See [Responses under metadata conditions](#responses-under-metadata-conditions).
+
+### Policy does not take effect
+
 - Confirm the policy is attached to the correct role
 - Verify the user has that role in the workspace
 - Check that `resource_type` and `permission` match the resource being accessed
