@@ -401,7 +401,7 @@ async def main() -> None:
 
 Locally, `FoundryCheckpointSaver` writes to `~/.agentserver/state_stores` (override with `AGENTSERVER_STATE_ROOT`). In Foundry-hosted agents, it uses Foundry State Store with container protocol `2.0.0`. For database-backed checkpoints, use the async `CosmosDBSaver` from `langchain-azure-cosmosdb`.
 
-For persisted per-user state, set `user_isolation=True`. Foundry applies this setting only when it creates a store. An existing shared store remains shared when you set `user_isolation=True`. Check the isolation settings of your existing stores before changing modes. Use a separate `store_name_prefix` to create stores with the new setting.
+`FoundryCheckpointSaver` defaults to `user_isolation=True` for per-user state. Foundry applies this setting only when it creates a store. An existing shared store remains shared when you set `user_isolation=True`. Check the isolation settings of your existing stores before changing modes. Use a separate `store_name_prefix` to create stores with the new setting.
 
 Foundry must resolve an end-user identity for each call to a user-isolated store. For app-only callers, delegate an authenticated end user or intentionally share state with `user_isolation=False` and enforce access in your application. See [Foundry State Store partitioning](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-state-store#partition-data).
 
@@ -655,7 +655,7 @@ Set the Foundry project endpoint and model deployment name, then select the prot
     </Tab>
 </Tabs>
 
-Set `startupCommand` in `azure.yaml` for local runs with `azd ai agent run`. For source deployment, set the agent service's `codeConfiguration.entryPoint` to the same runner and protocol. Keep the existing project path, runtime, and dependency resolution settings:
+Set `startupCommand` in `azure.yaml` for local runs with `azd ai agent run`. The local commands below require [uv](https://docs.astral.sh/uv/getting-started/installation/) on your `PATH`. The `--no-sync` flag uses the existing project environment without syncing it. For source deployment, set the agent service's `codeConfiguration.entryPoint` to the same runner and protocol. Keep the existing project path, runtime, and dependency resolution settings:
 
 <Tabs>
         <Tab title="Responses">
@@ -711,9 +711,9 @@ Enable `enable_response_branching=True` (experimental) on `ResponsesHostServer` 
 ResponsesHostServer(graph, enable_response_branching=True).run()
 ```
 
-The `store` flag on a hosted Responses request controls whether the host saves its response record. Branching requires `store=true` (the default) because it uses that parent record. Setting `store=false` returns HTTP 400. See the [branching sample](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/responses/15-branching) for client examples.
+The `store` flag on a hosted Responses request controls whether the host saves its response record. If the graph has a checkpointer, `store=false` returns HTTP 400 even when branching is disabled. Branching requires a checkpointer, so omit `store` or set it to `true`. See the [branching sample](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/responses/15-branching) for client examples.
 
-See the [Microsoft Learn hosting guide](https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/langchain-hosted-agents) for protocol examples, conversation state, recovery, and deployment. Use the built-in host instrumentation and configure [hosted agent telemetry export](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-hosted-agent-telemetry). The [observability sample](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/responses/08-observability#instrumentation) shows how to disable content capture while retaining spans.
+See the [Microsoft Learn hosting guide](https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/langchain-hosted-agents) for protocol examples, conversation state, recovery, and deployment. Use the built-in host instrumentation and configure [hosted agent telemetry export](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-hosted-agent-telemetry). By default, the built-in host captures prompts, completions, tool arguments, and tool results in its spans. Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false` to omit this content while retaining spans. See the [observability sample](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/responses/08-observability#instrumentation) for an example.
 
 ### Durable LangGraph execution with Azure Durable Task Scheduler
 
