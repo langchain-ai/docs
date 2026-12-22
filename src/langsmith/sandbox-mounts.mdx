@@ -8,7 +8,7 @@ import SandboxSdkVersionNote from '/snippets/langsmith/sandbox-sdk-version-note.
 
 Sandbox mounts attach external data sources to a sandbox filesystem when the sandbox is created. Use mounts when sandbox code needs direct file access to object storage buckets, public Git repositories, or [Context Hub](/langsmith/use-the-context-hub) repos without copying the data into the sandbox image.
 
-Mounts are configured through `mount_config` in Python or `mountConfig` in TypeScript. The SDK sends the mount specs to LangSmith and composes the required [auth proxy](/langsmith/sandbox-auth-proxy) rules for provider credentials.
+Mounts are configured through `mount_config` in Python or `mountConfig` in TypeScript. The SDK sends the mount specs and any provider credential references to LangSmith, which turns those credentials into [auth proxy](/langsmith/sandbox-auth-proxy) rules.
 
 <Note>
 Sandbox mounts require `langsmith>=0.8.16` for Python or `langsmith>=0.7.10` for TypeScript. Context Hub mounts require `langsmith>=0.11.0` for Python or `langsmith>=0.8.11` for TypeScript.
@@ -39,13 +39,19 @@ Mount IDs can contain ASCII letters, digits, underscores, and hyphens. Do not re
 
 S3 mounts require AWS authentication. Use static access keys or an IAM role when your deployment and SDK support role authentication. The LangSmith UI also supports role setup. Both methods keep real AWS credentials outside the sandbox.
 
-Set `region` to the bucket's AWS region. Changing `region` does not change the default endpoint, `https://s3.amazonaws.com`. For buckets outside `us-east-1`, set `endpoint_url` (Python) or `endpointUrl` (TypeScript) to the bucket's regional S3 endpoint. In the LangSmith UI, set **Endpoint URL** for the mount.
+### Use a regional S3 endpoint
 
-If the mount appears in the filesystem but reads fail with `Input/output error`, check that the endpoint matches the bucket's region. If your AWS proxy rule sets `match_hosts`, verify that it [covers the mount's new host](/langsmith/sandbox-auth-proxy#authenticate-aws-requests). Create a new sandbox with the corrected mount configuration.
+S3 mounts send requests to `https://s3.amazonaws.com` by default, and the auth proxy signs requests to that host for `us-east-1`. Setting `region` does not change the endpoint. For a bucket in any other region, set `endpoint_url` (Python) or `endpointUrl` (TypeScript) to the bucket's regional endpoint, such as `https://s3.us-east-2.amazonaws.com`. In the LangSmith UI, set **Region** and **Endpoint URL** on the mount.
+
+- **Region match**: LangSmith rejects a regional endpoint whose region differs from `region` when you create the sandbox.
+- **Read failures**: The global endpoint passes validation with any commercial region. If a bucket outside `us-east-1` uses it, or if `region` is not the bucket's actual region, S3 rejects each request. The mount still appears in the filesystem, but reads fail with `Input/output error`. Create a new sandbox with the corrected region and endpoint.
+- **Proxy host coverage**: If an AWS proxy rule sets `match_hosts`, the list must cover the host the mount sends requests to: `<bucket>.s3.<region>.amazonaws.com`, or `s3.<region>.amazonaws.com` when `path_style` / `pathStyle` is enabled. LangSmith rejects sandbox creation if the rule leaves that host uncovered. For more information, see [Authenticate AWS requests](/langsmith/sandbox-auth-proxy#authenticate-aws-requests).
+
+In the [Create a sandbox API](/langsmith/smith-api/sandboxes/create-a-sandbox), set `mount_config.mounts[].s3.region` and `mount_config.mounts[].s3.endpoint_url`.
 
 ### Authenticate with static access keys
 
-The SDK sends the AWS secret references in the mount configuration. LangSmith uses them to authenticate the mount without exposing the access keys to the sandbox. The following examples mount a bucket in `us-east-2`.
+The SDK sends the AWS secret references in the mount configuration. LangSmith uses them to authenticate the mount without exposing the access keys to the sandbox. The following examples mount a bucket in `us-east-2`, so they set a [regional endpoint](#use-a-regional-s3-endpoint).
 
 <CodeGroup>
 
