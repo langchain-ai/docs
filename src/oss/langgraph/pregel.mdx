@@ -262,12 +262,11 @@ Below are a few different examples to give you a sense of the Pregel API.
     :::js
     ```typescript
     import { EphemeralValue } from "@langchain/langgraph/channels";
-    import { Pregel, NodeBuilder } from "@langchain/langgraph/pregel";
+    import { Channel, Pregel } from "@langchain/langgraph/pregel";
 
-    const node1 = new NodeBuilder()
-      .subscribeOnly("a")
-      .do((x: string) => x + x)
-      .writeTo("b");
+    const node1 = Channel.subscribeTo("a")
+      .pipe((x: string) => x + x)
+      .pipe(Channel.writeTo(["b"]));
 
     const app = new Pregel({
       nodes: { node1 },
@@ -328,17 +327,15 @@ Below are a few different examples to give you a sense of the Pregel API.
     :::js
     ```typescript
     import { LastValue, EphemeralValue } from "@langchain/langgraph/channels";
-    import { Pregel, NodeBuilder } from "@langchain/langgraph/pregel";
+    import { Channel, Pregel } from "@langchain/langgraph/pregel";
 
-    const node1 = new NodeBuilder()
-      .subscribeOnly("a")
-      .do((x: string) => x + x)
-      .writeTo("b");
+    const node1 = Channel.subscribeTo("a")
+      .pipe((x: string) => x + x)
+      .pipe(Channel.writeTo(["b"]));
 
-    const node2 = new NodeBuilder()
-      .subscribeOnly("b")
-      .do((x: string) => x + x)
-      .writeTo("c");
+    const node2 = Channel.subscribeTo("b")
+      .pipe((x: string) => x + x)
+      .pipe(Channel.writeTo(["c"]));
 
     const app = new Pregel({
       nodes: { node1, node2 },
@@ -399,17 +396,15 @@ Below are a few different examples to give you a sense of the Pregel API.
     :::js
     ```typescript
     import { EphemeralValue, Topic } from "@langchain/langgraph/channels";
-    import { Pregel, NodeBuilder } from "@langchain/langgraph/pregel";
+    import { Channel, Pregel } from "@langchain/langgraph/pregel";
 
-    const node1 = new NodeBuilder()
-      .subscribeOnly("a")
-      .do((x: string) => x + x)
-      .writeTo("b", "c");
+    const node1 = Channel.subscribeTo("a")
+      .pipe((x: string) => x + x)
+      .pipe(Channel.writeTo(["b", "c"]));
 
-    const node2 = new NodeBuilder()
-      .subscribeTo("b")
-      .do((x: { b: string }) => x.b + x.b)
-      .writeTo("c");
+    const node2 = Channel.subscribeTo(["b"])
+      .pipe((x: { b: string }) => x.b + x.b)
+      .pipe(Channel.writeTo(["c"]));
 
     const app = new Pregel({
       nodes: { node1, node2 },
@@ -479,17 +474,15 @@ Below are a few different examples to give you a sense of the Pregel API.
     :::js
     ```typescript
     import { EphemeralValue, BinaryOperatorAggregate } from "@langchain/langgraph/channels";
-    import { Pregel, NodeBuilder } from "@langchain/langgraph/pregel";
+    import { Channel, Pregel } from "@langchain/langgraph/pregel";
 
-    const node1 = new NodeBuilder()
-      .subscribeOnly("a")
-      .do((x: string) => x + x)
-      .writeTo("b", "c");
+    const node1 = Channel.subscribeTo("a")
+      .pipe((x: string) => x + x)
+      .pipe(Channel.writeTo(["b", "c"]));
 
-    const node2 = new NodeBuilder()
-      .subscribeOnly("b")
-      .do((x: string) => x + x)
-      .writeTo("c");
+    const node2 = Channel.subscribeTo("b")
+      .pipe((x: string) => x + x)
+      .pipe(Channel.writeTo(["c"]));
 
     const reducer = (current: string, update: string) => {
       if (current) {
@@ -504,7 +497,7 @@ Below are a few different examples to give you a sense of the Pregel API.
       channels: {
         a: new EphemeralValue<string>(),
         b: new EphemeralValue<string>(),
-        c: new BinaryOperatorAggregate<string>({ operator: reducer }),
+        c: new BinaryOperatorAggregate<string>(reducer),
       },
       inputChannels: ["a"],
       outputChannels: ["c"],
@@ -552,23 +545,23 @@ Below are a few different examples to give you a sense of the Pregel API.
     :::js
     This example demonstrates how to introduce a cycle in the graph, by having
     a chain write to a channel it subscribes to. The node doubles the string
-    until its length is at least 10, then writes an empty array. Because
-    `Topic` clears between steps when it receives no new values, the channel
-    becomes empty and the cycle ends.
+    until its length is at least 10, then returns `undefined`, which the
+    channel write skips. No channel is updated, so the cycle ends.
 
     ```typescript
-    import { Topic } from "@langchain/langgraph/channels";
-    import { Pregel, NodeBuilder } from "@langchain/langgraph/pregel";
+    import { EphemeralValue } from "@langchain/langgraph/channels";
+    import { Channel, Pregel } from "@langchain/langgraph/pregel";
 
-    const exampleNode = new NodeBuilder()
-      .subscribeOnly("value")
-      .do((xs: string[]) => (xs[0].length < 10 ? xs[0] + xs[0] : []))
-      .writeTo("value");
+    const exampleNode = Channel.subscribeTo("value").pipe(
+      Channel.writeTo([], {
+        value: (x: string) => (x.length < 10 ? x + x : undefined),
+      })
+    );
 
     const app = new Pregel({
       nodes: { exampleNode },
       channels: {
-        value: new Topic<string>(),
+        value: new EphemeralValue<string>(),
       },
       inputChannels: ["value"],
       outputChannels: ["value"],
@@ -578,7 +571,7 @@ Below are a few different examples to give you a sense of the Pregel API.
     ```
 
     ```console
-    { value: ['aaaaaaaaaaaaaaaa'] }
+    { value: 'aaaaaaaaaaaaaaaa' }
     ```
     :::
     </Tab>
@@ -788,8 +781,7 @@ LangGraph provides two high-level APIs for creating a Pregel application: the [S
     In the [Functional API](/oss/langgraph/functional-api), you can use an @[`entrypoint`][entrypoint] to create a Pregel application. The `entrypoint` decorator allows you to define a function that takes input and returns output.
 
     ```typescript
-    import { MemorySaver } from "@langchain/langgraph";
-    import { entrypoint } from "@langchain/langgraph/func";
+    import { MemorySaver, entrypoint } from "@langchain/langgraph";
 
     interface Essay {
       topic: string;
