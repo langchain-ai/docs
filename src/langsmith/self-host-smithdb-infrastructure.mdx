@@ -1205,11 +1205,30 @@ The value also applies to the bundled [RustFS](/langsmith/self-host-blob-storage
 
 SmithDB pods ignore `commonPodSecurityContext`, except on OpenShift with `auto` or `force`. There, the chart applies it without `runAsUser`, `runAsGroup`, and `fsGroup`, so that OpenShift still assigns the IDs.
 
-The chart also sets the pod annotation `openshift.io/required-scc: restricted-v2`, so OpenShift 4.14 and later use `restricted-v2` even when the service account can use `anyuid`. OpenShift 4.13 and earlier ignore the annotation, so remove `anyuid` grants from these service accounts there.
-
 For the cache, use a StorageClass that sets a filesystem type, so that Kubernetes applies the namespace's group to `/data`. See [Cache storage](#cache-storage).
 
 On AWS, OpenShift clusters that use AWS Security Token Service (STS) give pods IAM roles through the pod identity webhook. Use the IRSA Helm values in the AWS tab of [Provider setup](#provider-setup). In the role's trust policy, name the cluster's OIDC provider and the SmithDB service account.
+
+### Required SCC
+
+When the chart leaves the IDs out, it also sets the pod annotation `openshift.io/required-scc: restricted-v2` on the SmithDB, RustFS, and TaskDB pods. OpenShift 4.14 and later then use only `restricted-v2` for these pods, even when the service account can use an SCC with a higher priority, such as `anyuid`. OpenShift 4.13 and earlier ignore the annotation, so remove `anyuid` grants from these service accounts there.
+
+`openshift.requiredSCC` sets the SCC in the annotation. If your organization has its own SCC, set its name. Otherwise, OpenShift does not use your SCC for these pods, even if it is stricter or has a higher priority:
+
+```yaml
+openshift:
+  requiredSCC: CUSTOM_SCC
+```
+
+Your SCC must meet these conditions:
+
+- The SmithDB, RustFS, and TaskDB service accounts can use it. If they cannot, OpenShift rejects the pods.
+- It assigns a user ID and an `fsGroup`. Set `runAsUser` to `MustRunAsRange` and `fsGroup` to `MustRunAs`, as `restricted-v2` does. With `RunAsAny`, SmithDB cannot write to `/data`, and RustFS does not start.
+- It allows the `ephemeral` and `persistentVolumeClaim` volume types, and the types of any volumes that you add.
+
+To let OpenShift select the SCC by priority, set `requiredSCC: ""`. The chart then leaves the annotation out.
+
+The setting does not apply to the other LangSmith pods. OpenShift selects their SCC by priority.
 
 ## Pod network access
 
