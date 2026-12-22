@@ -1,0 +1,136 @@
+---
+title: Trace with Anthropic
+sidebarTitle: Anthropic
+description: Send Anthropic traces to LangSmith from the Claude Platform, from the Anthropic SDK over OpenTelemetry, or with the LangSmith SDK wrapper.
+---
+
+import AgentTracingPrerequisite from '/snippets/python/langsmith/agent-tracing-prerequisite.mdx';
+
+import TraceAnthropic from '/snippets/python/trace-with-anthropic.mdx';
+
+You can send Anthropic traces to LangSmith from Anthropic's servers or from your own agent:
+
+- **[From the Claude Platform](#trace-from-the-claude-platform)**: The Claude Platform sends traces directly from Anthropic's servers. You configure it in the Claude Console, with no changes to your agent code.
+- **[From your agent](#trace-from-your-application)**: Your agent sends the traces, in one of two ways:
+  - **[Anthropic SDK](#use-the-anthropic-sdk)**: The Anthropic SDK emits OpenTelemetry (OTel) spans, and an OTel exporter library sends them to LangSmith.
+  - **[LangSmith SDK wrapper](#use-the-langsmith-sdk-wrapper)**: You wrap the Anthropic client with the LangSmith SDK (Python or TypeScript). You can combine the traces with `@traceable` spans for the rest of your code in a single trace.
+
+For a comparison of server-side export and SDK tracing, see [Anthropic’s OpenTelemetry overview](https://platform.claude.com/docs/en/manage-claude/opentelemetry).
+
+<AgentTracingPrerequisite />
+
+## Trace from the Claude Platform
+
+The Claude Platform exports OTel traces of your [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/overview) sessions and [Messages API](https://platform.claude.com/docs/en/api/messages) requests. It sends them to a _destination_, an OTel endpoint that you register in the Claude Console. You can add LangSmith as a destination and view these traces without changing your agent code. For details on destinations and delivery, see [Use OpenTelemetry with the Claude API](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api) in the Anthropic docs.
+
+Platform support differs for server-side export and client-side tracing. In the Anthropic docs, see [server-side export availability](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#feature-availability) and [SDK tracing availability](https://platform.claude.com/docs/en/manage-claude/opentelemetry/sdk#feature-availability).
+
+Before you begin, you need:
+
+- The admin role, or equivalent permissions, in your Claude Console organization to add or edit destinations. An Anthropic API key, including an Admin API key, can only view and test destinations. For other ways to manage destinations, see [Anthropic's authentication instructions](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#admin-api-and-cli).
+- A LangSmith API key to authorize trace delivery to LangSmith. Use a [personal access token](/langsmith/administration-overview#personal-access-tokens-pats) or a [service key](/langsmith/administration-overview#service-keys) when tracing should be independent of your user account. To create a key, see [Create an account and API key](/langsmith/create-account-api-key).
+- For self-hosted LangSmith, an endpoint that the Claude Platform can reach: HTTPS on port 443, at a hostname that resolves to a public IP address.
+
+If you use the beta Admin API to manage destinations, see [Anthropic's migration instructions](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#moving-from-the-beta).
+
+### Step 1. Add LangSmith as a destination
+
+To add a destination:
+
+1. In the Claude Console, open [Add LangSmith as a destination](https://platform.claude.com/settings/opentelemetry/new?provider=langsmith). The form preselects **LangSmith**.
+
+   Alternatively, open your organization’s [OpenTelemetry settings](https://platform.claude.com/settings/opentelemetry), click **Add destination**, and select **LangSmith** in the **Provider** drop-down.
+
+   ![Claude Console Add form with LangSmith selected and the API key field empty](/langsmith/images/claude-otel-add-destination.png)
+2. Complete the fields:
+   - **Name**: (Optional) A label for the destination, such as `LangSmith`.
+   - **Region**: The region of your LangSmith deployment: **US**, **EU**, **APAC**, or **US on AWS**. For self-hosted LangSmith, select **Self-hosted**. In **LangSmith URL**, enter your LangSmith API URL (`LANGSMITH_ENDPOINT`) plus `/otel`. For the URL on each deployment type, see [Find your OTLP endpoint](/langsmith/trace-with-opentelemetry#find-your-otlp-endpoint).
+   - **API key**: Your LangSmith API key.
+   - **Project**: (Optional) The LangSmith project to send traces to. If you leave it empty, traces go to the `default` project. To route traces to your agent environment, enter its [`tracer_session_name`](/langsmith/create-an-agent#use-an-environment-project).
+   - **LangSmith workspace ID**: (Optional) The ID of the LangSmith workspace to send traces to. If you leave it empty, traces go to the workspace that the API key belongs to. Organization-scoped service keys require it. To find the ID, see [Create an account and API key](/langsmith/create-account-api-key).
+   - **Workspaces**: The Claude workspaces that send traces to this destination: **All**, **Selected**, or **All except**. For details on each option, see [Choose workspaces for a destination](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#choose-workspaces-for-a-destination) in the Anthropic docs.
+   - **Span content**: Select **Full content** to include message and tool content. Select **Metadata only** to omit that content.
+3. Click **Add destination**. The Console opens the saved destination page.
+
+### Step 2. Check that traces arrive
+
+1. On the destination page, click **Send test**. Confirm that the Console reports success and that the test span arrives in the configured LangSmith project. Test spans do not update the destination’s **Delivery** status.
+2. Send a Messages API request or run a Claude Managed Agents session in a Claude workspace that uses the destination.
+3. Check that the destination shows **Healthy** and that the trace appears in the intended LangSmith project or agent environment.
+
+![Saved Claude Console destination showing Healthy delivery, Send test, and editable request headers](/langsmith/images/claude-otel-edit-destination.png)
+
+### Edit a destination
+
+On the [OpenTelemetry settings page](https://platform.claude.com/settings/opentelemetry), set the **Workspace** filter to **All** if it appears, then select the destination. The destination page shows the base **OTLP endpoint URL** and **Request headers** instead of the provider-specific fields:
+
+- `x-api-key`: The LangSmith **API key**.
+- `Langsmith-Project`: The **Project**, if you set one.
+- `X-Tenant-Id`: The **LangSmith workspace ID**, if you set one.
+
+Leave existing header values blank to keep them. If you change the endpoint host, enter the header values again. Under **Advanced**, clear any **Traces endpoint URL** override or update it to use the same new host. The override is a full traces URL, not the base **OTLP endpoint URL**.
+
+Click **Save**, then click **Send test** again. If you changed `Langsmith-Project`, check for the test span in the new project.
+
+### Troubleshoot delivery
+
+If the **Delivery** column on the Claude Console [OpenTelemetry settings page](https://platform.claude.com/settings/opentelemetry) shows **Failing**, hold the pointer over it to see the last error:
+
+| Error | Cause | Fix |
+| --- | --- | --- |
+| HTTP 401 | The destination sends no API key. | Set the `x-api-key` request header to your LangSmith API key. |
+| HTTP 403 | The API key is wrong, expired, or deleted, or it is an organization-scoped service key without a workspace ID. | Set `x-api-key` to a valid key. For an organization-scoped service key, also set `X-Tenant-Id` to the workspace ID. |
+| HTTP 404 | The base endpoint or traces override has the wrong path. | Set **OTLP endpoint URL** to your LangSmith API URL (`LANGSMITH_ENDPOINT`) plus `/otel`, without `/v1/traces`. If you set a **Traces endpoint URL** override, check its full path or clear it. See [Find your OTLP endpoint](/langsmith/trace-with-opentelemetry#find-your-otlp-endpoint). |
+| Invalid address | The hostname does not resolve to a public IP address. | Serve the LangSmith endpoint at a public hostname over HTTPS on port 443. |
+
+For other errors, see [Delivery errors](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-errors) in the Anthropic docs.
+
+If the **Delivery** column shows **Disabled**, hold the pointer over it to see why. For example, the Claude Platform disables a destination when all deliveries fail for 24 hours or when the endpoint sends a redirect, and it drops spans while the destination is disabled. See [Delivery and health](https://platform.claude.com/docs/en/manage-claude/opentelemetry/api#delivery-and-health) in the Anthropic docs.
+
+<a id="trace-from-your-application"></a>
+
+## Trace from your agent
+
+Use one of these methods when your agent should send the traces. To trace your Anthropic calls together with the rest of your code in a single trace, use the LangSmith SDK wrapper.
+
+<a id="use-the-claude-sdks"></a>
+
+### Use the Anthropic SDK
+
+The Anthropic SDK emits OTel spans for each request it sends and each tool the tool runner runs. An OTel exporter library sends the spans to LangSmith. For details on the SDK options and the spans the SDK emits, see [Set up SDK tracing](https://platform.claude.com/docs/en/manage-claude/opentelemetry/sdk) in the Anthropic docs.
+
+To send Anthropic SDK spans to LangSmith:
+
+1. [Install or upgrade the Anthropic SDK](https://platform.claude.com/docs/en/manage-claude/opentelemetry/sdk#install-the-sdk) and [register a tracer provider](https://platform.claude.com/docs/en/manage-claude/opentelemetry/sdk#register-a-tracer-provider).
+2. Configure an OTel exporter with your LangSmith API URL (`LANGSMITH_ENDPOINT`) plus `/otel` as the base endpoint. For the URL on each deployment type, see [Find your OTLP endpoint](/langsmith/trace-with-opentelemetry#find-your-otlp-endpoint).
+
+   Set the following request headers:
+   - `x-api-key`: Your LangSmith API key.
+   - `Langsmith-Agent-Id`: The registered agent identifier.
+   - `Langsmith-Agent-Environment`: The environment, such as `local`.
+   - `X-Tenant-Id`: (Optional) The ID of the LangSmith workspace to send traces to. Without this header, traces go to the workspace that the API key belongs to. Organization-scoped service keys require it.
+
+   For example, with the standard OTel environment variables:
+
+   ```bash
+   export OTEL_EXPORTER_OTLP_ENDPOINT=https://api.smith.langchain.com/otel
+   export OTEL_EXPORTER_OTLP_HEADERS="x-api-key=<your-langsmith-api-key>,Langsmith-Agent-Id=<your-agent-id>,Langsmith-Agent-Environment=local"
+   ```
+
+   For more information on exporter setup, see [Trace a non-LangChain agent](/langsmith/trace-with-opentelemetry#trace-a-non-langchain-application).
+3. (Optional) By default, the Anthropic SDK records metadata only. To include prompts and responses in the spans, set the content mode. See [Configure the SDK](https://platform.claude.com/docs/en/manage-claude/opentelemetry/sdk#configure-the-sdk) in the Anthropic docs.
+
+### Use the LangSmith SDK wrapper
+
+<TraceAnthropic/>
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/trace-anthropic.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
