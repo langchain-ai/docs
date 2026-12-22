@@ -60,17 +60,19 @@ The `X-Api-Key` header is specific to the Remote MCP. The [standalone LangSmith 
 
 ### Claude and ChatGPT
 
-Use the curated LangSmith Cloud US endpoint in Claude or ChatGPT: `https://api.smith.langchain.com/mcp?toolset=core`. Keep the `?toolset=core` query parameter to limit the connection to the [core toolset](#core-toolset). Sign in with your LangSmith account using OAuth. Do not enter a LangSmith API key in the chat.
+If the LangSmith listing is available in your Claude or ChatGPT directory, select it and sign in to LangSmith. The directory connection uses `https://api.smith.langchain.com/mcp?toolset=core` for LangSmith Cloud workspaces in GCP US.
 
-The Claude and ChatGPT directory listings connect to LangSmith Cloud workspaces in the US region. For an EU or APAC workspace, use the custom connector setup below with your regional URL, then sign in to LangSmith in that region:
+If you do not see the listing or your workspace is in another region, add a custom connector. Use the [LangSmith Cloud endpoint](#langsmith-cloud) for your workspace and append `?toolset=core`. Without that parameter, the endpoint uses the full toolset instead of the [core toolset](#core-toolset).
 
-- **EU**: `https://eu.api.smith.langchain.com/mcp`
-- **APAC**: `https://apac.api.smith.langchain.com/mcp`
+- **GCP EU**: `https://eu.api.smith.langchain.com/mcp?toolset=core`
+- **GCP APAC**: `https://apac.api.smith.langchain.com/mcp?toolset=core`
+
+Use OAuth to sign in to LangSmith. Do not enter a LangSmith API key in the chat.
 
 To add a custom connector:
 
-- **Claude**: In [Connectors](https://claude.ai/customize/connectors), select **Add** > **Add custom connector**. Enter the endpoint and choose **OAuth**. If prompted to select an OAuth client, choose **Automatic registration (DCR)**. Add the connector, then select **Connect** and sign in to LangSmith. On Team and Enterprise plans, an organization owner or a member with the required permissions [adds the connector for the organization](https://claude.com/docs/connectors/custom/add-unlisted).
-- **ChatGPT**: In [Plugins](https://chatgpt.com/plugins), select the plus button, then **Add custom MCP server**. Enter the endpoint, select **OAuth** with dynamic client registration, and review the connection warning. Select **Create as a plugin**, then complete LangSmith sign-in when prompted. For workspace permissions and alternate setup steps, see [OpenAI's custom MCP server guide](https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta).
+- **Claude**: On Team and Enterprise plans, an organization owner or a member with the required permissions [adds the connector for the organization](https://claude.com/docs/connectors/custom/add-unlisted). In [Connectors](https://claude.ai/customize/connectors), select **Add** > **Add custom connector**. Enter the endpoint and choose **OAuth**. If prompted to select an OAuth client, choose **Automatic registration (DCR)**. Add the connector, then select **Connect** and sign in to LangSmith.
+- **ChatGPT**: Custom MCP servers require a Business, Enterprise, or Edu plan on ChatGPT web. On Business, only workspace admins and owners can add them. On Enterprise and Edu, admins can grant members permission to add them. In [Plugins](https://chatgpt.com/plugins), select the plus button, then **Add custom MCP server**. Enter the endpoint, select **OAuth** with dynamic client registration, and review the connection warning. Select **Create as a plugin**, then complete LangSmith sign-in when prompted. See [OpenAI's custom MCP server guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) for workspace permissions and alternate setup steps.
 
 To check the connection, ask the client to list the tracing projects in your LangSmith workspace. If you cannot add the server, check your Claude or ChatGPT workspace permissions. If a project is missing, verify that you signed in to the correct LangSmith account and selected the correct workspace.
 
@@ -172,10 +174,8 @@ Pass `tools` directly to `streamText` or `generateText`. The Remote MCP is state
 
 Any MCP client supporting the [Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#streamable-http) can connect with just the URL above—using OAuth 2.1 with dynamic client registration, or a LangSmith API key in the `X-Api-Key` header.
 
-## Known client incompatibilities
-
 <Note>
-**OpenAI Codex CLI** does not work with the LangSmith Remote MCP. Codex omits the [RFC 8707](https://datatracker.ietf.org/doc/html/rfc8707) `resource` parameter required by the [MCP authorization spec](https://modelcontextprotocol.io/specification/draft/basic/authorization) during the OAuth flow, so login appears to succeed but the issued token is not bound to the LangSmith MCP and `initialize` fails with an auth-required error. Two upstream issues affect token exchange and authorize requests in Codex (refer to [openai/codex#20729](https://github.com/openai/codex/issues/20729) and [openai/codex#13891](https://github.com/openai/codex/issues/13891)). In the meantime, use the [LangSmith CLI](/langsmith/langsmith-cli) from Codex. The LangSmith CLI supports the same projects, traces, runs, datasets, experiments, and threads as the MCP server, with native OAuth login.
+If Remote MCP sign-in fails in OpenAI Codex CLI, use the [LangSmith CLI](/langsmith/langsmith-cli) from Codex. The LangSmith CLI supports OAuth sign-in and provides access to projects, traces, runs, datasets, experiments, and threads.
 </Note>
 
 ## Available tools
@@ -184,7 +184,7 @@ Tool availability depends on your endpoint, toolset, and installed release. Chec
 
 ### Core toolset
 
-On LangSmith Cloud US, the `?toolset=core` endpoint exposes the tools below. It does not expose sandbox, billing, or general-purpose API tools. It can create a no-code agent, but it cannot edit or delete existing data.
+Append `?toolset=core` to a LangSmith Cloud MCP endpoint to limit the connection to the tools below. The core toolset excludes sandbox, billing, and general-purpose API tools. It can create a no-code agent, but it cannot edit or delete existing data.
 
 | Use case | Tools |
 | --- | --- |
@@ -196,12 +196,6 @@ On LangSmith Cloud US, the `?toolset=core` endpoint exposes the tools below. It 
 | Read LangSmith skills | `list_skills`, `get_skill` |
 | Inspect agents and available models | `list_agents`, `get_agent_runtime`, `list_agent_models` |
 | Create a no-code agent | `create_no_code_agent` |
-
-### Control what you share
-
-When your MCP client calls a tool, it sends the tool arguments to LangSmith. LangSmith returns the result to that client. Results can include workspace data such as trace inputs and outputs, conversation messages, dataset examples, or prompt contents. Use a workspace and records that you are authorized to share with the client. Do not include credentials, secrets, or sensitive personal data in tool inputs.
-
-To stop future tool calls from a client, disconnect or remove the connector in that client. This does not delete data that the client already received. Use the client's data controls to manage its copies. For data stored in LangSmith, see [data retention and deletion](/langsmith/data-purging-compliance).
 
 ### Manage sandboxes
 
@@ -240,6 +234,12 @@ Command execution and output polling use separate tools. Polling cannot start a 
 - **Read output**: Call `get_sandbox_command_output` with `sandbox_id` and the required `command_id`. Pass `stdout_offset` and `stderr_offset` only to this tool. These optional, nonnegative byte offsets default to zero. Use the offsets from the previous response. Larger offsets can discard unread output.
 
 Both tools accept `wait_seconds`, `max_output_bytes`, and optional `workspace_id` context. Preserve these arguments when migrating command calls.
+
+## Control what you share
+
+When your MCP client calls a tool, it sends the tool arguments to LangSmith. LangSmith returns the result to that client. Results can include workspace data such as trace inputs and outputs, conversation messages, dataset examples, or prompt contents. Use a workspace and records that you are authorized to share with the client. Do not include credentials, secrets, or sensitive personal data in tool inputs.
+
+To stop future tool calls from a client, disconnect or remove the connector in that client. This does not delete data that the client already received. Use the client's data controls to manage its copies. For data stored in LangSmith, see [data retention and deletion](/langsmith/data-purging-compliance).
 
 ## Re-authenticating
 
