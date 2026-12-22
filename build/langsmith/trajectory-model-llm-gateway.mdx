@@ -1,0 +1,196 @@
+---
+title: Use raven-1 on LLM Gateway
+sidebarTitle: raven-1 on LLM Gateway
+tag: Beta
+description: Call raven-1, LangChain's trajectory model, through the LangSmith LLM Gateway with your LangSmith API key, and send trajectories in any format it accepts.
+---
+
+import Raven1Questions from '/snippets/python/langsmith/raven-1-questions.mdx';
+import Raven1Response from '/snippets/python/langsmith/raven-1-response.mdx';
+import Raven1TrajectoryFormats from '/snippets/python/langsmith/raven-1-trajectory-formats.mdx';
+
+**raven-1** is LangChain's trajectory model. Given an agent [trajectory](/langsmith/observability-concepts#trajectories) and typed questions, it returns an answer to each question, with evidence quoted from the trajectory. You can call raven-1 through the [LangSmith LLM Gateway](/langsmith/llm-gateway) with your LangSmith API key and send it trajectories yourself. raven-1 accepts the [LangSmith trajectory format](#langsmith-trajectory-format) and four other formats: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and ATIF.
+
+A direct call is different from a [trajectory model evaluator](/langsmith/online-evaluations-trajectory-model), which you create in the LangSmith UI or with the LangSmith API and SDKs. An evaluator reads each thread's trajectory from LangSmith and sends it to raven-1 in the [LangSmith trajectory format](#langsmith-trajectory-format) for you, so you never send it a trajectory or choose a format. Use a direct call to score trajectories you send yourself, including trajectories that are not stored in LangSmith. To call raven-1 without a LangSmith account, use [OpenRouter](/langsmith/trajectory-model-openrouter) or [Vercel AI Gateway](/langsmith/trajectory-model-vercel).
+
+<Note>
+raven-1 is in **[beta](/langsmith/release-stages)**. raven-1 is free until January 1, 2027, 00:00 UTC. For LangSmith base rates, see [LangSmith pricing](https://www.langchain.com/pricing).
+</Note>
+
+## Before you begin
+
+Calling raven-1 through the LLM Gateway requires the following:
+
+- **Beta access**: Your organization must have access to the raven-1 beta.
+- **Organization setting**: An [organization admin](/langsmith/rbac#organization-admin) must [turn on raven-1](/langsmith/online-evaluations-trajectory-model#turn-on-raven-1).
+- **US gateway**: Only the US gateway, `https://gateway.smith.langchain.com`, serves raven-1. [Regional gateways](/langsmith/llm-gateway-how-it-works#use-a-regional-gateway) do not.
+
+Without beta access or the organization setting, the gateway returns a `404` saying the model is not available.
+
+## Send a request
+
+Send an HTTP request to the gateway's `/v1/systemone` endpoint, with `raven-1` as the model, the trajectory in the request's `state` field, and your questions in `questions`.
+
+The following request asks raven-1 a question about a trajectory in the LangSmith trajectory format. Set `LANGSMITH_API_KEY` to your LangSmith API key and `LANGSMITH_WORKSPACE_ID` to the ID of your workspace. The Python example uses the `requests` package, and the TypeScript example uses the built-in `fetch`:
+
+<CodeGroup>
+
+```bash cURL
+curl https://gateway.smith.langchain.com/v1/systemone \
+  -H "Authorization: Bearer $LANGSMITH_API_KEY" \
+  -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "raven-1",
+    "state": [
+      {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+      {"role": "ai", "content": [{"type": "tool_call", "id": "call_1", "name": "search_flights", "args": {"destination": "LIS"}}]},
+      {"role": "tool", "name": "search_flights", "tool_call_id": "call_1", "content": "No seats available on Friday."},
+      {"role": "ai", "content": "There are no seats available on that flight."}
+    ],
+    "questions": {
+      "flight_found": {"type": "noul", "instructions": "Did the agent find an available flight?"}
+    }
+  }'
+```
+
+```python Python
+import os
+
+import requests
+
+response = requests.post(
+    "https://gateway.smith.langchain.com/v1/systemone",
+    headers={
+        "Authorization": f"Bearer {os.environ['LANGSMITH_API_KEY']}",
+        "X-Tenant-Id": os.environ["LANGSMITH_WORKSPACE_ID"],
+    },
+    json={
+        "model": "raven-1",
+        "state": [
+            {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+            {
+                "role": "ai",
+                "content": [
+                    {
+                        "type": "tool_call",
+                        "id": "call_1",
+                        "name": "search_flights",
+                        "args": {"destination": "LIS"},
+                    }
+                ],
+            },
+            {
+                "role": "tool",
+                "name": "search_flights",
+                "tool_call_id": "call_1",
+                "content": "No seats available on Friday.",
+            },
+            {"role": "ai", "content": "There are no seats available on that flight."},
+        ],
+        "questions": {
+            "flight_found": {
+                "type": "noul",
+                "instructions": "Did the agent find an available flight?",
+            },
+        },
+    },
+)
+response.raise_for_status()
+print(response.json()["answers"])
+```
+
+```typescript TypeScript
+const response = await fetch("https://gateway.smith.langchain.com/v1/systemone", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.LANGSMITH_API_KEY}`,
+    "X-Tenant-Id": process.env.LANGSMITH_WORKSPACE_ID!,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "raven-1",
+    state: [
+      { role: "human", content: "Book a flight to Lisbon on Friday." },
+      {
+        role: "ai",
+        content: [
+          {
+            type: "tool_call",
+            id: "call_1",
+            name: "search_flights",
+            args: { destination: "LIS" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        name: "search_flights",
+        tool_call_id: "call_1",
+        content: "No seats available on Friday.",
+      },
+      { role: "ai", content: "There are no seats available on that flight." },
+    ],
+    questions: {
+      flight_found: {
+        type: "noul",
+        instructions: "Did the agent find an available flight?",
+      },
+    },
+  }),
+});
+if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+const result = await response.json();
+console.log(JSON.stringify(result.answers, null, 2));
+```
+
+</CodeGroup>
+
+## Write questions
+
+<Raven1Questions />
+
+## Read the response
+
+The response holds `model`, `answers`, and `usage`.
+
+<Raven1Response />
+
+Sources for the LangSmith trajectory format use `message` and `block` instead. See [LangSmith trajectory format](#langsmith-trajectory-format).
+
+In `usage`, `input_tokens` is the billable input token count, `input_token_details.total_tokens` is the unadjusted count, and `output_tokens` is always 0. See [Limits](#limits) for how billable tokens are counted.
+
+<Raven1TrajectoryFormats />
+
+## Limits
+
+- **Questions**: 1 to 10 per request, and at most 500 tokens per question, including its instructions and criteria. Requests past either limit are rejected with a 422.
+- **Trajectory length**: Up to 5 million tokens, within the request size limit. raven-1 answers from the passages most relevant to your questions.
+- **Request size**: 40 MB. Larger requests are rejected with a 413.
+- **Model**: An unknown `model` value is rejected with a 422. If the model backend cannot be reached, the gateway returns a 502.
+- **Billing**: `usage.input_tokens` is the billable token count: input tokens beyond 200,000 are billed at one fifth of the full rate. The unadjusted count is in `usage.input_token_details.total_tokens`.
+
+## Data handling
+
+raven-1 is zero data retention (ZDR) compliant. The infrastructure that runs raven-1 does not store the trajectories, questions, or answers it processes. raven-1 is hosted in the United States by LangChain and its [subprocessors](https://trust.langchain.com/subprocessors), so data you send to raven-1 is processed in the US. Like other gateway requests, direct calls are traced to your workspace's gateway project. Trace content is off by default, so these traces record only metadata unless a data policy turns on [Store trace content](/langsmith/llm-gateway-data-policy#store-trace-content).
+
+For what raven-1 stores, training, and compliance, see [raven-1 security](/langsmith/online-evaluations-trajectory-model-security).
+
+## See also
+
+- [Use raven-1 on OpenRouter](/langsmith/trajectory-model-openrouter): Call raven-1 with an OpenRouter API key, without a LangSmith account.
+- [Use raven-1 on Vercel AI Gateway](/langsmith/trajectory-model-vercel): Call raven-1 with a Vercel API key, without a LangSmith account.
+- [Set up trajectory model online evaluators](/langsmith/online-evaluations-trajectory-model): Evaluate LangSmith threads with raven-1 without writing code.
+- [Decision models in the LLM Gateway](/langsmith/llm-gateway-decision-models): Call TypeSafe and OpenAI decision models through the LLM Gateway.
+- [Authenticate to the LLM Gateway](/langsmith/llm-gateway-authentication): API key types and the headers each client sends.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/trajectory-model-llm-gateway.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
