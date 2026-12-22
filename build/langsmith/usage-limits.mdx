@@ -1,0 +1,66 @@
+---
+title: Usage limits
+subtitle: Cap monthly trace ingestion and contain runaway tracing.
+description: Set monthly LangSmith trace limits for workspaces, tracing projects, agent environments, and users.
+---
+
+Usage limits cap the number of traces LangSmith ingests each calendar month. Use a project limit to contain runaway tracing without lowering the cap for the entire workspace.
+
+Trace limits count traces, not model provider spend. To cap model costs for requests routed through the LLM Gateway, use [LLM Gateway spend policies](/langsmith/llm-gateway-spend-policies). To set a workspace tracing budget and let LangSmith calculate the corresponding trace limits, see [Set a workspace spend limit](/langsmith/billing#set-a-workspace-spend-limit).
+
+## Contain runaway tracing in one project
+
+A [trace](/langsmith/observability-concepts#traces) has one root run and can contain multiple child runs. If your instrumentation starts a new root run for each operation instead of nesting related runs, one request can produce many traces. A project limit can contain the spike while you fix the instrumentation. Project limits apply to batch, multipart, and OpenTelemetry ingestion, not direct single-run `POST /runs` requests.
+
+Project and agent environment limits are available on the [Enterprise plan](/langsmith/pricing-plans). To set a limit, you need `organization:usage-controls:manage` and either `workspaces:usage-controls:manage` or `workspaces:manage` for the target workspace. See [Organization and workspace permissions](/langsmith/organization-workspace-operations).
+
+For example, to cap the Support agent's Production environment in the Development workspace at 12,000 traces per month:
+
+1. Confirm that the application sends traces through a supported ingestion path. Check the destination's usual trace volume and choose a limit that leaves room for normal traffic. If [Granular Usage](/langsmith/granular-usage#view-granular-usage-in-the-ui) is available, group by agent environment or project to find that volume.
+1. Go to **Settings** > **Organization** > **Usage Limits**. Select **Agent environments** > **Add agent environment limit**. If your workspace uses tracing projects, select **Projects** > **Add project limit** instead.
+1. Select **Development** as the workspace, **Support agent** as the agent, and **Production** as the environment. In the project form, select the tracing project that receives the application's traces. To find the backing project for an agent environment, see [Use an environment project](/langsmith/create-an-agent#use-an-environment-project).
+1. Enter `12000` in **Monthly trace limit** and click **Save limit**. Confirm the limit appears for the intended destination.
+
+After the environment reaches its cap, check that new traces stop appearing for that destination. With JSON or multipart batch ingestion, LangSmith can return `202 Accepted` and report dropped runs in the response body. With OpenTelemetry, LangSmith can reject the entire request with `429`, including spans for other projects. If traces keep appearing after the cap takes effect, verify their destination and ingestion path.
+
+To recover, check whether a single application request creates multiple root traces and [nest related runs under one parent](/langsmith/nest-traces). Verify the fix in a test environment with capacity left. To resume ingestion before the monthly reset, open the limit's row and raise it above current usage after you fix the instrumentation. Confirm a new trace appears in the intended destination. Changing the limit does not restore dropped traces.
+
+## Choose a trace limit scope
+
+- **Workspace**: Cap all traces and extended-retention traces separately. These limits match the two [billable tracing metrics](/langsmith/usage-and-billing#billing-model).
+- **Tracing project or agent environment**: Cap one tracing destination. To cap multiple environments for one agent, set a limit on each environment.
+- **User**: Cap traces attributed to one workspace member within a workspace. Traces sent with a key that is not tied to a member do not count toward any user limit.
+
+Each trace is subject to the limits that apply to its ingestion path. Usage counts reset at the start of each calendar month in UTC. Limit changes and resets can take time to take effect. Enforcement is approximate, and ingestion can continue if LangSmith cannot check the project limit. Treat the cap as a safeguard, not an exact budget.
+
+### Set a workspace limit
+
+To set a workspace limit, go to **Settings** > **Organization** > **Usage Limits**. On Enterprise, select the **Workspaces** tab and open the workspace you want to cap. Setting it requires `organization:usage-controls:manage` and either `workspaces:usage-controls:manage` or `workspaces:manage` for the workspace.
+
+### Set a user limit
+
+User limits are available on Enterprise and require the same permissions as project limits. To cap traces attributed to a workspace member:
+
+1. Go to **Settings** > **Organization** > **Usage Limits** > **Users**.
+1. Click **Add user limit**.
+1. Select the workspace and user, enter a **Monthly trace limit**, and click **Save limit**.
+
+### Side effects of extended data retention traces limit
+
+When the extended-retention trace limit is reached, LangSmith rejects new runs with `429 Too Many Requests` for projects and agent environments that default to extended retention, and for experiment runs. A batched request that contains such a run is rejected as a whole. LangSmith also blocks actions that would create another extended-retention trace. This includes automation rules and evaluators that extend retention. It can also block adding runs or threads to annotation queues even when those additions do not extend retention. You can still submit feedback in the UI or run automation rules and evaluators with retention extension disabled. For details, see [Data retention auto-upgrades](/langsmith/usage-and-billing#data-retention-auto-upgrades).
+
+## See also
+
+- [API rate limits](/langsmith/cloud-rate-limits): Fixed request and throughput limits, separate from the monthly caps you configure.
+- [Track and limit evaluator spend](/langsmith/evaluator-spend): Cap spending on supported evaluator model calls.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/usage-limits.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>

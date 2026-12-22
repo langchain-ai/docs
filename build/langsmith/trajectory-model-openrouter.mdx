@@ -1,0 +1,192 @@
+---
+title: Use raven-1 on OpenRouter
+sidebarTitle: raven-1 on OpenRouter
+tag: Beta
+description: Call raven-1, LangChain's trajectory model, through OpenRouter's Decisions API with an OpenRouter API key and no LangSmith account.
+---
+
+import Raven1Questions from '/snippets/python/langsmith/raven-1-questions.mdx';
+import Raven1Response from '/snippets/python/langsmith/raven-1-response.mdx';
+import Raven1TrajectoryFormats from '/snippets/python/langsmith/raven-1-trajectory-formats.mdx';
+
+**raven-1** is LangChain's trajectory model. Given an agent [trajectory](/langsmith/observability-concepts#trajectories) and typed questions, it returns an answer to each question, with evidence quoted from the trajectory. You can call raven-1 on [OpenRouter](https://openrouter.ai/langchain/raven-1) with an OpenRouter API key, without a LangSmith account. raven-1 accepts the [LangSmith trajectory format](#langsmith-trajectory-format) and four other formats: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and ATIF.
+
+To call raven-1 with your LangSmith account instead, see [Use raven-1 on LLM Gateway](/langsmith/trajectory-model-llm-gateway). To evaluate threads stored in LangSmith without writing code, see [trajectory model evaluators](/langsmith/online-evaluations-trajectory-model).
+
+<Note>
+raven-1 is in **[beta](/langsmith/release-stages)**. raven-1 is free until January 1, 2027, 00:00 UTC.
+</Note>
+
+## Before you begin
+
+You need an [OpenRouter](https://openrouter.ai) account and an [OpenRouter API key](https://openrouter.ai/settings/keys). OpenRouter bills raven-1 usage to your OpenRouter account.
+
+## Send a request
+
+OpenRouter serves raven-1 through its [Decisions API](https://openrouter.ai/docs/guides/features/decisions). Send `model`, `state`, and `questions` to the `https://openrouter.ai/api/v1/decisions` endpoint, with `langchain/raven-1` as the model, the trajectory in `state`, and your questions in `questions`.
+
+The following request asks raven-1 a question about a trajectory in the LangSmith trajectory format. Set `OPENROUTER_API_KEY` to your OpenRouter API key. The Python example uses the `requests` package, and the TypeScript example uses the built-in `fetch`:
+
+<CodeGroup>
+
+```bash cURL
+curl https://openrouter.ai/api/v1/decisions \
+  -H "Authorization: Bearer $OPENROUTER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "langchain/raven-1",
+    "state": [
+      {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+      {"role": "ai", "content": [{"type": "tool_call", "id": "call_1", "name": "search_flights", "args": {"destination": "LIS"}}]},
+      {"role": "tool", "name": "search_flights", "tool_call_id": "call_1", "content": "No seats available on Friday."},
+      {"role": "ai", "content": "There are no seats available on that flight."}
+    ],
+    "questions": {
+      "flight_found": {"type": "noul", "instructions": "Did the agent find an available flight?"}
+    }
+  }'
+```
+
+```python Python
+import os
+
+import requests
+
+response = requests.post(
+    "https://openrouter.ai/api/v1/decisions",
+    headers={
+        "Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}",
+    },
+    json={
+        "model": "langchain/raven-1",
+        "state": [
+            {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+            {
+                "role": "ai",
+                "content": [
+                    {
+                        "type": "tool_call",
+                        "id": "call_1",
+                        "name": "search_flights",
+                        "args": {"destination": "LIS"},
+                    }
+                ],
+            },
+            {
+                "role": "tool",
+                "name": "search_flights",
+                "tool_call_id": "call_1",
+                "content": "No seats available on Friday.",
+            },
+            {"role": "ai", "content": "There are no seats available on that flight."},
+        ],
+        "questions": {
+            "flight_found": {
+                "type": "noul",
+                "instructions": "Did the agent find an available flight?",
+            },
+        },
+    },
+)
+response.raise_for_status()
+print(response.json()["answers"])
+```
+
+```typescript TypeScript
+const response = await fetch("https://openrouter.ai/api/v1/decisions", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "langchain/raven-1",
+    state: [
+      { role: "human", content: "Book a flight to Lisbon on Friday." },
+      {
+        role: "ai",
+        content: [
+          {
+            type: "tool_call",
+            id: "call_1",
+            name: "search_flights",
+            args: { destination: "LIS" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        name: "search_flights",
+        tool_call_id: "call_1",
+        content: "No seats available on Friday.",
+      },
+      { role: "ai", content: "There are no seats available on that flight." },
+    ],
+    questions: {
+      flight_found: {
+        type: "noul",
+        instructions: "Did the agent find an available flight?",
+      },
+    },
+  }),
+});
+if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+const result = await response.json();
+console.log(JSON.stringify(result.answers, null, 2));
+```
+
+</CodeGroup>
+
+## Write questions
+
+<Raven1Questions />
+
+## Read the response
+
+OpenRouter returns raven-1's answers under the same question IDs as your request. It also adds its own fields, such as `id`, `provider`, and its own `usage` accounting. See OpenRouter's [Decisions API schema reference](https://openrouter.ai/docs/guides/features/decisions-schema).
+
+<Raven1Response />
+
+raven-1 returns sources for the [LangSmith trajectory format](#langsmith-trajectory-format) with `message` and `block`. OpenRouter rewrites each of these sources for compatibility with its SDKs:
+
+- **String content**: `{"message": 3, "block": null, ...}` becomes `{"message": 3, "path": ["content"], ...}`, with the same offsets.
+- **Tool call**: `"content"` and the block index are prepended to the source's `path`, such as `["content", 0, "args", "destination"]`.
+- **Content block with offsets and no `path`**: The source is unchanged.
+
+OpenRouter also returns the original sources in each passage's `native_sources` field. Sources for the other formats are not rewritten.
+
+<Raven1TrajectoryFormats />
+
+## Limits
+
+- **Questions**: 1 to 10 per request, and at most 500 tokens per question, including its instructions and criteria. Requests past either limit are rejected with a 422.
+- **Trajectory length**: Up to 5 million tokens, within the request size limit. raven-1 answers from the passages most relevant to your questions.
+- **Request size**: 40 MB. OpenRouter may enforce a lower limit.
+- **Model**: An unknown `model` value is rejected.
+
+## Pricing
+
+Check the [raven-1 model listing on OpenRouter](https://openrouter.ai/langchain/raven-1) for current pricing and availability. For how OpenRouter bills usage, see [OpenRouter pricing](https://openrouter.ai/pricing).
+
+## Data handling
+
+raven-1 is zero data retention (ZDR) compliant. The infrastructure that runs raven-1 does not store the trajectories, questions, or answers it processes. raven-1 is hosted in the United States by LangChain and its [subprocessors](https://trust.langchain.com/subprocessors), so data you send to raven-1 is processed in the US. OpenRouter's [data policies](https://openrouter.ai/docs/guides/privacy/data-collection) also apply.
+
+For what raven-1 stores, training, and compliance, see [raven-1 security](/langsmith/online-evaluations-trajectory-model-security).
+
+## See also
+
+- [Use raven-1 on LLM Gateway](/langsmith/trajectory-model-llm-gateway): Call raven-1 with your LangSmith API key.
+- [Set up trajectory model online evaluators](/langsmith/online-evaluations-trajectory-model): Evaluate LangSmith threads with raven-1 without writing code.
+- [OpenRouter Decisions API](https://openrouter.ai/docs/guides/features/decisions): OpenRouter's guide to decision models.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/trajectory-model-openrouter.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
