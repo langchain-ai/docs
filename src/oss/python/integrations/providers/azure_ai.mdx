@@ -83,6 +83,10 @@ llm = AzureAIOpenAIApiChatModel(
 llm.invoke('Tell me a joke and include some emojis')
 ```
 
+For new Foundry-hosted LangGraph agents that authenticate with Microsoft Entra ID, use `AzureAIOpenAIApiChatModel` with `use_responses_api=True` and a Foundry model deployment that supports the Responses API.
+
+Set `store=False` on the Responses model client when the graph supplies the full model context on each call. If your application continues a model conversation with `previous_response_id`, keep the model responses stored so their IDs remain available.
+
 ### Anthropic Claude models
 
 Call Claude models deployed in Microsoft Foundry through the `/anthropic` endpoint with `AzureAIAnthropicChatModel`:
@@ -397,7 +401,9 @@ async def main() -> None:
 
 Locally, `FoundryCheckpointSaver` writes to `~/.agentserver/state_stores` (override with `AGENTSERVER_STATE_ROOT`). In Foundry-hosted agents, it uses Foundry State Store with container protocol `2.0.0`. For database-backed checkpoints, use the async `CosmosDBSaver` from `langchain-azure-cosmosdb`.
 
-For persisted per-user state, set `user_isolation=True`. Foundry must resolve an end-user identity for each call to a user-isolated store. For app-only callers, delegate an authenticated end user or intentionally share state with `user_isolation=False` and enforce access in your application. See [Foundry State Store partitioning](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-state-store#partition-data).
+For persisted per-user state, set `user_isolation=True`. Foundry applies this setting only when it creates a store. An existing shared store remains shared when you set `user_isolation=True`. Check the isolation settings of your existing stores before changing modes. Use a separate `store_name_prefix` to create stores with the new setting.
+
+Foundry must resolve an end-user identity for each call to a user-isolated store. For app-only callers, delegate an authenticated end user or intentionally share state with `user_isolation=False` and enforce access in your application. See [Foundry State Store partitioning](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-state-store#partition-data).
 
 ### Azure cosmos DB chat message history
 
@@ -612,7 +618,6 @@ See the [vector store guide](/oss/integrations/vectorstores/azuresearch) and the
 Before you begin, you need an Azure subscription, a Foundry project, a deployed chat model, Python 3.11 or later, and Azure CLI authentication. Deploying the agent also requires the Foundry Project Manager role on the project.
 
 - **Why host on Microsoft Foundry:** Read [Hosting your LangGraph application on Microsoft Foundry Agents](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/hosting-your-langgraph-application-on-microsoft-foundry-agents/4573342) for an overview of the architecture and managed runtime benefits.
-- **New Foundry agents with Microsoft Entra ID:** Use [`AzureAIOpenAIApiChatModel`](#openai-compatible-models) with `use_responses_api=True` for a Foundry model deployment that supports the Responses API.
 - **Migrating an existing graph:** Keep your current model calls when moving the graph to Foundry. Follow the [LangGraph-to-Foundry migration guide](https://github.com/langchain-ai/langchain-azure/blob/main/libs/azure-ai/docs/hosting/host-langgraph-on-foundry.md).
 - **New or migrated agents:** Use the [LangGraph hosting guide](https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/langchain-hosted-agents) and the [Foundry LangGraph samples](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph) for prerequisites, local runs, and deployment.
 
@@ -624,8 +629,6 @@ Choose a hosting protocol based on how clients interact with the agent:
 | Invocations | `--protocol invocations` | `InvocationsHostServer` | `/invocations` | You need a custom JSON shape, a webhook-style endpoint, or non-conversational processing.                                           |
 
 <Note>For hosted graphs using `BaseChatOpenAI`-based models with the Responses API, use `output_version="responses/v1"`. You can omit this setting in `langchain-openai` 1.0.0 or later, unless overridden by `LC_OUTPUT_VERSION`. This guidance applies to both Responses and Invocations hosting protocols.</Note>
-
-Set `store=False` on the Responses model client when the graph supplies the full model context on each call. If your model uses `previous_response_id` to continue a model conversation, preserve its storage settings. The `store` flag on a hosted Responses request controls the hosted response record separately.
 
 See the complete run samples for the [Responses protocol](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/responses/10-run) and [Invocations protocol](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/invocations/03-run).
 
@@ -659,6 +662,7 @@ Set `startupCommand` in `azure.yaml` for local runs with `azd ai agent run`. For
                 ```yaml
                 services:
                     my-agent:
+                        startupCommand: uv run --no-sync python -m langchain_azure_ai.agents.hosting.run --protocol responses
                         codeConfiguration:
                             entryPoint: '-m langchain_azure_ai.agents.hosting.run --protocol responses'
                 ```
@@ -667,6 +671,7 @@ Set `startupCommand` in `azure.yaml` for local runs with `azd ai agent run`. For
                 ```yaml
                 services:
                     my-agent:
+                        startupCommand: uv run --no-sync python -m langchain_azure_ai.agents.hosting.run --protocol invocations
                         codeConfiguration:
                             entryPoint: '-m langchain_azure_ai.agents.hosting.run --protocol invocations'
                 ...
@@ -706,7 +711,7 @@ Enable `enable_response_branching=True` (experimental) on `ResponsesHostServer` 
 ResponsesHostServer(graph, enable_response_branching=True).run()
 ```
 
-Branching requires hosted Responses requests with `store=true` (the default). Setting `store=false` returns HTTP 400. See the [branching sample](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/responses/15-branching) for client examples.
+The `store` flag on a hosted Responses request controls whether the host saves its response record. Branching requires `store=true` (the default) because it uses that parent record. Setting `store=false` returns HTTP 400. See the [branching sample](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/responses/15-branching) for client examples.
 
 See the [Microsoft Learn hosting guide](https://learn.microsoft.com/en-us/azure/foundry/how-to/develop/langchain-hosted-agents) for protocol examples, conversation state, recovery, and deployment. Use the built-in host instrumentation and configure [hosted agent telemetry export](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-hosted-agent-telemetry). The [observability sample](https://github.com/microsoft-foundry/foundry-samples/tree/main/samples/python/hosted-agents/langgraph/responses/08-observability#instrumentation) shows how to disable content capture while retaining spans.
 
