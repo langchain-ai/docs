@@ -241,6 +241,8 @@ LINK_MAPS: list[LinkMap] = [
             "BaseChatModel.with_structured_output(include_raw)": "langchain-core/language_models/chat_models/BaseChatModel/with_structured_output",
             "BaseChatModel.with_retry": "langchain_core/language_models/#langchain_core.language_models.BaseChatModel.with_retry",
             "ModelProfile": "langchain-core/language_models/model_profile/ModelProfile",
+            # Decision models
+            "BaseDecisionModel": "langchain-core/decisions/base/BaseDecisionModel",
             # ??
             "ChatPromptTemplate": "langchain-core/prompts/chat/ChatPromptTemplate",
             "GenericFakeChatModel": "langchain-core/language_models/fake_chat_models/GenericFakeChatModel",
@@ -305,6 +307,7 @@ LINK_MAPS: list[LinkMap] = [
             "ModelAPIError": "langchain-core/exceptions/ModelAPIError",
             "ModelConnectionError": "langchain-core/exceptions/ModelConnectionError",
             "ModelTimeoutError": "langchain-core/exceptions/ModelTimeoutError",
+            "IncompleteStreamError": "langchain-core/exceptions/IncompleteStreamError",
             # Rate limiters
             "InMemoryRateLimiter": "langchain-core/rate_limiters/InMemoryRateLimiter",
             # LangSmith SDK
@@ -586,6 +589,7 @@ LINK_MAPS: list[LinkMap] = [
             # Deep Agents Code is Python-only; point its JS-scope build at the
             # Python reference since there is no JS ModelProfile.
             "ModelProfile": "https://reference.langchain.com/python/langchain-core/language_models/model_profile/ModelProfile",
+            "BaseDecisionModel": "langchain-core/decisions/BaseDecisionModel",
             "BaseTool": "langchain-core/tools/StructuredTool",
             "ContentBlock": "langchain-core/messages/ContentBlock",
             "ChatOpenAI": "langchain-openai/ChatOpenAI",
@@ -708,6 +712,7 @@ LINK_MAPS: list[LinkMap] = [
             "piiMiddleware": "langchain/index/piiMiddleware",
             "ContextOverflowError": "langchain-core/errors/ContextOverflowError",
             "ModelRefusalError": "langchain-core/errors/ModelRefusalError",
+            "IncompleteStreamError": "langchain-core/errors/IncompleteStreamError",
             "createReactAgent": "langchain-langgraph/prebuilt/createReactAgent",
             "createSupervisor": "langchain-langgraph-supervisor/createSupervisor",
             "entrypoint": "langchain-langgraph/index/entrypoint",

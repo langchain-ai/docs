@@ -4,11 +4,15 @@ sidebarTitle: Auth proxy
 description: Inject credentials or public attribution headers into outbound requests and control which destinations a sandbox can reach.
 ---
 
+import SandboxSdkVersionNote from '/snippets/langsmith/sandbox-sdk-version-note.mdx';
+
 The auth proxy lets sandbox code call external APIs (OpenAI, Anthropic, GitHub, etc.) without hardcoding credentials. When configured on a sandbox, an egress proxy running outside the sandbox automatically injects authentication headers into matching outbound requests using your workspace secrets or write-only credentials you provide in the proxy config.
 
 <Warning>
 You must configure your secrets (e.g., `OPENAI_API_KEY`) in your LangSmith [workspace](/langsmith/administration-overview#workspaces) settings before creating a sandbox that references them.
 </Warning>
+
+<SandboxSdkVersionNote />
 
 ## Delegate LangSmith access
 
@@ -146,11 +150,11 @@ Creating a sandbox boots it and returns once it reports `ready`, so there is no 
 <CodeGroup>
 
 ```python Python
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
-client = SandboxClient()
+sandboxes = Sandboxes()
 
-client.create_sandbox(
+sandboxes.create_sandbox(
     name="db-sandbox",
     proxy_config={
         "access_control": {
@@ -161,11 +165,11 @@ client.create_sandbox(
 ```
 
 ```ts TypeScript
-import { SandboxClient } from "langsmith/sandbox";
+import { Client } from "langsmith";
 
-const client = new SandboxClient();
+const { sandboxes } = new Client();
 
-await client.createSandbox({
+await sandboxes.createSandbox({
   name: "db-sandbox",
   proxyConfig: {
     access_control: {
@@ -195,7 +199,7 @@ Each rule specifies:
 |-------|-------------|
 | `name` | Required. Identifier for the rule |
 | `type` | Omit for header injection; `aws` or `gcp` for provider auth; `relay` to send matching connections through a [relay](/langsmith/relays); `attribution` for public metadata |
-| `match_hosts` | Required for header rules; rejected on `aws`, `gcp`, and attribution rules. Bare hostnames, or a leading `*.` wildcard in front of a registrable domain (`*.github.com`, not `*.com` or `*`). No scheme, path, or port. The wildcard does not match the apex domain |
+| `match_hosts` | Required for header rules; not supported on attribution rules. Optional for `aws` and `gcp` rules, where it narrows the default host set. Entries must be within `amazonaws.com` for `aws` rules or `googleapis.com` for `gcp` rules. For GCP workload identity rules that authenticate GCS mounts, see [Use a regional endpoint](/langsmith/sandbox-mounts#use-a-regional-endpoint). Bare hostnames, or a leading `*.` wildcard in front of a registrable domain (`*.github.com`, not `*.com` or `*`). No scheme, path, or port. The wildcard does not match the apex domain |
 | `match_paths` | Paths to match (empty = all paths). Header rules only. Patterns are matched against the request path without the query string; see [Match rules by path or header](#match-rules-by-path-or-header) |
 | `match_headers` | Request headers that must all be present, each written `"name: value"` with a lowercase name and an exact value. Header rules only; see [Match rules by path or header](#match-rules-by-path-or-header) |
 | `headers` | Headers to inject, each with a `name`, `type`, and `value`. Header and attribution rules only; attribution requires `plaintext` |
@@ -214,6 +218,14 @@ Each header has a required `type` that controls how its value is stored and disp
 | `plaintext` | Value is stored and returned as-is. Use for non-sensitive headers. |
 | `opaque` | Write-only. Value is encrypted at rest and never returned via the API. |
 
+### Restrict where workspace secrets are sent
+
+On LangSmith Cloud, an enabled header rule that references a [workspace secret](/langsmith/workspace-secrets) injects it only into HTTPS requests. Plain HTTP requests do not receive the secret. Every `match_hosts` entry must be covered by the secret's allowed hosts. This check does not replace the sandbox's network access controls.
+
+Known provider secrets such as `OPENAI_API_KEY` have built-in allowed hosts. For a custom secret, ask a workspace admin to [edit the secret](/langsmith/workspace-secrets#edit-or-delete-a-secret) and add the destination to **Allowed hosts**. Existing rules may already have their hosts recorded. Prefer exact hostnames over wildcards.
+
+LangSmith checks enabled rules when it applies their configuration, including when the sandbox starts. It can return `422` if an enabled rule has no allowed hosts for its secret or names a host outside the allowed list. The error message contains the rule and secret names, for example `rule "<rule-name>": workspace secret '<secret-name>' has no allowed hosts`, and does not include the secret value. Correct `match_hosts` or ask a workspace admin to update the secret's allowed hosts, then retry.
+
 ### Match rules by path or header
 
 `match_hosts` alone sends every request to a host through one rule. Add `match_paths` or `match_headers` to give different requests to the same host different credentials. The proxy checks enabled header rules in list order and applies the first rule whose host, path, and headers all match, so put the more specific rule first.
@@ -229,7 +241,7 @@ Each header has a required `type` that controls how its value is stored and disp
 
 A pattern cannot put a wildcard in the middle of a path, such as `/v1/*/runs`.
 
-The same host can use a different credential per route. This example sends one secret for requests under `/ingest` and another for requests under `/query`:
+The same host can use a different credential per route. This example sends one secret for requests under `/ingest` and another for requests under `/query`. Add `api.example.com` to **Allowed hosts** for `INGEST_API_KEY` and `QUERY_API_KEY` before applying these rules:
 
 ```json
 {
@@ -254,7 +266,7 @@ The same host can use a different credential per route. This example sends one s
 }
 ```
 
-When routes share a path, or the credential depends on which account the code is acting for, switch on a request header instead. Each `match_headers` entry is `"name: value"` with a lowercase name and an exact value, and the rule matches only when the request carries every listed header. Have the sandbox send a placeholder, and the rule replaces it with the real credential:
+When routes share a path, or the credential depends on which account the code is acting for, switch on a request header instead. Each `match_headers` entry is `"name: value"` with a lowercase name and an exact value, and the rule matches only when the request carries every listed header. Have the sandbox send a placeholder, and the rule replaces it with the real credential. Add `api.example.com` to **Allowed hosts** for `ACCOUNT_A_TOKEN` and `ACCOUNT_B_TOKEN`:
 
 ```json
 {
@@ -454,7 +466,8 @@ AWS auth rules are different from header injection rules:
 
 - Set `type` to `aws`.
 - Put credentials under the `aws` object.
-- Do not set `match_hosts`, `match_paths`, or `headers`; AWS host matching is built into the proxy.
+- Set `match_hosts` to narrow the AWS hosts the proxy covers. A narrowed rule that authenticates an S3 mount must cover the bucket's host, such as `<bucket>.s3.<region>.amazonaws.com`. For path-style mounts, cover the endpoint host instead. LangSmith rejects sandbox creation if the rule does not cover the mount's host.
+- Do not set `match_paths` or `headers`.
 - Configure at most one AWS auth rule per sandbox. The limit counts every AWS rule, including disabled ones.
 
 ```bash
@@ -491,15 +504,15 @@ curl -X POST "$LANGSMITH_ENDPOINT/v2/sandboxes/boxes" \
 
 ```python Python
 from langsmith.sandbox import (
-    SandboxClient,
+    Sandboxes,
     aws_auth,
     proxy_config,
     workspace_secret,
 )
 
-client = SandboxClient()
+sandboxes = Sandboxes()
 
-client.create_sandbox(
+sandboxes.create_sandbox(
     name="aws-sandbox",
     proxy_config=proxy_config(
         rules=[
@@ -513,16 +526,16 @@ client.create_sandbox(
 ```
 
 ```ts TypeScript
+import { Client } from "langsmith";
 import {
-  SandboxClient,
   awsAuth,
   proxyConfig,
   workspaceSecret,
 } from "langsmith/sandbox";
 
-const client = new SandboxClient();
+const { sandboxes } = new Client();
 
-await client.createSandbox({
+await sandboxes.createSandbox({
   name: "aws-sandbox",
   proxyConfig: proxyConfig({
     rules: [
@@ -558,11 +571,11 @@ To configure a role without mounts, pass it in the proxy configuration:
 <CodeGroup>
 
 ```python Python
-from langsmith.sandbox import SandboxClient, aws_auth, proxy_config
+from langsmith.sandbox import Sandboxes, aws_auth, proxy_config
 
-client = SandboxClient()
+sandboxes = Sandboxes()
 
-sandbox = client.create_sandbox(
+sandbox = sandboxes.create_sandbox(
     name="aws-role-sandbox",
     proxy_config=proxy_config(
         rules=[
@@ -573,11 +586,12 @@ sandbox = client.create_sandbox(
 ```
 
 ```ts TypeScript
-import { SandboxClient, awsAuth, proxyConfig } from "langsmith/sandbox";
+import { Client } from "langsmith";
+import { awsAuth, proxyConfig } from "langsmith/sandbox";
 
-const client = new SandboxClient();
+const { sandboxes } = new Client();
 
-const sandbox = await client.createSandbox({
+const sandbox = await sandboxes.createSandbox({
   name: "aws-role-sandbox",
   proxyConfig: proxyConfig({
     rules: [
@@ -628,12 +642,12 @@ This is useful when agent code needs to inspect GCS objects or call another Goog
 Do not set real service account JSON as a sandbox environment variable. Configure it as a `workspace_secret` or `opaque` proxy value. Plaintext GCP credential values are rejected.
 </Warning>
 
-GCP auth rules are different from header injection rules:
+To configure a GCP proxy rule that uses a service account key:
 
 - Set `type` to `gcp`.
 - Put credentials under `gcp.service_account_json`.
 - Set `gcp.scopes` to a non-empty list of OAuth scopes.
-- The proxy matches `googleapis.com` and its subdomains automatically and authenticates those requests with the configured service account. Hosts under `google.com` are not matched. Plaintext HTTP to a matched host is rejected with `403`.
+- By default, the proxy matches `googleapis.com` and its subdomains. Set `match_hosts` to narrow that set. Hosts under `google.com` are not matched. Plaintext HTTP to a matched host is rejected with `403`.
 - Configure at most one GCP auth rule per sandbox. The limit counts every GCP rule, including disabled ones.
 
 The SDK `gcp_auth` and `gcpAuth` helpers build this same rule shape.
@@ -671,15 +685,15 @@ curl -X POST "$LANGSMITH_ENDPOINT/v2/sandboxes/boxes" \
 
 ```python Python
 from langsmith.sandbox import (
-    SandboxClient,
+    Sandboxes,
     gcp_auth,
     proxy_config,
     workspace_secret,
 )
 
-client = SandboxClient()
+sandboxes = Sandboxes()
 
-client.create_sandbox(
+sandboxes.create_sandbox(
     name="gcp-sandbox",
     proxy_config=proxy_config(
         rules=[
@@ -693,16 +707,16 @@ client.create_sandbox(
 ```
 
 ```ts TypeScript
+import { Client } from "langsmith";
 import {
-  SandboxClient,
   gcpAuth,
   proxyConfig,
   workspaceSecret,
 } from "langsmith/sandbox";
 
-const client = new SandboxClient();
+const { sandboxes } = new Client();
 
-await client.createSandbox({
+await sandboxes.createSandbox({
   name: "gcp-sandbox",
   proxyConfig: proxyConfig({
     rules: [
@@ -718,6 +732,12 @@ await client.createSandbox({
 </CodeGroup>
 
 After the sandbox is ready, use `gcloud` or direct HTTPS calls to `googleapis.com` hosts normally inside the sandbox. The proxy applies the real GCP authentication without exposing service account JSON inside the sandbox.
+
+### Authenticate GCS mounts with workload identity
+
+To share GCP proxy credentials with a GCS mount, configure an enabled `gcp` rule with `gcp.workload_identity_provider` in the [Create a sandbox API](/langsmith/smith-api/sandboxes/create-a-sandbox). A GCP proxy rule that uses service account JSON does not authenticate mounts.
+
+The rule's OAuth scopes must allow the mount's access mode. The default `https://www.googleapis.com/auth/cloud-platform` scope covers both read-only and writable mounts. A rule with only `https://www.googleapis.com/auth/devstorage.read_only` covers read-only mounts only.
 
 ## Single API example
 
@@ -751,7 +771,7 @@ Requests to `api.openai.com` are now authenticated by the proxy; no real key is 
 
 ## Multiple API example
 
-Add multiple rules to authenticate with several services at once:
+Add multiple rules to authenticate with several services at once. Before applying these rules, add `api.github.com` to **Allowed hosts** for `GITHUB_TOKEN`:
 
 ```bash
 curl -X POST "$LANGSMITH_ENDPOINT/v2/sandboxes/boxes" \
@@ -890,11 +910,11 @@ The placeholder never leaves the sandbox. The proxy injects the real `Authorizat
 <CodeGroup>
 
 ```python Python
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
-client = SandboxClient()
+sandboxes = Sandboxes()
 
-client.create_sandbox(
+sandboxes.create_sandbox(
     name="openai-sandbox",
     proxy_config={
         "rules": [
@@ -915,11 +935,11 @@ client.create_sandbox(
 ```
 
 ```ts TypeScript
-import { SandboxClient } from "langsmith/sandbox";
+import { Client } from "langsmith";
 
-const client = new SandboxClient();
+const { sandboxes } = new Client();
 
-await client.createSandbox({
+await sandboxes.createSandbox({
   name: "openai-sandbox",
   proxyConfig: {
     rules: [
@@ -1063,11 +1083,11 @@ curl -X POST "$LANGSMITH_ENDPOINT/v2/sandboxes/boxes" \
 <CodeGroup>
 
 ```python Python
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
-client = SandboxClient()
+sandboxes = Sandboxes()
 
-client.create_sandbox(
+sandboxes.create_sandbox(
     name="callback-sandbox",
     proxy_config={
         "callbacks": [
@@ -1089,11 +1109,11 @@ client.create_sandbox(
 ```
 
 ```ts TypeScript
-import { SandboxClient } from "langsmith/sandbox";
+import { Client } from "langsmith";
 
-const client = new SandboxClient();
+const { sandboxes } = new Client();
 
-await client.createSandbox({
+await sandboxes.createSandbox({
   name: "callback-sandbox",
   proxyConfig: {
     callbacks: [

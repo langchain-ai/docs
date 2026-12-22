@@ -206,11 +206,18 @@ jobs:
                 );
                 if (!packageMatch) return false;
                 const [, registry, packageName] = packageMatch;
-                const encoded = encodeURIComponent(packageName);
+                const lookupName = registry === 'pypi'
+                  ? packageName.toLowerCase().replace(/[-_.]+/g, '-')
+                  : packageName;
+                const encoded = encodeURIComponent(lookupName);
                 const url = registry === 'npm'
                   ? `https://api.npmjs.org/downloads/point/last-month/${encoded}`
                   : `https://pypistats.org/api/packages/${encoded}/recent`;
                 const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+                if (response.status === 404) {
+                  console.log(`${registry}:${packageName}: download lookup returned 404; treating as 0 monthly downloads`);
+                  return false;
+                }
                 if (!response.ok) throw new Error(`Download lookup returned ${response.status}`);
                 const stats = await response.json();
                 const downloads = registry === 'npm' ? stats.downloads : stats.data?.last_month;

@@ -228,7 +228,7 @@ Five tabs, all files flat in `src/langsmith/`:
 |-----|--------|
 | Overview | Single page |
 | Trace | Tracing setup (Integrations → LLM providers, Agent frameworks, Voice AI frameworks, Developer tools, Productivity; Manual instrumentation), Configuration & troubleshooting (Project & environment settings, Advanced tracing techniques, Data & privacy, Troubleshooting guides) |
-| Debug | Viewing & managing traces, Bulk export trace data, Trajectory view, Data type reference |
+| Debug | Viewing & managing traces, Agent and CLI access, Bulk export trace data, Trajectory view, Data type reference |
 | Observe | Monitoring & alerting, Online evaluators, Automations |
 | Reference | SmithDB API migration, LangSmith REST API |
 
@@ -248,12 +248,12 @@ Six tabs, all files flat in `src/langsmith/`:
 
 | Tab | Groups |
 |-----|--------|
-| Overview | Hosting, Agent Registry |
+| Overview | Hosting, Agent Registry, Policies, Additional resources |
 | Account | Billing & usage |
 | Cloud | Network, Reference |
 | BYOC | No groups |
-| Self-hosted | Get started by cloud provider, Deploy with Terraform (AWS, GCP, Azure), Install an instance (Additional features → Enable Sandboxes), Configure an instance, Connect external services, Platform auth & access control, SmithDB, Manage an instance, Self-hosted observability, Hybrid, Scripts, Reference |
-| Govern | Organization (Workspace setup), Users & access control, Tools, Auditing, Data & compliance, Additional resources (FAQ) |
+| Self-hosted | Get started by cloud provider, Deploy with Terraform (AWS, GCP, Azure), Install an instance (Additional features → Enable Sandboxes), Configure an instance, Connect external services, Platform auth & access control, SmithDB, Manage an instance, Monitor an instance, Scripts, Reference |
+| Govern | Organization (Workspace setup), Users & access control, Auditing, Data & compliance |
 
 #### LLM Gateway
 
@@ -441,6 +441,7 @@ Follow [Google Developer Documentation Style Guide](https://developers.google.co
 - Be concise: cut filler words and wordy phrases ("to" not "in order to", "because" not "due to the fact that", "can" not "has the ability to")
 - Second-person imperative present tense ("Run the following code…")
 - Active voice ("The function returns a list" not "A list is returned by the function")
+- State what is available now. When a feature is unavailable in some context, such as a deployment type, a language SDK, or a plan, say so as a plain fact, without planned releases, dates, or roadmap commitments. Deprecation and removal notices are exempt and can name the version or date of the change.
 - Sentence-case headings starting with active verb, not gerund ("Add a tool" not "Adding a tool")
 - American English spelling
 - Oxford commas in lists ("traces, datasets, and experiments")
