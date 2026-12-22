@@ -1,54 +1,57 @@
 ---
 title: Granular billable usage
 sidebarTitle: Granular usage
-description: Retrieve detailed trace and Agent Server usage data broken down by workspace, project, user, or API key.
+description: View and retrieve LangSmith billable usage broken down by workspace, user, and other dimensions, in the UI or through the API.
 ---
 
-<Note>
-**Trace usage:** For LangSmith [Cloud](/langsmith/cloud), granular billable trace data collection started on January 5, 2026. Data is not available for traces ingested before this date.
+Granular usage breaks down your [organization's](/langsmith/administration-overview) billable usage over a time range you choose, grouped by dimensions such as workspace or user. Use it to charge usage back to teams, find the users or [API keys](/langsmith/create-account-api-key#api-keys) that consume the most, and export usage for internal reporting. For organization-wide summaries such as the usage graph and contract usage, see [View usage](/langsmith/view-usage).
 
-For [Self-hosted](/langsmith/self-hosted) instances, granular trace collection requires Helm chart version 0.12.35 or later. Helm chart version 0.12.36 and later enable collection by default. On chart version 0.12.35, set these environment variables in `commonEnv` to enable collection and the **Granular Usage** tab:
+Granular usage covers two billable domains, and you can view either one in the LangSmith UI or retrieve it through the API:
 
-```env
-DEFAULT_ORG_FEATURE_ENABLE_GRANULAR_USAGE_REPORTING=true
-GRANULAR_USAGE_TABLE_ENABLED=true
-```
+- **Trace usage**: Number of traces ingested.
+- **Agent Server usage**: Nodes executed, agent runs, and agent uptime for [LangSmith Agent Server](/langsmith/billing).
 
-LangSmith does not backfill granular trace usage from before you enabled collection.
-
-Starting with self-hosted version 0.16.0, long-lived trace usage is no longer tracked for [Self-hosted](/langsmith/self-hosted) deployments. The **Long-lived only** retention filter always shows zero results for these deployments.
-
-**Agent Server usage** uses a separate data source. For more details, refer to the [Agent Server usage section](/langsmith/granular-usage#langsmith-deployment-usage-kind%3Dlangsmith_deployments).
-</Note>
-
-LangSmith provides granular billable usage APIs that let you retrieve detailed usage data broken down by workspace, project, user, or API key. Two billable domains are supported by the same endpoint, selected via a `kind` query parameter:
-
-- **Trace usage** (`kind=traces`, default): number of traces ingested.
-- **Agent Server usage** (`kind=langsmith_deployments`): nodes executed, agent runs, and agent uptime for [LangSmith Agent Server](/langsmith/billing).
-
-Both kinds share the same query parameters (time range, workspace filter, grouping dimension) and return the same time-bucketed shape. The data sources are separate, so a record returned by one kind will not appear in the other.
-
-These APIs enable you to:
-
-- Track usage across different teams or [workspaces](/langsmith/administration-overview).
-- Identify which users or [API keys](/langsmith/create-account-api-key#api-keys) are consuming the most traces or running the most agents.
-- Analyze usage patterns over time.
-- Export usage data for internal reporting.
+The UI also shows sandbox usage when [sandboxes](/langsmith/sandboxes) are enabled for your organization.
 
 ## Prerequisites
 
 - You must have the [`organization:read` permission](/langsmith/organization-workspace-operations) to access granular usage data.
 - You can only view usage for workspaces you have read access to.
+- Viewing the **Sandboxes** sub-tab also requires the `organization:billing:read` permission.
 
-## View in the UI
+## Availability
 
-You can also view granular usage data in the [LangSmith UI](https://smith.langchain.com):
+Granular usage starts when collection is enabled, and LangSmith does not backfill usage from earlier dates.
+
+### Cloud
+
+On LangSmith [Cloud](/langsmith/cloud), granular trace data collection started on January 5, 2026. Data is not available for traces ingested before this date. Agent Server usage is available for the full retention window of your Agent Server usage.
+
+### Self-hosted
+
+On [Self-hosted](/langsmith/self-hosted) instances, availability depends on your Helm chart version:
+
+- **Trace usage**: Requires Helm chart version 0.12.35 or later. Helm chart version 0.12.36 and later enable collection by default. On chart version 0.12.35, or if your Helm values override the default, set these environment variables in `commonEnv` to enable collection and the **Granular Usage** tab:
+
+  ```env
+  DEFAULT_ORG_FEATURE_ENABLE_GRANULAR_USAGE_REPORTING=true
+  GRANULAR_USAGE_TABLE_ENABLED=true
+  ```
+
+- **Long-lived trace usage**: Not tracked on self-hosted version 0.16.0 and later. The **Long-lived only** retention filter always shows zero results on these versions.
+- **Agent Server usage**: Requires [Helm chart version 0.16.0](/langsmith/self-hosted-changelog#langsmith-0-16-0) or later, which enables the usage rollup by default. Helm chart version 0.16.0-rc.2 is the first release candidate with the same support. If your Helm values override the default, set `REMOTE_METRICS_ROLLUP_ENABLED=true` in `commonEnv` to enable the rollup.
+
+If the **Granular Usage** tab is missing or shows no data, see [Troubleshoot missing usage on Self-hosted](#troubleshoot-missing-usage-on-self-hosted).
+
+## View granular usage in the UI
+
+To view granular usage in the [LangSmith UI](https://smith.langchain.com):
 
 1. Navigate to **Settings** > **Organization** > **Usage Dashboard**, and select the **Granular Usage** tab.
-2. Switch between the **LangSmith Traces**, **Agent Server**, and **Sandboxes** sub-tabs to view each domain. The **Sandboxes** sub-tab appears when [sandboxes](/langsmith/sandboxes) are enabled for your organization, and viewing it requires the `organization:billing:read` permission. The active sub-tab is reflected in the URL (`?tab=traces`, `?tab=agent_server`, or `?tab=sandboxes`) so you can bookmark the page to land on the same view.
+2. Switch between the **LangSmith Traces**, **Agent Server**, and **Sandboxes** sub-tabs to view each domain. The URL records the active sub-tab, for example `?tab=agent_server`, so you can bookmark the page to return to the same view.
 3. Use the controls to:
    - Select a time range.
-   - Group by workspace, agent environment, user, or API key.
+   - On the **LangSmith Traces** and **Agent Server** sub-tabs, group by workspace, project, user, or API key. The UI can label **Group by Project** as **Group by Agent environment**. Both labels use `group_by=project` in the API. If your organization uses anonymity mode, user grouping may be unavailable.
    - Filter to specific workspaces.
    - On the **LangSmith Traces** sub-tab, filter by retention tier (`All Retention` / `Long-lived only` / `Short-lived only`).
    - On the **Sandboxes** sub-tab, filter by resource type and group by workspace or resource.
@@ -64,9 +67,9 @@ The granular usage endpoint accepts the following query parameters:
 |-----------|------|----------|-------------|
 | `start_time` | datetime | Yes | Start of the time range (ISO 8601 format). |
 | `end_time` | datetime | Yes | End of the time range. Must be after `start_time`. |
-| `workspace_ids` | array of UUIDs | Yes | Filter results to specific workspaces. |
+| `workspace_ids` | array of UUIDs | No | Filter results to specific workspaces. Defaults to all workspaces you can read. |
 | `kind` | string | No | `traces` (default) or `langsmith_deployments`. Selects the billable domain. |
-| `group_by` | string | No | Dimension to group by. One of: `workspace`, `project`, `user`, `api_key`. Default: `workspace`. |
+| `group_by` | string | No | [Dimension to group by](#grouping-options): `workspace` (default), `project`, `user`, `api_key`, or `trace_tier` (traces only). |
 | `trace_tier` | string | No | Trace-only retention filter: `longlived` or `shortlived`. Omit for all retention. Ignored when `kind=langsmith_deployments`. |
 
 ### Day-granular contract
@@ -94,15 +97,27 @@ The `stride` field in each response indicates the time bucket size used for aggr
 
 `kind=langsmith_deployments` combined with `group_by=trace_tier` returns `400 Bad Request`. Retention tiers only apply to traces.
 
+When anonymity mode restricts access to member identities, `group_by=user` returns `403 Forbidden`.
+
 ## API endpoint
 
 ```
 GET /api/v1/orgs/current/billing/granular-usage
 ```
 
-Existing callers that omit `kind` continue to get trace usage with the same response shape they always did.
+The `kind` query parameter selects the billable domain: `traces` (default) or `langsmith_deployments`. Both kinds share the same query parameters and return the same time-bucketed shape. The data sources are separate, so a record returned by one kind does not appear in the other. Callers that omit `kind` get trace usage.
 
-### Trace usage (`kind=traces`)
+### Trace usage
+
+To retrieve trace usage, set `kind=traces` or omit `kind`.
+
+A trace consists of one root run and all its child spans. LangSmith counts them as one unit for [billing](/langsmith/usage-and-billing). It does not count individual spans, tokens, or model calls separately.
+
+LangSmith records initial trace usage by insertion time, not by when the trace ran. Late uploads can appear in a later time bucket. A [retention upgrade](/langsmith/usage-and-billing#billing-model) can also appear in a later bucket than the initial trace.
+
+<Note>
+Trace usage attributes trace counts, not model spend. For requests routed through LLM Gateway, see [Attribute spend for chargebacks](/langsmith/llm-gateway-monitoring#attribute-spend-for-chargebacks). For model costs recorded on other traces, see [Cost tracking](/langsmith/cost-tracking).
+</Note>
 
 #### Response
 
@@ -209,17 +224,9 @@ for record in data["usage"]:
 ```
 </CodeGroup>
 
-### Agent Server usage (`kind=langsmith_deployments`) {#langsmith-deployment-usage-kind=langsmith_deployments}
+### Agent Server usage
 
-Each record carries three metrics together so a single fetch powers the whole Agent Server view.
-
-<Note>
-**Agent Server usage** is sourced separately from trace usage and is available for the full retention window of your Agent Server usage.
-
-For self-hosted instances, [Helm chart version 0.16.0](/langsmith/self-hosted-changelog#langsmith-0-16-0) is the first stable release that supports granular Agent Server usage. LangSmith enables the usage rollup by default. Helm chart version 0.16.0-rc.2 is the first release candidate to support the API and enable the rollup by default.
-
-If your Helm values override the default, set `REMOTE_METRICS_ROLLUP_ENABLED=true` in `commonEnv` to enable the rollup.
-</Note>
+To retrieve Agent Server usage, set `kind=langsmith_deployments`. Each record carries three metrics together, so a single request returns everything the **Agent Server** sub-tab shows. For self-hosted version requirements, see [Availability](#self-hosted).
 
 #### Response
 
@@ -318,7 +325,7 @@ group_by=workspace" \
 GET /api/v1/orgs/current/billing/granular-usage/export
 ```
 
-Same query parameters as the data endpoint, including `kind`. Returns a CSV file with one row per (time bucket, dimension) tuple. All dimension columns are always present; only the columns matching the selected `group_by` are populated.
+Same query parameters as the data endpoint, including `kind`. Returns a CSV file with one row per (time bucket, dimension) tuple. Only the dimension columns matching the selected `group_by` are populated.
 
 For `kind=traces`, the value column is `Traces`. For `kind=langsmith_deployments`, the value columns are `Nodes Executed`, `Agent Runs`, and `Agent Uptime (seconds)`.
 
@@ -329,7 +336,8 @@ For `kind=traces`, the value column is `Traces`. For `kind=langsmith_deployments
 | Workspace ID / Name | Always (populated when `group_by=workspace`) |
 | Project ID / Name | Always (populated when `group_by=project`) |
 | User ID / Email | Always (populated when `group_by=user`) |
-| API Key Short Key | Always (populated when `group_by=api_key`) |
+| API Short Key | Always (populated when `group_by=api_key`) |
+| Data Retention | `kind=traces` (populated when `group_by=trace_tier`) |
 | Traces | `kind=traces` |
 | Nodes Executed / Agent Runs / Agent Uptime (seconds) | `kind=langsmith_deployments` |
 
@@ -373,13 +381,25 @@ The `group_by` parameter determines how usage data is aggregated:
 | `workspace` | Group by workspace | `workspace_id`, `workspace_name` | Both kinds |
 | `project` | Group by project | `project_id`, `project_name` | Both kinds |
 | `user` | Group by user | `user_id`, `user_email` | Both kinds |
-| `api_key` | Group by API key | `api_key_short_key` | Both kinds |
+| `api_key` | Group by API key | `api_key_id`, `api_key_short_key` | Both kinds |
+| `trace_tier` | Group by retention tier | `trace_tier` | Traces only |
 
 For trace usage, "project" refers to the [LangSmith tracer session](/langsmith/observability-concepts). For Agent Server usage, "project" refers to the Agent Server (a deployed agent).
 
-Grouping by project is the closest the export gets to an agent, because there is no agent or environment dimension. Each trace usage row covers one [environment](/langsmith/agent-environments) of one agent, so totaling an agent's usage means summing its environment rows. LangSmith names the tracing project it creates for an environment `<agent>-<environment>`, for example `support-triage-production`, while a project that predates the agent keeps the name it already had.
+To total trace usage for an agent, group by `project` and sum the rows for its [environments](/langsmith/agent-environments). LangSmith names the tracing project it creates for an environment `<agent>-<environment>`, for example `support-triage-production`. A project that predates the agent keeps its existing name.
 
-## Related resources
+## Troubleshoot missing usage on Self-hosted
 
+If the **Granular Usage** tab is missing or shows less usage than you expect on a self-hosted instance, check the following:
+
+- **The tab is missing**: The tab appears when granular usage reporting or sandboxes are enabled for your organization. Confirm your Helm chart version and environment variables against [Availability](#self-hosted).
+- **Earlier dates are empty**: Collection starts when you enable it. LangSmith does not backfill usage from before that point.
+- **Recent usage is missing on an online instance**: With an online license, the page shows only usage that your instance has reported through [billing telemetry](/langsmith/self-host-egress#billing-telemetry). Usage that is recorded but not yet reported, or that failed to report, does not appear. Check that your instance can reach `beacon.langchain.com`.
+
+Instances with an offline (air-gapped) license show all recorded usage, because they cannot report usage.
+
+## See also
+
+- [Compare the usage graph, contract usage, and other usage views](/langsmith/view-usage)
 - [Manage billing in your account](/langsmith/billing)
 - [Organization and workspace operations](/langsmith/organization-workspace-operations)

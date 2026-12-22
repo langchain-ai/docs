@@ -22,7 +22,7 @@ On self-hosted LangSmith, [enable the gateway in the Helm chart](/langsmith/llm-
 
 Adding a provider key requires [permission to manage secrets](/langsmith/rbac#workspace-roles) in that workspace.
 
-The gateway calls each provider with a key stored as a secret in the workspace that the caller's API key belongs to. Add a key for each provider you route requests to, in each workspace whose API keys send those requests. The gateway does not fall back to organization secrets for these calls.
+The gateway calls each provider with a key stored as a secret in the workspace that the caller's API key belongs to. Add a key for each provider you route requests to, in each workspace whose API keys send those requests. The gateway does not fall back to organization provider keys for these calls. To cover many workspaces with one setup, use [workload identity federation](/langsmith/llm-gateway-provider-authentication#use-workload-identity-federation) saved for the organization. It applies to each workspace that has no credential of its own for that provider, except workspaces on a BYOC data plane.
 
 Skip this section if you route requests only to [Gateway Credits](/langsmith/llm-gateway-credits) models, which need no provider key.
 
