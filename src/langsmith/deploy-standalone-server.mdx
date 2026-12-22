@@ -84,7 +84,7 @@ Non-Kubernetes deployments have known gaps that you must implement and maintain 
      You can optionally store checkpoint data in MongoDB instead of PostgreSQL. PostgreSQL is still required for all other server data. See [Configure checkpointer backend](/langsmith/configure-checkpointer) for details.
      </Tip>
    - `LANGSMITH_API_KEY`: LangSmith API key for connected deployments. Leave it unset for [air-gapped usage recording](#export-air-gapped-usage).
-   - `LANGGRAPH_CLOUD_LICENSE_KEY`: LangSmith license key. This will be used to authenticate ONCE at server start up.
+   - `LANGGRAPH_CLOUD_LICENSE_KEY`: LangSmith license key. Agent Server validates it at startup and periodically while running.
    - `LANGSMITH_ENDPOINT`: To send traces to a [self-hosted LangSmith](/langsmith/self-hosted) instance, set `LANGSMITH_ENDPOINT` to the hostname of the self-hosted LangSmith instance.
 4. Egress to `https://beacon.langchain.com` from your network. This is required for license verification and usage reporting if not running in air-gapped mode. See the [Egress documentation](/langsmith/self-host-egress) for more details.
 
@@ -105,11 +105,13 @@ The Helm chart (v0.2.6+) supports MongoDB checkpointing with a bundled instance 
 
 ### Export air-gapped usage
 
-A standalone Agent Server can record run and node counts in PostgreSQL without sending usage outside your network. Use an offline license and leave both `LANGSMITH_CONTROL_PLANE_API_KEY` and `LANGSMITH_API_KEY` unset.
+A standalone Agent Server can record run and node counts in PostgreSQL without sending usage outside your network. Use an offline license and leave `LANGSMITH_CONTROL_PLANE_API_KEY`, `LANGSMITH_API_KEY`, and the legacy `LANGCHAIN_API_KEY` unset. If any of them is set, Agent Server does not record usage locally and the export contains no usage.
 
 <Note>
-Offline usage recording and export first appear in Agent Server `0.22.0.dev2`, a development build. The export cannot recover usage from before the upgrade.
+Offline usage recording and export first appear in Agent Server `0.22.0.dev2`, a development build. `langgraph build` uses the latest stable release by default, which does not include the export. To build with this version, pin it with [`api_version`](/langsmith/cli#pinning-api-version) in `langgraph.json`. The export cannot recover usage from before the upgrade.
 </Note>
+
+Before you roll out, contact LangChain Support to confirm how your exports will be attributed for billing. The export does not identify a LangSmith organization.
 
 To export usage, set `POD` and `CONTAINER` to the names of the pod and licensed Agent Server container. Run this command once per deployment database, not once per replica:
 
@@ -117,11 +119,15 @@ To export usage, set `POD` and `CONTAINER` to the names of the pod and licensed 
 kubectl exec "$POD" -c "$CONTAINER" -- /usr/local/bin/core-api-grpc export-usage > usage.zip
 ```
 
-On Wolfi Python images, use `/usr/bin/core-api-grpc` instead. Do not allocate a terminal with `kubectl exec`. If the command fails, discard the partial file. An expired offline license can still export usage if the signature and other required claims are valid.
+On Wolfi Python images, use `/usr/bin/core-api-grpc` instead. Do not allocate a terminal with `kubectl exec`. If the command fails, discard the partial file.
+
+Export usage before your offline license expires. `kubectl exec` needs a running container, and Agent Server does not start with an expired license.
 
 The ZIP contains `manifest.json` and one CSV file. It includes all recorded usage rows and at most one idle row per instance per day (UTC). Each export includes the full available history. It does not delete or mark any database rows.
 
-Contact LangChain Support to arrange billing for the export. The server does not submit it automatically.
+A successful export does not confirm that recording works: the command also succeeds when the ZIP has no usage rows or only idle rows. After you deploy or upgrade, run a known workload, wait at least five minutes for the next reporting interval, then export and confirm that the CSV contains nonzero run and node counts.
+
+The server does not submit the export automatically. Send it to LangChain Support for billing.
 
 ## Docker
 
