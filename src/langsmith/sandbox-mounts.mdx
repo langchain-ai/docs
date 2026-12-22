@@ -8,7 +8,7 @@ import SandboxSdkVersionNote from '/snippets/langsmith/sandbox-sdk-version-note.
 
 Sandbox mounts attach external data sources to a sandbox filesystem when the sandbox is created. Use mounts when sandbox code needs direct file access to object storage buckets, public Git repositories, or [Context Hub](/langsmith/use-the-context-hub) repos without copying the data into the sandbox image.
 
-Mounts are configured through `mount_config` in Python or `mountConfig` in TypeScript. The SDK sends the mount specs to LangSmith and composes the required [auth proxy](/langsmith/sandbox-auth-proxy) rules for provider credentials.
+Mounts are configured through `mount_config` in Python or `mountConfig` in TypeScript. The SDK sends the mount specs and any provider credential references to LangSmith, which turns those credentials into [auth proxy](/langsmith/sandbox-auth-proxy) rules.
 
 <Note>
 Sandbox mounts require `langsmith>=0.8.16` for Python or `langsmith>=0.7.10` for TypeScript. Context Hub mounts require `langsmith>=0.11.0` for Python or `langsmith>=0.8.11` for TypeScript.
@@ -39,9 +39,19 @@ Mount IDs can contain ASCII letters, digits, underscores, and hyphens. Do not re
 
 S3 mounts require AWS authentication. Use static access keys or an IAM role when your deployment and SDK support role authentication. The LangSmith UI also supports role setup. Both methods keep real AWS credentials outside the sandbox.
 
+### Use a regional S3 endpoint
+
+S3 mounts send requests to `https://s3.amazonaws.com` by default, and the auth proxy signs requests to that host for `us-east-1`. Setting `region` does not change the endpoint. For a bucket in any other region, set `endpoint_url` (Python) or `endpointUrl` (TypeScript) to the bucket's regional endpoint, such as `https://s3.us-east-2.amazonaws.com`. In the LangSmith UI, set **Region** and **Endpoint URL** on the mount.
+
+- **Region match**: LangSmith rejects a regional endpoint whose region differs from `region` when you create the sandbox.
+- **Read failures**: The global endpoint passes validation with any commercial region. If a bucket outside `us-east-1` uses it, or if `region` is not the bucket's actual region, S3 rejects each request. The mount still appears in the filesystem, but reads fail with `Input/output error`. Create a new sandbox with the corrected region and endpoint.
+- **Proxy host coverage**: If an AWS proxy rule sets `match_hosts`, the list must cover the host the mount sends requests to: `<bucket>.<endpoint-host>`, or `<endpoint-host>` when `path_style` / `pathStyle` is enabled. The default endpoint host is `s3.amazonaws.com`. LangSmith rejects sandbox creation if the rule leaves that host uncovered. For more information, see [Authenticate AWS requests](/langsmith/sandbox-auth-proxy#authenticate-aws-requests).
+
+In the [Create a sandbox API](/langsmith/smith-api/sandboxes/create-a-sandbox), set `mount_config.mounts[].s3.region` and `mount_config.mounts[].s3.endpoint_url`.
+
 ### Authenticate with static access keys
 
-The SDK creates an AWS auth proxy rule from `aws_auth` / `awsAuth`, so the sandbox can access the bucket without seeing the real access keys.
+The SDK sends the AWS secret references in the mount configuration. LangSmith uses them to authenticate the mount without exposing the access keys to the sandbox. The following examples mount a bucket in `us-east-2`, so they set a [regional endpoint](#use-a-regional-s3-endpoint).
 
 <CodeGroup>
 
@@ -69,7 +79,8 @@ mount_cfg = mount_config(
             mount_path="/mnt/mounts/customer-data",
             bucket="example-bucket",
             prefix="datasets/customer-data",
-            region="us-east-1",
+            region="us-east-2",
+            endpoint_url="https://s3.us-east-2.amazonaws.com",
             path_style=False,
             read_only=True,
         )
@@ -105,7 +116,8 @@ const mountCfg = mountConfig({
       mountPath: "/mnt/mounts/customer-data",
       bucket: "example-bucket",
       prefix: "datasets/customer-data",
-      region: "us-east-1",
+      region: "us-east-2",
+      endpointUrl: "https://s3.us-east-2.amazonaws.com",
       pathStyle: false,
       readOnly: true,
     }),
@@ -141,7 +153,7 @@ The LangSmith principal also needs permission to assume the customer role. For s
 
 To configure the role and create the sandbox:
 
-1. Open **Sandboxes > Create sandbox**, add an **S3 bucket** in the **Mounts** section, and configure its bucket, region, prefix, mount path, and read-only setting.
+1. Open **Sandboxes > Create sandbox** and add an **S3 bucket** in the **Mounts** section. Set **Region** to the bucket's region. For a bucket outside `us-east-1`, set **Endpoint URL** to its regional S3 endpoint. Configure the bucket, prefix, mount path, and read-only setting.
 2. Go to the **Network** section, enable AWS authentication, and select **AWS IAM role**. To use the role without mounts, skip the mount configuration in step 1.
 3. Use the two values displayed below **AWS role ARN** in your IAM role's trust policy:
    - **Principal**: The exact AWS role ARN that this LangSmith deployment uses to assume customer roles. Use the displayed principal, not an ARN copied from another environment or from an ECR registry.
@@ -821,7 +833,7 @@ gcsMount({
 ## Limits
 
 - Mounts are attached when the sandbox is created. Create a new sandbox to change mounts.
-- S3 mounts in China (`cn-*`) and AWS GovCloud (`us-gov-*`) regions must set `endpoint_url` / `endpointUrl` to the region's S3 endpoint. The default endpoint, `https://s3.amazonaws.com`, serves only commercial regions.
+- LangSmith rejects the global S3 endpoint for China (`cn-*`) and AWS GovCloud (`us-gov-*`) regions. A regional endpoint is required to pass endpoint validation. S3 mounts that use IAM roles require commercial AWS regions and HTTPS endpoints.
 - Mount-scoped role authentication must fit AWS's 2,048-character session policy limit. Many mounts, long bucket names or prefixes, or a KMS key can exceed it, and LangSmith then rejects the sandbox.
 - Configure each cloud provider's credentials in one auth surface per sandbox. If mount auth supplies AWS or GCP credentials, do not also add an auth proxy rule for the same provider.
 - Git refs can be omitted or set to a branch or tag. Commit refs are not supported.
