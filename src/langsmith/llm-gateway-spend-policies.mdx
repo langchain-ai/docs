@@ -13,7 +13,7 @@ A spend policy caps costs for an organization, user group, workspace, user, or A
 {"type":"error","error":{"message":"request blocked by gateway policies: <POLICY_NAME>"}}
 ```
 
-If a spend policy blocks a request, check both recorded usage and the configured dates. A cap may have been reached, or there may be no open custom period in an applicable provider scope. A closed period can block requests even when recorded spend is zero.
+If a spend policy blocks a request, check both recorded usage and the configured dates. Either a cap was reached, or no applicable custom period is open. A closed period can block requests even when recorded spend is zero.
 
 The gateway records a request's cost after the request completes. The request that crosses the cap still succeeds, and only later requests are blocked, so spend for a window can exceed the cap. Requests sent close together can all pass before the first one is recorded, so the overshoot can be larger than one request.
 
@@ -72,19 +72,11 @@ You can apply multiple recurring limits to the same scope. For example, a worksp
 
 A custom period caps spend between fixed dates, such as the start and end of a semester. In the policy form, both dates are inclusive and use UTC. Each period can span up to three years and has its own cap.
 
-For each applicable provider scope with custom periods, at least one period must be open to admit a new request. A gap blocks new requests even if a recurring limit still has budget. The gateway enforces every open period and any applicable recurring caps independently.
+The gateway groups custom periods by [provider selection](#provider-specific-limits): **All** limits form one group, and limits for the same provider or set of providers form another. To admit a new request, every group that applies to the request and has custom periods must have at least one open period. A gap blocks new requests even if a recurring limit still has budget. The gateway enforces every open period and any applicable recurring caps independently.
 
-**All** and each distinct set of selected providers are separate scopes. For example, the gateway blocks an OpenAI request that uses your own provider key if the **All** scope has custom periods but none are open, even when an OpenAI period is open.
+For example, if your **All** limits have custom periods and none is open, the gateway blocks an OpenAI BYOK request even when an OpenAI period is open.
 
 Closing a period does not interrupt requests already in progress. The gateway counts each request's cost against every applicable custom period open when the request completes, not when it starts. If no applicable custom period is open at completion, none counts that cost. Overlapping periods do not combine into a larger budget.
-
-#### Configure limits through the API
-
-Use [Create a gateway policy](/langsmith/smith-api/gateway-policies/create-a-gateway-policy) or [Update a gateway policy](/langsmith/smith-api/gateway-policies/update-a-gateway-policy). Use `config.version` `2` for a new config without provider selections. Use `3` if any limit has a nonempty `providers` list, and keep `3` when editing an existing version `3` config.
-
-To scope a limit to specific providers, set `providers` on that entry in `config.limits`. Use provider IDs such as `openai`, not display names. All providers in a list share one cap. For an **All** limit, omit `providers`.
-
-Put all limits in `config.limits`. If converting a single-limit config, move `window` and `limit_usd` into a limit entry rather than keeping them directly under `config`. For each custom limit, set `window` to `custom` and provide `limit_usd`, `start_time` (inclusive), and `end_time` (exclusive). Both timestamps must be RFC 3339 instants on UTC hour boundaries, and the end must be after the start. To include the entire last date shown in the form, set `end_time` to midnight UTC at the start of the following day.
 
 ## Create a spend policy
 
@@ -116,6 +108,14 @@ To extend a schedule, edit the existing policy, keep its current limits, and cli
 <Tip>
 A spend policy can also use a custom request header to give each end customer, tenant, or cost center an independent cap without issuing a separate API key for each. For more information, see [Header-based policies](/langsmith/llm-gateway-header-policies).
 </Tip>
+
+### Configure limits through the API
+
+Use [Create a gateway policy](/langsmith/smith-api/gateway-policies/create-a-gateway-policy) or [Update a gateway policy](/langsmith/smith-api/gateway-policies/update-a-gateway-policy). Use `config.version` `2` for a new config without provider selections. Use `3` if any limit has a nonempty `providers` list, and keep `3` when editing an existing version `3` config.
+
+To scope a limit to specific providers, set `providers` on that entry in `config.limits`. Use provider IDs such as `openai`, not display names. All providers in a list share one cap. For an **All** limit, omit `providers`.
+
+Put all limits in `config.limits`. If converting a single-limit config, move `window` and `limit_usd` into a limit entry rather than keeping them directly under `config`. For each custom limit, set `window` to `custom` and provide `limit_usd`, `start_time` (inclusive), and `end_time` (exclusive). Both timestamps must be RFC 3339 instants on UTC hour boundaries, and the end must be after the start. To include the entire last date shown in the form, set `end_time` to midnight UTC at the start of the following day.
 
 ## Count Anthropic OAuth spend
 
