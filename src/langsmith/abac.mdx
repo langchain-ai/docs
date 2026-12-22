@@ -59,7 +59,18 @@ On chart versions earlier than 0.16.0, use one of the following options to enabl
 
 ## Access policy structure
 
-An access policy is a JSON object that sets an effect, one or more condition groups, and the roles the policy applies to:
+An access policy answers two separate questions:
+
+| Question | Where to set it |
+| --- | --- |
+| **Whose access changes?** | Attach the policy to a workspace role or user group. LangSmith checks the policy for people with that role or in that group. |
+| **What can they access?** | Set the effect (**Allow** or **Deny**) and add rules. Each rule selects a permission and the conditions that identify the resources it applies to. |
+
+For example, a People team sends its agent's traces to a project tagged `Team=People`, and only the team's approved leads should read them. The team puts the leads in a user group and attaches an **Allow** policy to the group, which answers whose access changes. The policy's `runs:read` rule matches the `Team=People` tag, which answers what they can access.
+
+An allow policy only adds access. Members whose role already grants `runs:read` can still read the People team's traces. To keep them out, refer to [Limit trace access to approved team leads](/langsmith/user-management#limit-trace-access-to-approved-team-leads).
+
+In the API, an access policy is a JSON object with an effect and one or more condition groups. You can include workspace roles when you create it:
 
 ```json
 {
@@ -164,7 +175,7 @@ In an **allow** policy, `_if_exists` variants grant access to resources that eit
 
 ### Roles
 
-The `role_ids` array specifies which workspace roles the policy applies to. When a user with that role accesses a resource, the policy conditions are evaluated.
+The `role_ids` array specifies which workspace roles the policy applies to. LangSmith evaluates the policy wherever the user holds that role in the organization, including through a user group.
 
 Policies can be attached to [workspace roles](/langsmith/rbac#workspace-roles) (built-in or [custom](/langsmith/rbac#custom-roles)) when creating the policy, or attached later in the UI or with the API.
 
@@ -192,8 +203,8 @@ To create an access policy:
    - **Root-run metadata**: First select **Project** for **Resource Type** and `runs:read`, `runs:read-inputs`, or `runs:read-outputs` for **Permission**. Enter a **Metadata Key** and a **Metadata Value**. The operator is fixed to `equals`, and **Metadata Value** is prefilled with `${user.ls_user_id}`, which matches the current user. Replace it with a literal value to match a fixed value instead. For requirements and an example, refer to [Create a root run metadata policy in the UI](#create-a-root-run-metadata-policy-in-the-ui).
    - **Root-run owner**: Use this source in allow policies only. First select **Project** for **Resource Type** and `runs:read`, `runs:read-inputs`, or `runs:read-outputs` for **Permission**. The operator is fixed to `equals`, and **LangSmith user ID** is prefilled with `${user.ls_user_id}`, which matches the current user. Replace it with a specific LangSmith user ID to match that user's traces instead. For an example, refer to [Show users only their own traces](#show-users-only-their-own-traces).
 7. Click **Save condition**, add any more conditions, and then click **Add rule** to return to the policy editor. All conditions within a rule must match, and multiple rules use OR logic.
-8. (Optional) Attach the policy to roles. A policy has no effect until you attach it to a role or [user group](/langsmith/user-groups#access-policies). In the dialog under **Roles**, click **Add role**. Select the workspace roles the policy applies to, and click **Add roles**. You can inspect each role's permissions before adding it. You can also attach a policy to roles later.
-9. (Optional) Set an [end time](#set-an-end-time) to make the policy expire.
+8. (Optional) Set an [end time](#set-an-end-time) to make the policy expire.
+9. (Optional) Under **Roles**, click **Add**. Select the workspace roles and click **Add roles**. You can inspect each role's permissions before adding it. If you skip this step, the policy has no effect until you attach it to a role or [user group](/langsmith/user-groups#access-policies).
 10. To finish, click **Create policy**.
 
 <Tip>
@@ -320,11 +331,22 @@ Requests authenticated with a service key have no associated `ls_user_id`, so co
 
 ### Responses under metadata conditions
 
-When metadata conditions apply to a user in a project, LangSmith filters that user's reads in the project to the traces they can see:
+When root run metadata or owner conditions limit `runs:read` in a project, LangSmith filters reads to the traces the user can see:
 
 - Run lists, trace lists, and run analytics omit hidden traces.
 - Requesting a hidden trace or one of its runs by ID returns `404 Not Found`. This includes downloading the trace and opening its messages or trajectory.
 - The project list omits run and feedback statistics for the project.
+- Creating public links for traces or threads and comparing experiments return `403 Forbidden`.
+
+#### Threads under trace conditions
+
+On LangSmith Cloud with SmithDB, the **Threads** tab lists threads with at least one trace you can read. The list returns thread IDs without previews, trace IDs, timestamps, or aggregate metrics. Opening a thread shows only the traces you can read, without their original turn numbers.
+
+When listing threads through the API, you can optionally narrow the results with `trace_filter`. The `filter`, `tree_filter`, `thread_filter`, and `sem_filter` parameters are not supported for conditioned thread lists.
+
+Thread statistics and whole-thread message and trajectory views remain unavailable. Messages and trajectories for individual visible traces still depend on your [input and output permissions](#control-access-to-run-inputs-and-outputs).
+
+The legacy query backend does not support filtered thread lists or details. On self-hosted LangSmith, chart 0.18.36 does not support them even with SmithDB. [Helm chart version 0.19.0-rc.39](https://github.com/langchain-ai/helm/releases/tag/langsmith-0.19.0-rc.39) or later supports them with SmithDB.
 
 ## Control trace access by root run owner
 
@@ -656,7 +678,8 @@ If you rely on the LangSmith SDK to auto-create tracing projects during trace in
 
 ## Troubleshooting
 
-**Access unexpectedly denied?**
+### Access is unexpectedly denied
+
 - Check if a deny policy is matching (deny always takes precedence)
 - Check if the user has RBAC permissions or a matching allow policy
 - Verify the resource has the expected tag and value
@@ -664,28 +687,37 @@ If you rely on the LangSmith SDK to auto-create tracing projects during trace in
 - For case-sensitive operators (`equals`, `not_equals`), check for case mismatches
 - With multiple conditions in a group, all must match (AND logic)
 
-**Access unexpectedly granted?**
+### Access is unexpectedly granted
+
 - Review RBAC permissions (users may have access via their role)
 - Check if an allow policy is too broad (e.g., using wildcards)
 - `_if_exists` operators match resources missing that tag key
 
-**Run inputs or outputs missing?**
+### Run inputs or outputs are missing
+
 - Check that the user's role grants `runs:read-inputs` and `runs:read-outputs`, or that an allow policy grants them for the run's project
 - Check for a deny policy on `runs:read-inputs` or `runs:read-outputs` that matches the project's tags
 - If an allow policy grants them with `root_run_metadata` or `root_run_ls_user_id` conditions, check that those conditions match the conditions of the policy's `runs:read` rule
 - Message and trajectory views return `403 Forbidden` unless both permissions are granted
 
-**Traces missing or returning `404 Not Found`?**
+### Traces are missing or return `404 Not Found`
+
 - Check for a deny policy with a `root_run_metadata` condition that matches the trace's root run metadata
 - If the user's access comes from an allow policy with `root_run_metadata` conditions, check that the root run has the metadata key and the exact value, including case
 - Conditions match top-level keys on the root run only, not metadata on child runs
 - For access through a `root_run_ls_user_id` condition, check that the user sent the trace with their own PAT or `langsmith auth login` sign-in
 - Traces sent with a service key have no owner and never match a `root_run_ls_user_id` condition
 
-**Threads, sharing, or experiment comparison returning `403 Forbidden`?**
-- These surfaces are unavailable in any project where `root_run_metadata` or `root_run_ls_user_id` conditions apply to the user. For the full list, refer to [Responses under metadata conditions](#responses-under-metadata-conditions)
+### Threads or thread details are missing
 
-**Policy not taking effect?**
+If a root run condition limits `runs:read`, the **Threads** tab lists only threads that contain a trace you can read, and opening a thread shows only those traces. For the supported deployments, filters, and views, see [Threads under trace conditions](#threads-under-trace-conditions).
+
+### Public sharing or experiment comparison returns `403 Forbidden`
+
+Creating public links for traces or threads and comparing experiments are unavailable in a project where root run conditions limit `runs:read`. See [Responses under metadata conditions](#responses-under-metadata-conditions).
+
+### Policy does not take effect
+
 - Confirm the policy is attached to the correct role
 - Verify the user has that role in the workspace
 - Check that `resource_type` and `permission` match the resource being accessed

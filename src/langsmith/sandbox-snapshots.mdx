@@ -576,7 +576,7 @@ const snapshot = await sb.captureSnapshot("ml-ready-v2", { timeout: 600 });
 A snapshot can carry the sandbox's RAM alongside its filesystem. Boot from one and the sandbox resumes where it left off, with its processes still running, instead of cold-booting. Use this for environments that are slow to warm up, such as a loaded model or a started database.
 
 <Note>
-Memory snapshots are available over the REST API only. The `langsmith.sandbox` Python and TypeScript clients do not expose these fields yet.
+The Python and TypeScript sandbox helpers cannot capture memory. Use the REST API with `include_memory` or the [CLI](/langsmith/sandbox-cli) with `snapshot capture --include-memory`. The helpers support `restore_memory` and `preserve_memory_on_stop` on create (as `restoreMemory` and `preserveMemoryOnStop` in TypeScript).
 </Note>
 
 Capture memory by setting `include_memory` on a capture:
@@ -598,7 +598,7 @@ Two fields on create control the other half:
 | Field | What it does |
 |-------|--------------|
 | `restore_memory` | Omit it to resume from memory when the snapshot has it and cold-boot when it does not. `true` requires memory and fails the request if the snapshot has none. `false` always cold-boots. |
-| `preserve_memory_on_stop` | `true` suspends RAM on a voluntary stop (idle timeout or explicit stop) so the sandbox resumes where it left off when it next wakes, rather than cold-booting. Defaults to `false`, which keeps only the filesystem. Restarts triggered by infrastructure maintenance preserve memory either way. |
+| `preserve_memory_on_stop` | `true` suspends RAM on a voluntary stop (idle timeout or explicit stop) so the sandbox can resume when it next wakes, if the saved memory is still restorable. Defaults to `false`, which keeps only the filesystem. Restarts triggered by infrastructure maintenance preserve memory either way. |
 
 ```bash
 curl -X POST "$LANGSMITH_ENDPOINT/api/v2/sandboxes/boxes" \
@@ -612,7 +612,13 @@ curl -X POST "$LANGSMITH_ENDPOINT/api/v2/sandboxes/boxes" \
   }'
 ```
 
-Capturing memory from a **stopped** sandbox only works when that sandbox was created with `preserve_memory_on_stop`. Without it, the stop discards RAM and there is nothing to capture.
+To capture memory from a **stopped** sandbox, create it with `preserve_memory_on_stop` and capture it while its saved memory is still restorable.
+
+### Plan for memory retention
+
+On LangSmith Cloud, LangSmith tracks the age of captured snapshot memory from capture time and the age of a stopped sandbox's saved memory from stop time. By default, reaching seven days does not prevent LangSmith from restoring saved memory. Do not depend on memory for durable state. Save data you need to recover to the filesystem.
+
+In workspaces that enforce memory expiry, memory is no longer restorable at seven days. LangSmith cleans up expired memory later without deleting the filesystem. A normal start or create cold-boots when the memory has expired. A create with `restore_memory: true` returns `400` if the requested snapshot memory has expired. Capturing a stopped sandbox with `include_memory: true` also returns `400` if its saved memory has expired. System snapshot memory does not expire by age.
 
 ## List, fetch, and delete snapshots
 
@@ -663,7 +669,7 @@ const page = await sandboxes.listSnapshots({ nameContains: "ml", limit: 100 });
 
 ## Stopped sandboxes
 
-A stopped sandbox keeps its filesystem, and the next request wakes it automatically. You do not need to start it yourself: send the command you wanted to run and the sandbox comes back up to serve it.
+A stopped persistent sandbox keeps its filesystem. When you send a command, LangSmith wakes the sandbox to run it. Fetching a [download link to a stored copy](/langsmith/sandbox-download-links#fetch-a-link) does not wake it.
 
 <CodeGroup>
 
@@ -691,7 +697,7 @@ console.log(result.stdout.trim()); // "hello"
 
 </CodeGroup>
 
-The first request after a stop pays the boot cost, so it is slower than the ones that follow. Create the sandbox with `preserve_memory_on_stop` to [resume from memory](#resume-from-memory) instead of cold-booting.
+The first request that wakes the sandbox takes longer because the sandbox must start. Create it with `preserve_memory_on_stop` to [resume from memory](#resume-from-memory) when its saved memory is still restorable.
 
 ## Next steps
 
