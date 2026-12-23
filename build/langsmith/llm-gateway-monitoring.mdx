@@ -1,0 +1,172 @@
+---
+title: Monitor LLM Gateway activity
+sidebarTitle: Monitor gateway activity
+description: Track LLM Gateway spend and visualize gateway traffic, latency, errors, cost, and tokens.
+---
+
+import LLMGatewayBetaNote from '/snippets/python/langsmith/llm-gateway-beta-note.mdx';
+
+<LLMGatewayBetaNote />
+
+The LLM Gateway records every request it routes, so you can monitor what your agents spend and how the gateway's traffic behaves over time. In the LLM Gateway, three tabs cover this:
+
+- **Usage**: Track LLM spend across your organization or in your current workspace, depending on your access.
+- **Monitoring**: View and edit a dashboard of charts on gateway metrics like request volume, latency, error rate, cost, and tokens.
+- **Alerts**: Get notified when gateway traffic crosses a threshold you set, such as an error spike or a cost increase.
+
+## Prerequisites
+
+In addition to a Plus or Enterprise [plan](/langsmith/pricing-plans), viewing the tabs requires the following permissions.
+
+| Tab or view | Organization permissions | Workspace permissions | `gateway` project permissions |
+| --- | --- | --- | --- |
+| **Usage** (organization-wide) | `organization:read`, `organization:billing:read` | None | None |
+| **Usage** (workspace-only) | `organization:read` | `runs:read-stats` | `projects:read` |
+| **Monitoring** | `organization:read` | `runs:read-stats`, `charts:read` | `projects:read` |
+| **Alerts** | `organization:read` | `runs:read-stats` | `projects:read`, `runs:read` |
+
+For more on how permissions are granted, see [Role-based access control](/langsmith/rbac).
+
+## Track LLM spend
+
+The **Usage** tab shows LLM Gateway spend over time. Use it to compare costs and [attribute spend for chargebacks](#attribute-spend-for-chargebacks).
+
+- **Organization-wide usage**: Requires a data plane that supports organization-wide usage. The report includes spend only for workspaces on the selected data plane that query SmithDB.
+- **Workspace-only usage**: If you do not meet the organization-wide requirements, you can view spend for your current workspace if it queries SmithDB and you have the [workspace-only permissions](#prerequisites).
+
+<Note>
+On self-hosted LangSmith, the **Usage** tab depends on your Helm chart version:
+
+- **0.19.0-rc.39 or later**: Supports organization-wide and workspace-only usage, as described in this section.
+- **0.19.0-rc.37 and 0.19.0-rc.38**: Support workspace-only usage, with the **Group by** and **Filter** controls described in this section.
+- **Earlier versions, including v0.18**: Support workspace-only usage with different controls. Select **Breakdown by** to group spend, and use the adjacent filter to narrow it. Select a row to open a detailed view of that entity, where you can use **Group by** to break its spend down further. For any entity except a model or model provider, you can also click **View traces**. In v0.18 and earlier, CSV export is not available.
+</Note>
+
+### View spend across workspaces
+
+1. Go to **LLM Gateway** > **Usage**. With organization-wide access, **Group by** defaults to **Workspace** and no workspace filter applies.
+1. On data planes that support workspace filters, select **Filter** > **Workspace** and choose one or more workspaces. This filter stays in place when you change **Group by**.
+1. To restore the all-workspaces scope, remove the **Workspace** filter. If a link opens workspace-only usage and shows an **All workspaces** button, select it to return to the organization-wide view.
+
+Older data planes can support organization-wide usage without supporting workspace filters. On those data planes, selecting a workspace row may only narrow the current grouping. Check the report scope after changing **Group by**.
+
+If you see **Some workspaces are missing**, the report excludes the workspaces it could not load. The report supports up to 500 workspaces with gateway usage at a time. If you hit that limit on a data plane with workspace filters, select a smaller set of workspaces.
+
+**Rankings are approximate** is an informational notice, not an error. To rank users, API keys, models, and other dimensions, LangSmith combines the highest-spending entries from each workspace. An entry with modest spend in many workspaces can be missing from the list even if its combined spend is high. The report totals still include that spend. To get exact figures for specific entries, filter by them.
+
+### Group and filter LLM spend
+
+In the **Usage** tab, use **Group by** to choose what each row represents. Available dimensions depend on the view and data plane:
+
+- **User Group**: Attributes spend to the [user groups](/langsmith/user-groups) of the user associated with the [personal access token](/langsmith/llm-gateway-authentication#choose-a-key-type) that invoked the gateway. A user in several groups counts toward each of them, so user group totals can add up to more than total spend. Unless you filter by user group, the report covers the first 100 user groups by name. Spend outside those groups appears as **Unclassified**, including requests recorded before LangSmith tagged gateway usage by user group.
+- **User**: Attributes spend to the user associated with the personal access token that invoked the gateway. Requests made with a [service key](/langsmith/llm-gateway-authentication#choose-a-key-type) appear as **Unaffiliated with any user**.
+- **API Key**: Attributes spend to the LangSmith API key that invoked the gateway.
+- **Model**: Attributes spend to the model used for the request.
+- **Model Provider**: Attributes spend to the provider that served the request, such as OpenAI or Anthropic.
+- **Custom Dimension**: Attributes spend to the value of an `X-Gateway-*` request header that your application sends.
+- **Workspace**: Attributes spend to the workspace that incurred it. This option appears only in organization-wide usage.
+
+When you select **Custom Dimension**, enter the header name in the field that appears. The field defaults to the header in your default API key spend policy if that policy groups by header. Otherwise it defaults to `X-Gateway-Service`. The `X-Gateway-` prefix is optional. Requests without the header appear under **No value**. For how to send these headers, see [Header-based policies](/langsmith/llm-gateway-header-policies).
+
+Use **Filter** to narrow spend without changing the grouping. Older data planes may only let you filter by the current grouping.
+
+<Tip>
+The page URL stores the grouping, filters, time range, and granularity you select. To share a report, copy the URL.
+</Tip>
+
+### Set the time range and granularity
+
+Use the controls to the chart's top right to define the period covered by every summary, chart, and table on the page:
+
+- **Time range**: Select a preset range from one day to one year, or choose custom dates. Dates and time buckets use UTC.
+- **Aggregation granularity**: Group spend into hourly, daily, or weekly buckets. The available options depend on the length of the selected time range.
+
+### Interpret the spend summary
+
+The cards above the chart summarize spend and tokens for the current report scope, time range, and filters:
+
+- **Total Spend**: The sum of gateway spend over the selected time range.
+- **Hourly, Daily, or Weekly Avg**: Total spend divided by the number of time buckets in the selected range.
+- **Hourly, Daily, or Weekly Avg / dimension** (workspace-only usage): Average spend per selected entity for each time bucket. When you have not applied an entity filter, this metric uses the top 10 entities by spend.
+- **Total Tokens**: The number of tokens in requests routed through the gateway over the selected time range.
+
+When you group by **User Group**, filtering by user group does not change the total spend, average spend, or total token cards, because a request can count toward several groups.
+
+### Analyze the chart and table
+
+The stacked bar chart shows how each entity contributed to spend in every time bucket. Hover over a bar to view the bucket total and the contribution from each visible entity.
+
+The table summarizes the same selection with one row per visible entity. Use it to compare:
+
+- **Hourly, Daily, or Weekly Avg**: The entity's total spend divided by the number of time buckets.
+- **Spend Share**: The percentage of spend attributed to the entity.
+- **Total Spend**: The entity's total spend over the selected time range.
+
+To download the table, click the **Export CSV** icon next to the time range. The file includes up to 100 named rows for the current grouping, filters, and time range, including rows the table has not loaded yet. Where the report shows an **Other** row, the export includes that remainder separately.
+
+Select a row to filter the report in place without changing the time range. For example, on a data plane that supports workspace filters, select a workspace row. Then set **Group by** to **Model** to see that workspace's spend by model.
+
+<Tip>
+To open matching requests, you need [permission to view gateway traces](/langsmith/llm-gateway-traces#restrict-trace-visibility). Filter spend to one user group, user, API key, or custom header value, then select **View traces**. In organization-wide usage, first filter **Workspace** to your current workspace only. The link does not appear if any active filter selects multiple values or filters by model or model provider.
+</Tip>
+
+### Attribute spend for chargebacks
+
+A chargeback bills LLM costs back to the customer, tenant, or cost center that incurred them. Because every request routes through the gateway, the **Usage** tab can split spend along the same lines you bill against. Choose the dimension that matches who you charge:
+
+- **Cost centers, such as departments, internal groups, or products**: Give each group its own service key, then group by **API Key**. Alternatively, have each group's applications send a header such as `X-Gateway-Cost-Center`, then group by **Custom Dimension**. If your cost centers match your [user groups](/langsmith/user-groups) and each user belongs to only one group, group by **User Group**.
+- **End customers of your application**: Have your backend send a header such as `X-Gateway-Customer-Id` on each request it makes for a customer, then group by **Custom Dimension**. To also cap each customer's spend, see [Cap spend per end customer](/langsmith/llm-gateway-header-policies#cap-spend-per-end-customer).
+- **Individual users**: Have each user call the gateway with their own personal access token, then group by **User**.
+- **Custom dimensions**: To bill against any other attribute, such as environment, have your applications send its value in an `X-Gateway-*` header, then group by **Custom Dimension**.
+
+## Visualize gateway metrics
+
+The **Monitoring** tab in the LLM Gateway is a [custom dashboard](/langsmith/dashboards#custom-dashboards) built on the workspace's `gateway` tracing project, where the gateway [traces every request](/langsmith/llm-gateway-traces#find-gateway-traces). Use it to watch request volume, latency, errors, cost, and token usage across all gateway traffic, and to add charts for the metrics your team tracks.
+
+The workspace has one gateway dashboard, which LangSmith creates the first time a user with the `charts:create` permission opens the tab. Until then, other users see **Gateway monitoring isn't set up yet**. The dashboard starts with charts from the same sections as a [prebuilt dashboard](/langsmith/dashboards#dashboard-sections):
+
+- **Traces**: Trace count, latency, and error rate.
+- **LLM Calls**: LLM call count and latency.
+- **Cost & Tokens**: Total cost, cost per trace, and input and output tokens.
+
+To add a chart, which requires the `charts:create` permission:
+
+1. In the LLM Gateway, select the **Monitoring** tab.
+1. Click **+ Chart** to open the chart creation pane, or drag **Chart** to the position you want on the dashboard.
+1. Configure the chart's metric, filters, grouping, and visualization. Charts on this dashboard read from the `gateway` project. For each option, see [Chart configuration](/langsmith/dashboards#chart-configuration).
+1. Click **Create**.
+
+To add notes between charts, click or drag **+ Text** instead. To reorder charts or set the dashboard's time range, see [Arrange your dashboard](/langsmith/dashboards#arrange-your-dashboard).
+
+## Alert on gateway traffic
+
+The **Alerts** tab in the LLM Gateway holds [alerts](/langsmith/alerts) on the workspace's `gateway` tracing project, so you can hear about error spikes, slow responses, or rising cost across all gateway traffic. If you lack `runs:read` on the `gateway` project, the tab shows **Gateway alerts are unavailable**.
+
+The gateway project exists only after the gateway traces its first request. Until then, the tab shows **No Gateway traffic yet**.
+
+To create a gateway alert:
+
+1. In the LLM Gateway, select the **Alerts** tab.
+1. Click **+ Alert**. The alert builder opens already targeting the `gateway` project.
+1. Choose a metric: **Run Count**, **Cost**, **Errors**, or **Latency**. **Feedback Score** is not available because gateway runs do not receive feedback. A request that fails counts as an errored run.
+1. Define the condition and notification channel. These work the same as for any other alert. For each option, see [Step 3: Define alert conditions](/langsmith/alerts#step-3-define-alert-conditions) and [Step 4: Configure notification channel](/langsmith/alerts#step-4-configure-notification-channel).
+1. Click **Create Alert**.
+
+## See also
+
+- [Spend policies](/langsmith/llm-gateway-spend-policies): cap spend for organizations, workspaces, users, and API keys.
+- [Header-based policies](/langsmith/llm-gateway-header-policies): send the request headers that **Custom Dimension** groups by, and limit spend per header value.
+- [View LLM Gateway traces](/langsmith/llm-gateway-traces): inspect the individual requests behind the spend and charts.
+- [Monitor agents with dashboards](/langsmith/dashboards): build and configure custom dashboards.
+- [View usage](/langsmith/view-usage): view LangSmith trace usage and billing, which is separate from LLM Gateway spend.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/llm-gateway-monitoring.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
