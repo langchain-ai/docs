@@ -83,13 +83,12 @@ if (!("@langchain/openai" in built.deps)) {
   throw new Error("@langchain/openai missing from mda build dependencies");
 }
 
-// Validate documented model-provider prefixes against mda CLI resolution.
+// Validate documented TypeScript model-provider prefixes against mda CLI resolution.
 const prefixCases: Array<[string, string]> = [
   ["langsmith:moonshotai/kimi-k3", "@langchain/openai"],
   ["langsmith:anthropic/claude-sonnet-4-6", "@langchain/openai"],
   ["anthropic:claude-sonnet-4-6", "@langchain/anthropic"],
   ["openai:gpt-6.1-sol", "@langchain/openai"],
-  ["google_genai:gemini-4-hydrogen", "@langchain/google-genai"],
   ["google:gemini-4-hydrogen", "@langchain/google"],
 ];
 for (const [modelId, expectedPrefix] of prefixCases) {

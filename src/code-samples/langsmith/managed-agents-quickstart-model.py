@@ -69,14 +69,13 @@ langgraph_cfg, built_pyproject = _build_and_read_deps(agent_code)
 assert "persistent-agent" in langgraph_cfg["graphs"]
 assert "langchain-openai" in built_pyproject
 
-# Validate documented model-provider prefixes against mda CLI resolution.
+# Validate documented Python model-provider prefixes against mda CLI resolution.
 for model_id, expected_dep in (
     ("langsmith:moonshotai/kimi-k3", "langchain-openai"),
     ("langsmith:anthropic/claude-sonnet-4-6", "langchain-openai"),
     ("anthropic:claude-sonnet-4-6", "langchain-anthropic"),
     ("openai:gpt-6.1-sol", "langchain-openai"),
     ("google_genai:gemini-4-hydrogen", "langchain-google-genai"),
-    ("google:gemini-4-hydrogen", "langchain-google-"),
 ):
     _, deps = _build_and_read_deps(
         "from managed_deepagents import define_deep_agent\n"
