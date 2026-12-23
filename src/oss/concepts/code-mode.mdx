@@ -18,7 +18,7 @@ When neither applies, a direct tool call does the same work with less overhead.
 | Your agent | Recommendation |
 | --- | --- |
 | Has no shell and works across many files or records | [Add an interpreter](#agents-without-a-shell) |
-| Has a shell | [Offer an interpreter as an option, or leave it out](#agents-with-a-shell) |
+| Has a shell | [Keep core tools direct, and offer an interpreter as an option](#agents-with-a-shell) |
 | Has many integration tools | [Use tool search for the tool list, and an interpreter for large results](#agents-with-many-integration-tools) |
 | Makes a few independent tool calls | [Use direct tool calls](#agents-that-make-a-few-independent-calls) |
 
@@ -40,23 +40,23 @@ Add the tools the script needs, including the built-in filesystem tools, to the 
 
 A shell command already chains steps and trims output, for example with a pipe or a short script. An agent that has the `execute` tool gains little from an interpreter for coding work.
 
-Offer the interpreter next to the direct tools if the agent also orchestrates other tools or [subagents](/oss/deepagents/dynamic-subagents) from code. Do not remove the direct file and shell tools to route every action through scripts. A script around a single call costs an extra layer and returns the same result.
+Use a hybrid setup when the agent also calls integration tools or orchestrates [subagents](/oss/deepagents/dynamic-subagents). Keep core file and shell tools as direct tool calls, and expose rarer tools through tool search and the interpreter. Do not remove direct file and shell tools to route every action through scripts. Wrapping a single shell call in a script adds tokens and latency without removing a model turn.
 
 ### Agents with many integration tools
 
-Many tools cause two separate problems, and each has its own fix.
+Many tools cause two separate problems, and each has its own fix:
 
 :::python
-**Too many tool schemas in the prompt**: [Tool search](/oss/langchain/middleware/built-in#tool-search) lets the model discover tools on demand instead of receiving every tool schema up front. The model can call a discovered tool directly, or from a script.
+- **Large or user-specific tool lists**: [Tool search](/oss/langchain/middleware/built-in#tool-search) lets the model discover tools on demand instead of sending every tool schema on every call. Moving rare and per-user schemas off the direct tool list shrinks the initial prompt. It also keeps the static prompt prefix uniform across users, which improves prompt cache hit rates. The model can call a discovered tool directly or from a script.
 :::
 
 :::js
-**Too many tool schemas in the prompt**: [Provider tool search](/oss/langchain/middleware/built-in#provider-tool-search) defers tool schemas until the model looks for them.
+- **Large or user-specific tool lists**: [Provider tool search](/oss/langchain/middleware/built-in#provider-tool-search) defers tool schemas until the model looks for them. Moving rare and per-user schemas off the direct tool list shrinks the initial prompt. It also keeps the static prompt prefix uniform across users, which improves prompt cache hit rates.
 :::
 
-**Large tool results**: A script calls the tool and returns only the fields the model needs.
+- **Large tool results**: A script calls the tool and returns only the fields the model needs. Large payloads stay out of the conversation context.
 
-For a small lookup, call the tool directly. A script adds tokens without saving a step.
+For a small lookup, call the tool directly. A script adds tokens without saving a model turn.
 
 ### Agents that make a few independent calls
 
@@ -66,6 +66,7 @@ A model can return several tool calls in one reply, and they run in the same ste
 
 An interpreter mainly changes what a task costs:
 
+- **Separate schema savings from script savings**: Pairing an interpreter with tool search often lowers cost through smaller tool schemas and higher prompt cache hit rates. Measure those gains separately from script execution before adding an interpreter for cost alone.
 - **Expect fewer model calls on the right workload**: Long chains of dependent steps and large intermediate results are where a script replaces several turns.
 - **Do not assume higher task success**: Measure it instead.
 - **Do not count small batches as a benefit**: Parallel tool calls already cover a few independent calls.
