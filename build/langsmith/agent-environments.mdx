@@ -19,7 +19,7 @@ The four environments are fixed, and custom names are not supported. The environ
 
 How many of the four an agent has depends on [how it was created](/langsmith/create-an-agent). An agent [built in LangSmith Studio](/langsmith/build-an-agent) starts with **Production** alone, and each of the others appears the first time a trace is addressed to it. An agent created any other way starts with all four.
 
-LangSmith attaches no behavior to the choice beyond keeping each environment's traces apart. An environment does not change how an agent is instrumented, and the same build can report into a different environment by changing its [agent addressing](/langsmith/log-traces-to-agent).
+LangSmith keeps each environment's traces separate. You can also [scope LLM Gateway policies by environment](/langsmith/llm-gateway-spend-policies#target-agents-and-environments). An environment does not change how an agent is instrumented, and the same build can report into a different environment by changing its [agent addressing](/langsmith/log-traces-to-agent).
 
 ## Select an environment
 

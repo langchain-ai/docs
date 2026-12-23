@@ -26,16 +26,36 @@ A model access policy is scoped to one subject tier:
 | **Organization** | All users and workspaces in the organization |
 | **User group** | Members of a user group |
 | **Workspace** | All users in a workspace |
+| **Agent** (API only) | The selected agents, environments, or both |
 | **User** | A single user |
 | **API key** | A single API key |
 
-### Policy overrides
+To create a model access policy with **Agent** scope, send `POST /v1/platform/gateway-policies` to the [LangSmith REST API](/langsmith/smith-api-ref). Set these fields in the request body:
+
+- **`name`**: A name for the policy.
+- **`policy_type`**: `model_access`.
+- **`action`**: `block`.
+- **`subject_matchers`**: A list of `key` and `value` pairs. For `agent_uuid`, use the lowercase `agent_uuid` returned by `GET /api/v1/agents/{agent_id}`, not the public agent ID. For `agent_environment`, use `LOCAL`, `DEVELOPMENT`, `STAGING`, or `PRODUCTION`. Specify either key or both. To narrow an environment-only policy to one workspace, add one `workspace_id` matcher.
+- **`config.providers`**: A list with at least one provider entry. Set each entry’s `provider` to its provider ID, or `custom` for saved model configurations. Set `access` to `all` or `selected`. With `selected`, include `allowed_models` with at least one model ID (or an exact configuration name for `custom`). With `all`, omit `allowed_models`.
+
+## Policy overrides
 
 Policy overrides let you grant a more specific subject different access than the broader default. A common case is giving one API key access to a premium model that is not available to the rest of the organization.
 
-When a request matches policies at multiple tiers, only the most specific tier applies, in the order API key, user, workspace, user group, then organization. The more specific policy replaces the broader one entirely. For example, if the organization policy permits OpenAI and Anthropic, and an API key policy permits only OpenAI and Gemini, requests using that key can access OpenAI and Gemini only.
+When a request matches policies at multiple tiers, only the most specific tier applies. The order from most to least specific is:
 
-If multiple policies match at the same tier, a model must be permitted by all of them to be accessible. For a caller in multiple user groups, the matching group allowlists intersect unless a matching workspace, user, or API key policy replaces the group tier. The error names only the policy that rejected the model.
+1. API key
+1. User
+1. Agent in a selected environment
+1. Agent across all environments
+1. Workspace in a selected environment
+1. Workspace alone or environment alone (same tier)
+1. User group
+1. Organization
+
+The winning tier replaces the broader tiers. For example, if the organization policy permits OpenAI and Anthropic, and an API key policy permits only OpenAI and Gemini, requests using that key can access OpenAI and Gemini only.
+
+If multiple policies match at the same tier, a model must be permitted by all of them to be accessible. For a caller in multiple user groups, the matching group allowlists intersect unless a matching policy at a more specific tier replaces the group tier. The error names only the policy that rejected the model.
 
 ## Allowed providers and models
 
