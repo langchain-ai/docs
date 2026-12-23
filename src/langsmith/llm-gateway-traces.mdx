@@ -44,7 +44,7 @@ Gateway-specific keys appear under `gateway.` in each run's metadata, recorded a
   - `gateway.request.outcome` is `success`, `upstream_error`, `blocked`, `rejected`, or `fallback_exhausted`.
   - `gateway.request.error_reason` explains a blocked or rejected request. A throttled request has outcome `blocked` and error reason `rate_limit`, not a separate `throttled` outcome.
   - `gateway.request.served_model` names the model that answered.
-  - `gateway.provider` names the provider that served the request, or the requested provider if none did, for example when the request was blocked or every fallback failed. It holds the same value as `gateway.provider` on provider LLM runs, so one metadata filter or grouping covers both root runs and LLM runs.
+  - `gateway.provider` names the gateway route for the serving provider, such as `openai` or `models/<name>` for a saved [model configuration](/langsmith/llm-gateway-model-configurations). When no provider served the request, such as a blocked request or exhausted fallbacks, it names the requested provider. The gateway omits this key if it rejects the request before resolving a provider. It uses the same format as `gateway.provider` on provider LLM runs, so one filter or grouping covers both.
   - `gateway.response.status_code` is the HTTP status code the caller received.
   - `gateway.request.id` correlates the root, attempt, policy, and provider runs for the request, including in bulk exports.
 - **`gateway.attempt #N`**: A model candidate: the primary, a [fallback](/langsmith/llm-gateway-fallbacks), or a `/routes` candidate. An attempt does not always make a provider call.
@@ -56,7 +56,8 @@ Gateway-specific keys appear under `gateway.` in each run's metadata, recorded a
 - **`gateway.data_policy`**: The [data policy](/langsmith/llm-gateway-data-policy) scan for PII and secrets, which runs separately from the policy check. A data policy that redacted or blocked content appears as a `policy: <name>` child run, with a `rule: <rule_id>` run for each rule that matched.
   - `gateway.rule.matches`, on each `rule: <rule_id>` run, counts how many times the rule matched.
 - **Provider LLM run**: The call to the provider, when one was made. Select it for token usage, cost, and, when trace content is on, the request and response.
-  - `ls_model_name` and `ls_provider` identify the model and provider. These keys are on the provider LLM run, not the root run.
+  - `ls_model_name` and `ls_provider` identify the underlying model and provider used for attribution and pricing. These keys are on the provider LLM run, not the root run.
+  - `gateway.provider` records the gateway route identifier for this call, such as `openai` or `models/<name>`. For a saved model configuration, this differs from `ls_provider`.
   - `gateway.credential_source` records which credential paid for the call, such as `byok` for the workspace's provider key or `credits` for [Gateway Credits](/langsmith/llm-gateway-credits).
 
 <Note>
@@ -69,7 +70,7 @@ The root run and provider LLM runs record who made the request. The keys below a
 
 - **`gateway.api_key_id`**: The API key that made the request.
 - **`gateway.user_id`**: The user who made the request. Set only for personal access tokens, so service-key requests have no user.
-- **`gateway.<name>`**: Each `X-Gateway-*` request header. For how names are normalized, see [Matchable headers](/langsmith/llm-gateway-header-policies#matchable-headers).
+- **`gateway.<name>`**: Each `X-Gateway-*` request header, except keys the gateway sets itself, such as `gateway.provider`. For how names are normalized, see [Matchable headers](/langsmith/llm-gateway-header-policies#matchable-headers).
 
 <FilteringExperienceNote />
 
