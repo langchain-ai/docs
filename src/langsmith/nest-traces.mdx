@@ -67,8 +67,9 @@ LangChain and LangSmith SDK use [contextvars](https://docs.python.org/3/library/
        # The run tree can be auto-populated by the decorator
        run_tree: ls.RunTree,
    ):
-       async for chunk in my_child_function(inputs, langsmith_extra={"parent": run_tree}):
-           yield chunk
+       with ls.tracing_context(parent=run_tree):
+           async for chunk in my_child_function(inputs):
+               yield chunk
 
    async def main():
        return [val async for val in parent_function("call")]
@@ -96,9 +97,10 @@ LangChain and LangSmith SDK use [contextvars](https://docs.python.org/3/library/
 
    @RunnableLambda
    async def parent_runnable(inputs: str, config: RunnableConfig):
-       # @traceable decorated functions can directly accept a RunnableConfig when passed in via "config"
-       async for chunk in my_child_function(inputs, langsmith_extra={"config": config}):
-           yield chunk
+       run_tree = ls.RunTree.from_runnable_config(dict(config))
+       with ls.tracing_context(parent=run_tree):
+           async for chunk in my_child_function(inputs):
+               yield chunk
 
    @ls.traceable
    async def parent_function(inputs: str, run_tree: ls.RunTree):
@@ -146,21 +148,23 @@ Python's contextvars start empty within new threads. Here are two approaches to 
 
 2. **Manually providing the parent run tree**
 
-   Alternatively, you can manually pass the parent run tree to the inner function:
+   Alternatively, you can manually restore the parent run tree inside each worker thread with `tracing_context`:
 
    ```python
-   from langsmith import traceable, get_current_run_tree
    from concurrent.futures import ThreadPoolExecutor
+
+   from langsmith import get_current_run_tree, traceable, tracing_context
 
    @traceable
    def outer_func():
        rt = get_current_run_tree()
+
+       def run_with_context(x):
+           with tracing_context(parent=rt):
+               return inner_func(x)
+
        with ThreadPoolExecutor() as executor:
-           r = list(
-               executor.map(
-                   lambda x: inner_func(x, langsmith_extra={"parent": rt}), [1, 2]
-               )
-           )
+           r = list(executor.map(run_with_context, [1, 2]))
 
    @traceable
    def inner_func(x):
@@ -169,6 +173,6 @@ Python's contextvars start empty within new threads. Here are two approaches to 
    outer_func()
    ```
 
-In this approach, we use `get_current_run_tree()` to obtain the current run tree and pass it to the inner function using the `langsmith_extra` parameter.
+In this approach, call `get_current_run_tree()` to obtain the current run tree and restore it in each worker thread with `tracing_context(parent=rt)`.
 
 Both methods ensure that the inner function calls are correctly aggregated under the initial trace stack, even when executed in separate threads.

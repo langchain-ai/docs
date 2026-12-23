@@ -47,26 +47,25 @@ Set `thread_id` on each call. Use this when one wrapped client serves multiple t
 
 ```python Python
 import openai
-from langsmith import uuid7
+from langsmith import tracing_context, uuid7
 from langsmith.wrappers import wrap_openai
 
 client = wrap_openai(openai.Client())
 thread_id = str(uuid7())
 
-res1 = client.responses.create(
-    model="gpt-5.6",
-    input="What is the capital of France?",
-    store=True,
-    langsmith_extra={"metadata": {"thread_id": thread_id}},
-)
+with tracing_context(metadata={"thread_id": thread_id}):
+    res1 = client.responses.create(
+        model="gpt-5.6",
+        input="What is the capital of France?",
+        store=True,
+    )
 
-res2 = client.responses.create(
-    model="gpt-5.6",
-    input="And its population?",
-    previous_response_id=resp1.id,
-    store=True,
-    langsmith_extra={"metadata": {"thread_id": thread_id}},
-)
+    res2 = client.responses.create(
+        model="gpt-5.6",
+        input="And its population?",
+        previous_response_id=res1.id,
+        store=True,
+    )
 ```
 
 ```typescript TypeScript
@@ -235,20 +234,20 @@ def maybe_internal(query: str) -> str:
     return result
 ```
 
-**4. Per-call when using `wrap_openai` / `wrap_anthropic`**: pass `langsmith_extra` through to the wrapped client call.
+**4. Per-call with `tracing_context`**: scope metadata around a wrapped client (`wrap_openai` / `wrap_anthropic`) or `@traceable` call.
 
 ```python
 import openai
-from langsmith import LS_MESSAGE_VIEW_EXCLUDE
+from langsmith import LS_MESSAGE_VIEW_EXCLUDE, tracing_context
 from langsmith.wrappers import wrap_openai
 
 client = wrap_openai(openai.Client())
 
-resp = client.chat.completions.create(
-    model="gpt-5.6",
-    messages=[{"role": "user", "content": "Classify: ..."}],
-    langsmith_extra={"metadata": {LS_MESSAGE_VIEW_EXCLUDE: True}},
-)
+with tracing_context(metadata={LS_MESSAGE_VIEW_EXCLUDE: True}):
+    resp = client.chat.completions.create(
+        model="gpt-5.6",
+        messages=[{"role": "user", "content": "Classify: ..."}],
+    )
 ```
 
 **5. LangChain `RunnableConfig`**: exclude a single invocation of a chain or chat model.
