@@ -12,7 +12,9 @@ A policy is a rule that [Tool Gateway](/langsmith/tool-gateway) checks on every 
 
 Policies control what a caller may invoke. [Tool kits](/langsmith/tool-gateway-tool-kits) control only which tools an agent sees. Therefore, do not rely on a kit to restrict access. See [Tool kits curate, policies enforce](/langsmith/tool-gateway-how-it-works#tool-kits-curate-policies-enforce).
 
-Viewing policies requires the `organization:read` permission. Creating, changing, or deleting a policy requires a personal access token or a LangSmith session, not a service key, and one of these roles:
+Policies require a Plus or Enterprise [plan](https://www.langchain.com/pricing).
+
+Viewing policies requires the `organization:read` permission. An Organization Admin sees every policy. Other callers see the policies that apply to every workspace and the policies limited to their current workspace. Creating, changing, or deleting a policy requires a personal access token or a LangSmith session, not a service key, and one of these roles:
 
 - **Organization Admin**: Manages every policy in the organization, including policies that apply to every workspace.
 - **Workspace Admin**: Manages only policies limited to the workspace they are signed in to, or that the `X-Tenant-Id` header names. A Workspace Admin cannot make a policy apply to every workspace or move it to another workspace.
@@ -28,6 +30,8 @@ Each policy has one of two effects:
 | **Block** | `FORBID` | The call does not run. |
 | **Ask for approval** | `REQUIRE_APPROVAL` | The call runs only after the caller approves it in their MCP client. |
 
+Each policy also has a mode. In enforce mode, the default, the effect applies to matching calls. In monitor mode, a matching call runs as if the policy did not exist, and the call's [trace](/langsmith/tool-gateway-traces#what-a-trace-records) records what the policy would have done. A monitored policy never blocks a call or asks for approval. Use monitor mode to see which calls a new policy matches before you enforce it.
+
 Tool Gateway applies these rules on each call:
 
 - **Allowed by default**: A call that no policy matches runs.
@@ -38,7 +42,14 @@ Tool Gateway applies these rules on each call:
 
 Policies check calls, not tool lists. A blocked tool still appears in the tools that a kit lists.
 
-An agent can call with an API key bound to its [agent environment](/langsmith/agent-environments). Tool Gateway then checks the policies for the key and the policies for the agent. A block from either one blocks the call. Policies can only restrict a call, so a policy on the agent never lifts a block on the key.
+A call can carry more than one identity. Tool Gateway checks the policies for each identity on the call:
+
+- **The caller**: The user, the service key, or the end user who calls with only their identity provider token.
+- **The end user**: The user whose identity provider token a service key sends. A user that a service key names with `X-LangSmith-Identity` is not checked as an end user, because Tool Gateway cannot verify the name.
+- **The agent**: The [agent environment](/langsmith/agent-environments) that the call's API key is bound to.
+- **The Fleet agent**: The [Fleet](/langsmith/fleet/index) agent that makes the call.
+
+A block from any identity blocks the call. Policies can only restrict a call, so a policy on one identity never lifts a block on another. For how a call names each identity, see [Act as users and agents](/langsmith/tool-gateway-identity).
 
 ## Create a policy
 
@@ -49,7 +60,8 @@ This example requires approval before anyone creates a Linear issue with the `sa
     1. Go to **Tools** > **Policies** and click **Create policy**.
     1. Enter a **Name**, such as `approve-linear-issues`, and optionally a **Description**. If you leave the description blank, LangSmith uses a summary of the policy.
     1. Under **When a call matches**, select **Ask for approval**. To stop matching calls instead, select **Block**.
-    1. Under **Workspaces**, keep the current workspace, or select **All workspaces**. A Workspace Admin can select only the current workspace.
+    1. (Optional) Turn off **Enforce** to create the policy in monitor mode. See [How policies work](#how-policies-work).
+    1. Under **Workspaces**, keep the current workspace. A policy that names tools on the current workspace's own servers, such as the Linear server, must apply only in that workspace. For a policy on built-in servers, you can select **All workspaces** instead. A Workspace Admin can select only the current workspace.
     1. Under **Applies to**, select **Everyone**, or select a kind of caller and pick the callers. See [Choose who a policy applies to](#choose-who-a-policy-applies-to).
     1. (Optional) Under **Except**, pick callers that the policy should not apply to.
     1. Under **Tools**, search for and select `save_issue` from Linear. You can also select every tool on a server, or **All tools**.
@@ -74,7 +86,7 @@ This example requires approval before anyone creates a Linear issue with the `sa
         "workspace_id": "<workspace-id>",
         "scope": {
           "principals": [{"type": "*", "id": "*"}],
-          "actions": ["<linear-server-id>_save_issue"]
+          "resources": [{"type": "Tool", "id": "<linear-server-id>/save_issue"}]
         }
       }'
     ```
@@ -87,7 +99,8 @@ This example requires approval before anyone creates a Linear issue with the `sa
     - **`workspace_id`**: The workspace the policy applies in. Leave it out to apply the policy to every workspace in the organization.
     - **`scope.principals`**: The callers the policy applies to. See [Choose who a policy applies to](#choose-who-a-policy-applies-to).
     - **`scope.except_principals`**: (Optional) Callers the policy does not apply to.
-    - **`scope.actions`**: The tools the policy applies to. See [Choose which tools a policy applies to](#choose-which-tools-a-policy-applies-to).
+    - **`scope.resources`**: The tools the policy applies to. See [Choose which tools a policy applies to](#choose-which-tools-a-policy-applies-to).
+    - **`mode`**: (Optional) `enforce` or `monitor`. Defaults to `enforce`.
     - **`is_enabled`**: (Optional) Set to `false` to create the policy turned off. Defaults to `true`.
   </Tab>
 </Tabs>
@@ -101,38 +114,55 @@ Each entry in `scope.principals` and `scope.except_principals` is an object with
 | **Everyone** | `{"type": "*", "id": "*"}` | From any caller. Must be the only entry in `principals`. |
 | **Users** | `{"type": "User", "id": "<user-id>"}` | That a user makes with their own personal access token or LangSmith session. |
 | **User groups** | `{"type": "Team", "id": "<user-group-id>"}` | From members of the [user group](/langsmith/user-groups), including its [workspace-only members](/langsmith/user-groups#add-workspace-only-members-and-policies). |
+| **Identity provider** | `{"type": "IdpClaim", "claim": "<claim>", "value": "<value>"}` | From end users whose identity provider token has that value in that claim. |
 | **Service keys** | `{"type": "ServiceKey", "id": "<api-key-id>"}` | That a service key makes. |
 | **Agents** | `{"type": "AgentIdentity", "id": "<agent-environment-id>"}` | That an agent makes with an API key bound to that [agent environment](/langsmith/agent-environments). |
+| API only | `{"type": "Principal", "id": "<principal-id>"}` | From one end user who calls with an identity provider token, named by their principal ID. |
 | API only | `{"type": "Role", "id": "<role-id>"}` | From users whose workspace role is that role, directly or through a user group. |
 | API only | `{"type": "FleetAgent", "id": "<assistant-id>"}` | That a [Fleet](/langsmith/fleet/index) agent makes. |
 
-Use `"*"` as the `id` for **Users**, **Service keys**, and **Agents** to match all callers of that type. The UI shows these as **All users**, **All service keys**, and **All agents**. User groups and roles must name one ID.
+Use `"*"` as the `id` for **Users**, **Service keys**, **Agents**, and `Principal` to match all callers of that type. The UI shows these as **All users**, **All service keys**, and **All agents**. User groups and roles must name one ID.
 
-**User groups** appears in the UI when your organization uses user groups. **Except** accepts the same callers, except **Everyone**. A user group under **Except** does not exempt its workspace-only members.
+**User groups** appears in the UI when your organization uses user groups. In the UI, **Except** accepts the same callers, except **Everyone** and **Identity provider**. A user group in **Except** exempts only the group's own members, not its workspace-only members.
+
+An **Identity provider** policy matches end users who call with a token from the [identity provider linked to the workspace](/langsmith/tool-gateway-identity#link-your-identity-provider), either alone or sent by a service key. In the UI, enter the **Claim**, such as `roles` or `groups`, and one or more **Values**. Tool Gateway compares each value exactly, including case, with the token's top-level claims. A token with any of the values matches. In the API, add one `IdpClaim` entry for each value. A claim or value can be up to 256 bytes and cannot be `"*"`.
 
 ### Choose which tools a policy applies to
 
-Each entry in `scope.actions` names a tool by its server and its name on that server:
+Each entry in `scope.resources` names a tool, every tool on a server, or every tool:
 
 | Tools | API entry |
 |-------|-----------|
-| One tool on a server you added | `<server-id>_<tool-name>`, such as `<linear-server-id>_save_issue` |
-| Every tool on a server you added | `<server-id>_*` |
-| One tool on a built-in server | `langsmith_<key>_<tool-name>`, such as `langsmith_parallel_parallel_web_search` |
-| Every tool on a built-in server | `langsmith_<key>_*` |
-| Every tool on every server | `*`, as the only entry |
+| One tool on a server you added | `{"type": "Tool", "id": "<server-id>/<tool-name>"}`, such as `<linear-server-id>/save_issue` |
+| Every tool on a server you added | `{"type": "McpServer", "id": "<server-id>"}` |
+| One tool on a built-in server | `{"type": "Tool", "id": "<key>/<tool-name>"}`, such as `parallel/<tool-name>` |
+| Every tool on a built-in server | `{"type": "McpServer", "id": "<key>"}` |
+| Every tool on every server | `{"type": "Tool", "id": "*"}`, as the only entry |
+
+Write a server ID in lowercase, with hyphens, as `GET /v1/managed-tools/servers` returns it. A built-in server's key is the `ls_tool_gateway_server_id` value in its [traces](/langsmith/tool-gateway-traces#what-a-trace-records), such as `parallel`.
 
 <Note>
-A policy names a server you added by its ID, not by the server name that prefixes tools in a kit. For example, a kit lists `linear_save_issue`, but the policy entry is `<linear-server-id>_save_issue`. To find a server's ID, list servers with `GET /v1/managed-tools/servers`.
+A policy names a server you added by its ID, not by the server name that prefixes tools in a kit. For example, a kit lists `linear_save_issue`, but the policy entry is `<linear-server-id>/save_issue`. To find a server's ID, list servers with `GET /v1/managed-tools/servers`.
 </Note>
+
+Older policies name tools in `scope.actions` instead, as strings such as `<server-id>_<tool-name>`, `<server-id>_*`, `langsmith_<key>_<tool-name>`, or `*`. The API still accepts `scope.actions`, but a policy cannot use both lists. The UI saves a policy's tools in `scope.resources` when you edit it.
 
 A policy can name a tool on any server, including a server that no kit includes yet. The policy applies as soon as a caller can reach that tool.
 
 ### Policy names and limits
 
 - **Name**: 1 to 63 lowercase letters, digits, or hyphens. It must start with a letter, end with a letter or digit, and be unique in the organization. A duplicate name returns `409`.
-- **Callers and tools**: Up to 100 entries each in `principals`, `except_principals`, and `actions`.
+- **Callers and tools**: Up to 100 entries each in `principals`, `except_principals`, `resources`, and `actions`.
 - **Policies**: Up to 1,000 policies that apply to every workspace, plus up to 100 policies limited to each workspace. Creating a policy past either limit returns `422`.
+
+## Test a policy
+
+To check what a policy does to a call before an agent makes it, use the **Simulator** tab on the **Tools** page. Pick a tool, enter its arguments, and choose whom to run as: yourself or a profile. Running as an agent is not supported. Then select a mode:
+
+- **Check Only**: Runs every Tool Gateway check, then stops before the call reaches the server. It does not record a trace.
+- **Run**: Calls the tool, so it can change external data.
+
+The result lists each step, such as **Policy**, **Connection**, and **Server**, and its outcome, such as **Blocked by a policy** or **Needs approval**. The **Simulator** tab requires a Plus or Enterprise plan.
 
 ## What callers see
 
@@ -163,7 +193,7 @@ A policy that is off stays saved but does not apply to any call.
 ### Edit a policy
 
 - **UI**: On **Tools** > **Policies**, click the policy's edit action, change it, then click **Save**.
-- **API**: Send `PUT /v1/agent-policies/<policy-id>` with the whole policy, in the same format as when you created it. `PUT` replaces every field and keeps the policy's ID. If you leave out `is_enabled`, the policy turns on.
+- **API**: Send `PUT /v1/agent-policies/<policy-id>` with the whole policy, in the same format as when you created it. `PUT` replaces every field and keeps the policy's ID. If you leave out `is_enabled`, the policy turns on. If you leave out `mode`, the policy is enforced.
 
 ### Delete a policy
 

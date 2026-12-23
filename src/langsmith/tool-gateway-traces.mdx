@@ -15,6 +15,8 @@ You can record traces in two ways, and use either or both:
 - **In your agent's trace**: Each tool call appears as a child run under the agent run that made it. Your agent sends LangSmith tracing headers with each call. See [Nest tool calls under your agent run](#nest-tool-calls-under-your-agent-run).
 - **In the workspace**: Every tool call in the workspace becomes its own trace in one project, whatever client made it. A workspace admin turns this on. See [Record every tool call in the workspace](#record-every-tool-call-in-the-workspace).
 
+Recording every tool call in the workspace requires a Plus or Enterprise [plan](https://www.langchain.com/pricing). On Free and Developer plans, Tool Gateway does not record calls in the workspace's project.
+
 ## What a trace records
 
 A Tool Gateway trace records metadata about the call, not the data sent to or returned by the tool. It never contains tool arguments or results.
@@ -24,9 +26,10 @@ Each trace records:
 - **Tool**: The tool's name on its server, such as `save_issue`.
 - **Server**: The MCP server or built-in server that the call reached.
 - **Tool kit**: The kit the call came through, if any.
-- **Acting as**: Whose credential the call used: a LangSmith user, an end user named by your backend, an agent, a profile, or the workspace.
+- **Acting as**: Whose credential the call used: a LangSmith user, an end user named by your backend or by their identity provider token, an agent, a profile, or the workspace.
 - **Outcome**: How the call ended. See the following table.
-- **Policies**: The policies that blocked the call, if any. See [Set policies](/langsmith/tool-gateway-policies).
+- **Status**: The HTTP status that Tool Gateway returned.
+- **Policies**: The policies that blocked the call or required approval, if any. The trace also lists every other policy the call matched, with each policy's effect, mode, and result. A policy in [monitor mode](/langsmith/tool-gateway-policies#how-policies-work) appears here with what it would have done. See [Set policies](/langsmith/tool-gateway-policies).
 - **Timing**: The call's total time in Tool Gateway, and how long the MCP server took to start responding.
 
 | Outcome (UI) | `ls_tool_gateway_outcome` | Meaning |
@@ -44,8 +47,9 @@ To find Tool Gateway runs, filter on these metadata keys:
 - `ls_tool_gateway_server_id`: The server's ID, or the key of a built-in server, such as `parallel`.
 - `ls_tool_gateway_kit_id`: The tool kit's ID.
 - `ls_tool_gateway_outcome`: One of the outcomes in the preceding table. Handle values not listed here, because Tool Gateway can add new outcomes.
-- `ls_tool_gateway_reason`: A short label for why the call ended, such as `upstream_timeout` or `tool_call_blocked`. `none` on success.
+- `ls_tool_gateway_reason`: A short label for why the call ended, such as `upstream_timeout`, `tool_call_blocked`, or `approval_declined`. `none` on success.
 - `ls_tool_gateway_blocked`: `true` when a policy blocked the call.
+- `ls_tool_gateway_policy_ids`: The IDs of the policies that blocked the call.
 
 For how to filter runs by metadata, see [Filter traces](/langsmith/filter-traces-in-application).
 
@@ -170,7 +174,7 @@ Turning workspace traces on or off requires the Workspace Admin role (`workspace
   </Tab>
 </Tabs>
 
-A change can take a few minutes to apply to tool calls.
+A change applies from the next tool call. On a [BYOC](/langsmith/byoc) data plane, a change can take a few minutes to apply.
 
 ## Review tool calls in the audit log
 
@@ -178,9 +182,9 @@ A change can take a few minutes to apply to tool calls.
 Audit logs are available on [Enterprise plans](/langsmith/pricing-plans).
 </Note>
 
-Tool Gateway records tool calls, and changes to its servers, tool kits, profiles, and policies, in your organization's audit log. Each event records who acted, when, the operation, and whether it succeeded. A tool call event also names the tool kit, the server, and the tool.
+Tool Gateway records tool calls, and changes to its servers, credentials, tool kits, profiles, and policies, in your organization's audit log. Each event records who acted, when, the operation, and whether it succeeded. A tool call event also names the tool kit, the server, and the tool.
 
-The audit log records tool calls only. It does not record requests that list tools.
+The audit log records tool calls only. It does not record requests that list tools. A tool call that returns a prompt to connect an account is recorded as failed, because the tool did not run.
 
 To view the audit log, go to **Organization Settings** > **Audit logs**. Viewing it requires the Organization Admin or Organization Operator role. For the API, filters, and retention, see [Audit logs](/langsmith/audit-logs).
 
@@ -192,6 +196,7 @@ Tool Gateway records these operations:
 | `invoke_mcp_server` | A tool is called through a single server's endpoint. |
 | `create_mcp_server`, `update_mcp_server`, `delete_mcp_server`, `register_mcp_server_oauth` | A server is added, changed, or removed, or its OAuth client is registered. |
 | `create_mcp_credential_session` | Someone starts connecting an account to a server. |
+| `update_credential`, `delete_credential` | A credential for a server is saved or removed, for a user, an agent, the workspace, or a profile. |
 | `create_mcp_gateway`, `update_mcp_gateway`, `delete_mcp_gateway`, `refresh_mcp_gateway_tools` | A tool kit is created, changed, deleted, or has its tools refreshed. |
 | `create_mcp_profile`, `update_mcp_profile`, `delete_mcp_profile` | A profile is created, changed, or deleted. |
 | `update_mcp_oidc_connection`, `delete_mcp_oidc_connection` | An identity provider is linked to or unlinked from the workspace. |
