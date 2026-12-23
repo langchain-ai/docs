@@ -1,0 +1,81 @@
+---
+title: Verify agent access tokens
+sidebarTitle: Verify agent access tokens
+description: Check the signature and claims of a LangSmith agent access token, and tell app-only tokens from delegated tokens.
+---
+
+An agent access token is a short-lived JSON Web Token (JWT) that LangSmith issues to an agent that runs in LangSmith. Every token names the agent, and a delegated token also names the user the agent acts for. A token expires at most 5 minutes after LangSmith issues it.
+
+<Note>
+LangSmith does not issue delegated tokens yet. Until it does, every token is [app-only](#tell-app-only-and-delegated-tokens-apart). Accept both shapes now, so your checks keep working when delegated tokens start.
+</Note>
+
+Use this page when you check an agent access token, or when you read its claims in [audit log events](/langsmith/audit-logs-siem#find-agent-access-token-requests).
+
+## Get the signing keys
+
+LangSmith publishes a discovery document at `<LANGSMITH_ENDPOINT>/v1/agent-auth/.well-known/openid-configuration`. Replace `<LANGSMITH_ENDPOINT>` with the API URL of your [region](/langsmith/cloud-regions#region-urls). The document is available in the GCP US, EU, and APAC regions.
+
+Read two values from the document:
+
+- `issuer`: The value of `iss` in every token.
+- `jwks_uri`: The URL of the public signing keys, as a JSON Web Key Set (JWKS).
+
+Keep a copy of the key set. When a token names a key ID (`kid`) that your copy lacks, fetch the key set again.
+
+## Check each token
+
+Accept a token only when it passes every check:
+
+1. The header `alg` is `RS256`, and the header `typ` is `at+jwt`.
+2. The header has no `jku`, `jwk`, or `x5u` parameter. Take the key from your copy of the key set, by `kid`.
+3. The signature is valid for that key.
+4. `iss` equals the `issuer` from the discovery document.
+5. `aud` holds exactly one value, and that value is the audience of your service.
+6. `iat` and `exp` are present. `exp` is in the future, at most 5 minutes after `iat`. `iat` is not in the future, and neither is `nbf` when the token has one. Allow at most 1 minute of clock skew.
+7. `jti` and `ls_proof` are present.
+8. `ls_ver` is `"1"`.
+9. The claims match one of the two shapes in [Tell app-only and delegated tokens apart](#tell-app-only-and-delegated-tokens-apart).
+10. The IDs in the token agree, as described in [Compare parsed values](#compare-parsed-values).
+
+LangSmith signs other tokens with the same keys, such as an agent's tokens for AWS, Azure, and Google Cloud. Those tokens never have the `typ` value `at+jwt`, so the `typ` check rejects them.
+
+## Tell app-only and delegated tokens apart
+
+`client_id` always names the [agent environment](/langsmith/agent-environments), in the form `agent:<agent_uuid>:env:<environment>`, with the environment in lowercase. The other identity claims depend on the shape of the token, which `ls_mode` names:
+
+| Claim | App-only token | Delegated token |
+| --- | --- | --- |
+| `ls_mode` | `fixed_agent_identity` | `delegated` |
+| `sub` | Equal to `client_id` | `user:<ls_user_id>` |
+| `act` | Absent | An object whose `sub` equals `client_id` |
+| `ls_user_id` | Optional. The user the run belongs to. | Required. The user the agent acts for. |
+| `ls_user_proof` | Absent | Required. How LangSmith verified the user. |
+
+Reject a token whose `ls_mode` has any other value, or whose claims do not match its column.
+
+When you read a token:
+
+- **Agent**: Read the agent from `client_id`, and its workspace from `ls_workspace_id`. Do not read the agent from `sub`, which holds the user in a delegated token.
+- **User**: Treat the agent as acting for a user only in a delegated token, where `ls_mode` is `delegated` and `act` is present. The user is the ID after `user:` in `sub`, and it matches `ls_user_id`.
+- **User in an app-only token**: `ls_user_id` names the user the run belongs to. The token has no `ls_user_proof`, so it does not prove that this user let the agent act for them.
+
+An agent's tokens for AWS, Azure, and Google Cloud never act for a user. Their `sub` always names the agent environment, so trust policies that match on `sub` keep working.
+
+## Compare parsed values
+
+Compare IDs the way LangSmith does: parse the UUID claim, then build the expected text from the parsed value.
+
+- **User**: Parse `ls_user_id` as a UUID. In a delegated token, `sub` equals `user:` followed by that UUID in canonical form, which is lowercase with hyphens.
+- **Agent**: Parse `ls_agent_uuid` as a UUID. `client_id` equals `agent:<uuid>:env:<env>`, with the UUID in canonical form and the value of `ls_env` in lowercase.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/agent-access-tokens.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
