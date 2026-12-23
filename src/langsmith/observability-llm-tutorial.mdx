@@ -263,7 +263,7 @@ Once your app is working well in prototyping, you release it to a small group of
 
 ### Collect feedback
 
-Linking [user feedback](/langsmith/attach-user-feedback) to specific traces lets you identify which responses were helpful or unhelpful. Update `app.py` (or `app.ts`) from the previous step to add a run ID to each call and attach a score afterward:
+Linking [user feedback](/langsmith/attach-user-feedback) to specific traces lets you identify which responses were helpful or unhelpful. Update `app.py` (or `app.ts`) from the previous step to capture the run ID from each call and attach a score afterward:
 
 <CodeGroup>
 
@@ -271,7 +271,7 @@ Linking [user feedback](/langsmith/attach-user-feedback) to specific traces lets
 import asyncio  # [!code highlight]
 import os  # [!code highlight]
 
-from langsmith import Client, agent_address, trace, traceable, uuid7  # [!code highlight]
+from langsmith import Client, agent_address, get_current_run_tree, traceable  # [!code highlight]
 from langsmith.wrappers import wrap_openai
 from openai import OpenAI
 
@@ -286,8 +286,13 @@ docs = [
 def retriever(query: str) -> list[str]:
     return docs
 
+captured_run_id: str | None = None  # [!code highlight]
+
 @traceable
-def support_bot(question: str) -> str:
+def support_bot(question: str) -> str | None:
+    global captured_run_id  # [!code highlight]
+    run_tree = get_current_run_tree()  # [!code highlight]
+    captured_run_id = str(run_tree.id) if run_tree else None  # [!code highlight]
     context = retriever(question)
     system_message = (
         "You are a helpful customer support agent. "
@@ -304,23 +309,18 @@ def support_bot(question: str) -> str:
     return response.choices[0].message.content
 
 if __name__ == "__main__":
-    question = "How many users can I have on the Starter plan?"  # [!code highlight]
-    run_id = str(uuid7())  # [!code highlight]
-    with trace(  # [!code highlight]
-        "support_bot_request", inputs={"question": question}, run_id=run_id  # [!code highlight]
-    ) as run:  # [!code highlight]
-        answer = support_bot(question)  # [!code highlight]
-        run.end(outputs={"output": answer})  # [!code highlight]
-    ls_client = Client()  # [!code highlight]
-    # Feedback requires the session_id for the agent environment  # [!code highlight]
-    address = agent_address(  # [!code highlight]
-        os.environ["LANGSMITH_AGENT_ID"], os.environ["LANGSMITH_AGENT_ENVIRONMENT"]  # [!code highlight]
-    )  # [!code highlight]
-    resolved = asyncio.run(ls_client.sessions.resolve(**address))  # [!code highlight]
-    session_id = resolved.session_id  # [!code highlight]
-    ls_client.create_feedback(  # [!code highlight]
-        run_id, key="user-score", score=1.0, session_id=session_id  # [!code highlight]
-    )  # [!code highlight]
+    support_bot("How many users can I have on the Starter plan?")  # [!code highlight]
+    if captured_run_id is not None:  # [!code highlight]
+        ls_client = Client()  # [!code highlight]
+        # Feedback requires the session_id for the agent environment  # [!code highlight]
+        address = agent_address(  # [!code highlight]
+            os.environ["LANGSMITH_AGENT_ID"], os.environ["LANGSMITH_AGENT_ENVIRONMENT"]  # [!code highlight]
+        )  # [!code highlight]
+        resolved = asyncio.run(ls_client.sessions.resolve(**address))  # [!code highlight]
+        session_id = resolved.session_id  # [!code highlight]
+        ls_client.create_feedback(  # [!code highlight]
+            captured_run_id, key="user-score", score=1.0, session_id=session_id  # [!code highlight]
+        )  # [!code highlight]
 ```
 
 ```typescript TypeScript
@@ -382,7 +382,7 @@ const supportBot = traceable(async function supportBot(question: string): Promis
 </CodeGroup>
 
 <Note>
-In production, these two pieces would live in separate locations: the `support_bot` call with `run_id` stays in your agent code, and `create_feedback` moves to whichever endpoint receives user feedback (for example, a `/feedback` API route). The `run_id` is passed from one to the other so the feedback can be linked to the correct trace. Because feedback also requires the environment's trace-storage UUID, pass `session_id` alongside the `run_id`.
+In production, these two pieces live in separate locations: `support_bot` captures the run ID in your agent code, and `create_feedback` moves to whichever endpoint receives user feedback (for example, a `/feedback` API route). Pass the run ID from one to the other so the feedback links to the correct trace. Because feedback also requires the environment's trace-storage UUID, pass `session_id` alongside the run ID.
 </Note>
 
 The feedback appears in the **Feedback** tab when you inspect the run in the UI. You can then filter runs by feedback score using the filtering controls in the **Runs** table.
