@@ -119,6 +119,96 @@ mcp = define_mcp(
 </Tabs>
 :::
 
+:::js
+<Tabs>
+  <Tab title="Model & configuration">
+```ts agent.ts
+import { defineDeepAgent } from "managed-deepagents";
+
+import { logToolCalls } from "./middleware/audit";
+import { internetSearch } from "./tools/search";
+
+export const agent = defineDeepAgent({
+  name: "persistent-agent",
+  model: "openai:gpt-6.1-sol",
+  tools: [internetSearch],
+  middleware: [logToolCalls],
+});
+```
+  </Tab>
+  <Tab title="Instructions">
+```markdown instructions.md
+# Assistant
+
+You are a helpful assistant.
+```
+  </Tab>
+  <Tab title="Skills">
+```markdown skills/research/SKILL.md
+---
+name: research
+description: Gather and synthesize context before answering complex questions.
+---
+
+# Research
+
+Use this skill when a task needs more than a direct answer.
+
+1. Identify what information is missing.
+2. Search LangChain docs when the question is about LangChain, LangGraph, or LangSmith.
+3. Summarize findings before responding to the user.
+```
+  </Tab>
+  <Tab title="Tools">
+```ts tools/search.ts
+import { tool } from "langchain";
+import { z } from "zod";
+
+export const internetSearch = tool(
+  async ({ query }) => `Results for: ${query}`,
+  {
+    name: "internet_search",
+    description: "Search the internet for relevant sources.",
+    schema: z.object({
+      query: z.string().describe("The search query."),
+    }),
+  },
+);
+```
+  </Tab>
+  <Tab title="Middleware">
+```ts middleware/audit.ts
+import { createMiddleware } from "langchain";
+
+export const logToolCalls = createMiddleware({
+  name: "logToolCalls",
+  wrapToolCall: async (request, handler) => {
+    console.log(`Calling tool: ${request.toolCall.name}`);
+    const result = await handler(request);
+    console.log(`Finished tool: ${request.toolCall.name}`);
+    return result;
+  },
+});
+```
+  </Tab>
+  <Tab title="MCP Connectors">
+```ts tools/mcp.ts
+import { defineMcp } from "managed-deepagents";
+
+export const mcp = defineMcp({
+  servers: {
+    langchainDocs: {
+      transport: "http",
+      url: "https://docs.langchain.com/mcp",
+      includeTools: ["search_docs_by_lang_chain"],
+    },
+  },
+});
+```
+  </Tab>
+</Tabs>
+:::
+
 When you upload this folder with the `mda` CLI, it runs on managed LangSmith infrastructure. You provide the business logic. LangSmith Managed Agents provides:
 
 - **The Deep Agents harness**: The agent loop that plans, calls tools, manages a filesystem, and delegates to subagents. See [Deep Agents](/oss/deepagents/overview).
