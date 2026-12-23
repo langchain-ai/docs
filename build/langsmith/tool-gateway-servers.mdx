@@ -1,0 +1,130 @@
+---
+title: Add MCP servers to Tool Gateway
+sidebarTitle: Add MCP servers
+description: Register remote MCP servers with Tool Gateway for your workspace or for yourself, choose the credentials each server needs, and use built-in servers.
+---
+
+import ToolGatewayBetaNote from '/snippets/python/langsmith/tool-gateway-beta-note.mdx';
+
+<ToolGatewayBetaNote />
+
+An MCP server is the source of the tools that [Tool Gateway](/langsmith/tool-gateway) serves to agents. Tool Gateway works with two kinds of server:
+
+- **Servers you add**: Any remote MCP server that you register, along with the kind of credential it needs.
+- **Built-in servers**: Servers that LangSmith hosts for common services. They are available in every workspace, with nothing to register. A workspace admin can [turn off](#turn-a-server-off) any built-in server for the workspace.
+
+Adding a server declares what credential it needs but stores none. The exception is a workspace server that expects an API key. When adding it through the API, an admin can include one shared key for every caller. Each user, agent, or profile then connects its own account. See [Connect accounts](/langsmith/tool-gateway-connect-accounts).
+
+## Add your own MCP server
+
+<Warning>
+LangSmith does not verify the MCP servers you add, even though agents reach them through a LangSmith URL. An agent that uses a server can read data and take actions in that server's service. Add only servers you trust, and set [policies](/langsmith/tool-gateway-policies) that block risky tool calls or require approval before they run.
+</Warning>
+
+The server must use Streamable HTTP over HTTPS. Workspace Admins can add servers for the whole workspace. Workspace Editors can add personal servers only.
+
+In the UI:
+
+1. Go to **Tools** > **MCP servers** and click **Add MCP server**.
+1. Enter a name and the server's URL.
+1. Choose what credentials the server needs, as described in the next section, then click **Add server**.
+
+In the API, send `POST /v1/managed-tools/servers` with `name`, `upstream_url`, and `connection`. Only a user can register a personal server. To register a workspace server with a service key, use a workspace key with `mcp-servers:create` and omit `X-LangSmith-Identity` and any end-user token. For a complete request, see [Step 1 of the quickstart](/langsmith/tool-gateway-quickstart#step-1-add-mcp-servers).
+
+### Choose what credentials the server needs
+
+Each server declares what it expects from Tool Gateway on each call. In the API, the `connection` field holds this declaration. To store a shared key when you add a workspace server that expects an API key, also send a `credential` field; see [Connect accounts](/langsmith/tool-gateway-connect-accounts).
+
+- **Public**: The server needs no sign-in.
+  - UI: **Public**
+  - API: `"connection": {"type": "none"}`
+- **OAuth**: Each owner signs in with the service when they connect.
+  - **Automatic OAuth**: LangSmith sets up OAuth from the server's own OAuth settings. In the UI, select **OAuth** > **Automatic OAuth**. In the API, use `"connection": {"type": "oauth"}`.
+  - **Manual OAuth**: Use an existing [Agent Auth](/langsmith/tool-gateway-connect-accounts) connection, such as your own OAuth app. Admins only. In the UI, select **OAuth** > **Manual OAuth**, then select the connection. In the API, use `"connection": {"type": "oauth", "agent_auth_connection_slug": "<slug>"}`.
+
+    The connection must allow the server's origin. When you create or edit the connection, enter the origin, such as `https://mcp.example.com`, in **Allowed Server Origins**. Otherwise, adding the server returns `400`.
+
+    A connection that uses client credentials also requires the `workspaces:credentials:manage` permission, and works only for a workspace server, not a personal one.
+
+    Several servers can share one connection. In the API, set `connection.scopes` on each server to the scopes it needs, from the scopes the connection allows. Each server then gets a token narrowed to its own scopes. To change a server's scopes later, send `PATCH /v1/managed-tools/servers/<server-id>` with `{"connection": {"scopes": [...]}}`. Changing scopes requires the `workspaces:integrations:manage` permission. A connection that uses client credentials does not accept scopes.
+  - **Custom headers**: (Optional) Headers that Tool Gateway sends with the OAuth token on every call, such as the environment a multi-tenant server should use. In the UI, click **Add header** under **Custom headers**. In the API, add `"headers": [{"name": "<header-name>", "value": "<value>"}]` to `connection`. Tool Gateway never returns header values, and you cannot change them after you add the server. `Authorization`, MCP protocol, and connection headers are not allowed.
+- **API key**: The server expects an API key in a request header. Name the header, and each owner enters their own key when they connect.
+  - UI: **API key**, then enter the header name, such as `X-Api-Key`.
+  - API:
+
+    ```json
+    "connection": {
+      "type": "secret",
+      "fields": [{"name": "X-Api-Key", "injection": {"type": "header", "name": "X-Api-Key"}}]
+    }
+    ```
+
+For a workspace server that expects an API key, an admin can instead store one shared key for every caller. See [Connect accounts](/langsmith/tool-gateway-connect-accounts).
+
+If adding a server returns "This MCP server isn't supported yet", Tool Gateway could not set up OAuth automatically. The response's `detail` gives the reason. If the server does not use OAuth, add it as **Public** or **API key**. If it needs an OAuth app that you register with the provider, use **Manual OAuth**.
+
+Adding a server can also fail for these reasons:
+
+- **A public server that requires sign-in**: Tool Gateway checks a **Public** server before adding it. If the server asks for authentication, the request returns `400`. Add it as **OAuth** or **API key** instead.
+- **A reserved name**: Names that start with LangSmith are reserved for built-in servers and return `400`.
+- **A name or URL in use**: Another MCP server already has the name or URL. The request returns `409`.
+
+### Options
+
+- **Personal server**: Select **Personal** before you add the server (API: `"scope": "personal"`). Only you can use it, and a workspace tool kit cannot include it.
+- **Private network**: Use a [tunnel](/langsmith/tunnels) URL as the server URL, with **Public**, **Manual OAuth**, or **API key**. **Automatic OAuth** cannot reach a tunnel.
+- **Logo**: Click the server's name to open its settings, then click **Upload logo** to replace the icon the server provides. Upload a PNG or JPEG of 1 MiB or less, up to 2048 by 2048 pixels. In the API, send the image as the multipart field `file` to `PUT /v1/managed-tools/servers/<server-id>/icon`. Changing the logo requires the same access as deleting the server.
+
+## Use a built-in server
+
+Built-in servers are listed on **Tools** > **MCP servers**. In the API, a built-in has `"owner": "langsmith"`, and its `id` is a fixed key, such as `parallel`.
+
+| Credential | Built-in servers |
+|------------|------------------|
+| None | Base, Parallel |
+| OAuth | Excel, GitHub, Gmail, Google BigQuery, Google Calendar, Google Docs, Google Drive, Google Meet, Google Sheets, Google Slides, Linear, LinkedIn, OneDrive, Outlook, PowerPoint, Salesforce, SharePoint, Slack, Teams, Word, X |
+| API key | Apollo, Ashby, Exa, Pylon, Tavily |
+
+Built-ins that use OAuth need each owner to [connect an account](/langsmith/tool-gateway-connect-accounts). Built-ins that take an API key use one key for the whole workspace, which an admin adds as a [workspace secret](/langsmith/workspace-secrets), such as `EXA_API_KEY`.
+
+X has no LangSmith OAuth app. Before anyone can connect X, a workspace admin with the `workspaces:integrations:manage` permission registers an X OAuth app for the workspace. On X's row, click **Connect**. The setup dialog shows the callback URL to add to the app in X's developer portal. Enter the app's client ID and client secret in the dialog, then click **Save and connect**. In the API, X's `connection.oauth_setup` holds the callback URL and the scopes the app requests.
+
+## Turn a server off
+
+A workspace admin can turn off a built-in server, or a member's personal server, for the whole workspace. Calls to a server that is off are rejected. You cannot turn off a workspace server. Delete it instead.
+
+Turning a server off or on requires the `workspaces:integrations:manage` permission.
+
+- **UI**: Click the server's name, then turn off **Available in this workspace**. Members' personal servers are listed under **Personal servers in this workspace** in the **Personal** view.
+- **API**: Send `PATCH /v1/managed-tools/servers/<server-id>` with `{"enabled": false}`. For a built-in, use its key as the server ID. To list every member's personal servers, send `GET /v1/managed-tools/servers?owned_by=any`, which requires the `workspaces:integrations:read` permission.
+
+## List servers
+
+```bash
+curl -sS "$LANGSMITH_ENDPOINT/v1/managed-tools/servers" \
+  -H "X-Api-Key: $LANGSMITH_API_KEY" \
+  -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID"
+```
+
+The list includes workspace servers, your personal servers, and built-ins. A workspace service key that names no user lists workspace servers and built-ins only. Each server's `connection.slug` names the Agent Auth connection that holds its credentials. If `next_cursor` is not null, pass it as the `cursor` query parameter for the next page.
+
+## Remove a server
+
+In the UI, open the server's row actions and delete it. In the API:
+
+```bash
+curl -sS -X DELETE "$LANGSMITH_ENDPOINT/v1/managed-tools/servers/<server-id>" \
+  -H "X-Api-Key: $LANGSMITH_API_KEY" \
+  -H "X-Tenant-Id: $LANGSMITH_WORKSPACE_ID"
+```
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/tool-gateway-servers.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>

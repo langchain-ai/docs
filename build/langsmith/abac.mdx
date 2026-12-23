@@ -1,0 +1,756 @@
+---
+title: Attribute-based access control
+sidebarTitle: Attribute-based access control
+description: Grant or restrict access to LangSmith resources based on resource tags, root run metadata, and root run owners, using access policies that build on role-based access control.
+---
+
+Attribute-based access control (ABAC) lets organization administrators grant or restrict access to LangSmith resources based on the resources' attributes.
+
+It builds on [role-based access control (RBAC)](/langsmith/rbac). A role grants a permission across a whole workspace, such as reading every project. An access policy narrows or extends that permission to the resources whose attributes match, such as projects tagged `Environment=Development`.
+
+Access policies can match three kinds of attributes:
+
+- **Resource tags** (`resource_tag_key`): The [resource tags](/langsmith/set-up-resource-tags) on projects, datasets, prompts, and other workspace resources.
+- **Root run metadata** (`root_run_metadata`): The metadata on the root run of each trace. Use it to control which traces a user can read within a project. For details, refer to [Control trace access with root run metadata](#control-trace-access-with-root-run-metadata).
+- **Root run owner** (`root_run_ls_user_id`): The LangSmith user who sent the root run of each trace. Use it to show users only their own traces in a project. For details, refer to [Control trace access by root run owner](#control-trace-access-by-root-run-owner).
+
+<Note>
+ABAC is available on Enterprise plans. If you are interested in this feature, [contact our sales team](https://www.langchain.com/contact-sales). Other plans default to using the Admin role for all users.
+</Note>
+
+## Before you begin
+
+You must have:
+
+- **ABAC enabled for your organization**: On LangSmith Cloud, ABAC is part of the Enterprise plan. For self-hosted deployments, check when [ABAC is enabled by default](#enable-abac-on-a-self-hosted-deployment).
+- **Permission to manage policies**: Creating, editing, or deleting a policy requires `organization:access-control:manage`, which [Organization Admins](/langsmith/rbac#organization-admin) and [Organization Operators](/langsmith/rbac#organization-operator) hold.
+- **Resource tags**: For tag-based conditions, [set up resource tags](/langsmith/set-up-resource-tags) in your workspace. Policies that use only root run metadata or root run owner conditions do not require resource tags.
+- **API credentials**: To manage policies with the API, use a personal access token (PAT) from a user with `organization:access-control:manage`, or an organization-scoped service key with Organization Admin permissions. Send requests to your API URL. For LangSmith Cloud, find the API URL for your region in [Region URLs](/langsmith/cloud-regions#region-urls). For a self-hosted deployment, use `https://<your-langsmith-domain>/api`.
+
+## Enable ABAC on a self-hosted deployment
+
+ABAC on a [self-hosted](/langsmith/self-hosted) deployment requires Helm chart version 0.11.28 or later. Starting with chart version 0.13.38, LangSmith enables ABAC by default for non-personal organizations. What you need to do depends on your chart version:
+
+| Chart version | ABAC default | Precedence | Action |
+| --- | --- | --- | --- |
+| 0.11.28 through 0.13.37 | Off | Organization setting | Enable it for a specific organization or set the deployment default. |
+| 0.13.38 through 0.15.x | On | Organization setting | If ABAC is disabled for an organization, enable it for that organization. |
+| 0.16.0 or later | On | Deployment default | None. |
+
+On chart versions earlier than 0.16.0, use one of the following options to enable ABAC. On 0.16.0 or later, the deployment default applies to every non-personal organization, and the per-organization setting has no effect.
+
+- **Enable for a specific organization**: Run the following against your LangSmith PostgreSQL database, replacing `<organization_id>` with the ID copied from the organization settings page in the UI:
+
+    ```sql
+    UPDATE organizations SET config = config || '{"can_use_abac": true}' WHERE id = '<organization_id>' AND NOT is_personal;
+    ```
+
+- **Set the deployment default**: Add the following environment variable to your `values.yaml`:
+
+    ```yaml
+    commonEnv:
+      - name: DEFAULT_ORG_FEATURE_CAN_USE_ABAC
+        value: "true"
+    ```
+
+    On these chart versions, the deployment default does not override an organization that already has an explicit ABAC setting. To change that organization, use the per-organization option.
+
+    This setting has no effect on personal organizations because [RBAC](/langsmith/rbac) is not enabled for them.
+
+## Access policy structure
+
+An access policy answers two separate questions:
+
+| Question | Where to set it |
+| --- | --- |
+| **Whose access changes?** | Attach the policy to a workspace role or user group. LangSmith checks the policy for people with that role or in that group. |
+| **What can they access?** | Set the effect (**Allow** or **Deny**) and add rules. Each rule selects a permission and the conditions that identify the resources it applies to. |
+
+For example, a People team sends its agent's traces to a project tagged `Team=People`, and only the team's approved leads should read them. The team puts the leads in a user group and attaches an **Allow** policy to the group, which answers whose access changes. The policy's `runs:read` rule matches the `Team=People` tag, which answers what they can access.
+
+An allow policy only adds access. Members whose role already grants `runs:read` can still read the People team's traces. To keep them out, refer to [Limit trace access to approved team leads](/langsmith/user-management#limit-trace-access-to-approved-team-leads).
+
+In the API, an access policy is a JSON object with an effect and one or more condition groups. You can include workspace roles when you create it:
+
+```json
+{
+  "name": "Policy Name",
+  "description": "Optional description",
+  "effect": "allow | deny",
+  "condition_groups": [
+    {
+      "permission": "projects:read",
+      "resource_type": "project",
+      "conditions": [
+        {
+          "attribute_name": "resource_tag_key",
+          "attribute_key": "Environment",
+          "operator": "equals",
+          "attribute_value": "Production"
+        }
+      ]
+    }
+  ],
+  "role_ids": ["<role-uuid>"]
+}
+```
+
+### Effect
+
+The `effect` determines what happens when conditions match:
+
+- **`allow`**: Grant access when conditions match.
+- **`deny`**: Block access when conditions match.
+
+<Note>
+Deny policies always take precedence. If both an allow and deny policy match, access is denied.
+</Note>
+
+### Condition groups
+
+The `condition_groups` array contains one or more condition groups. LangSmith evaluates multiple condition groups with **OR logic**. If any group matches, the policy applies.
+
+Each condition group has the following fields:
+
+- **`permission`**: The permission this group applies to.
+- **`resource_type`**: The resource type to match.
+- **`conditions`**: An array of conditions, evaluated with **AND logic** within the group.
+
+#### Condition group limits
+
+By default, the API allows up to 100 condition groups per access policy and up to 5 conditions per condition group. These limits apply to each policy separately.
+
+On self-hosted LangSmith, the API limits apply to the whole deployment. To change them, set `MAX_CONDITION_GROUPS_PER_ACCESS_POLICY` and `MAX_CONDITIONS_PER_CONDITION_GROUP` on the platform backend through `platformBackend.deployment.extraEnv` in your Helm values:
+
+```yaml
+platformBackend:
+  deployment:
+    extraEnv:
+      - name: MAX_CONDITION_GROUPS_PER_ACCESS_POLICY
+        value: "200"
+      - name: MAX_CONDITIONS_PER_CONDITION_GROUP
+        value: "10"
+```
+
+For how `extraEnv` works, see [Configure environment variables in the Helm chart](/langsmith/self-host-environment-variables).
+
+
+
+If you need more groups, split them across policies attached to the same role.
+
+#### Resource types and permissions
+
+| Resource type | Supported permissions |
+|---------------|----------------------|
+| `project` | `projects:read`, `projects:update`, `projects:delete`, `runs:read`, `runs:read-inputs`, `runs:read-outputs`, `runs:share`, `runs:delete`, `projects:increase-trace-tier`, `projects:decrease-trace-tier` |
+| `prompt` | `prompts:read`, `prompts:update`, `prompts:delete`, `prompts:share`, `prompts:tag` |
+| `dataset` | `datasets:read`, `datasets:update`, `datasets:delete`, `datasets:share`, `datasets:download`, `datasets:clone` |
+| `deployment` | `deployments:read`, `deployments:update`, `deployments:delete` |
+| `queues` | `annotation-queues:create`, `annotation-queues:delete`, `annotation-queues:read`, `annotation-queues:update` |
+| `mcp_server` | `mcp-servers:read`, `mcp-servers:invoke`, `mcp-servers:update`, `mcp-servers:delete`. See [Fleet tool access control](/langsmith/fleet/access-and-oversight#tool-access-control). |
+| `fleet_integration` | `mcp-servers:read`, `mcp-servers:invoke`. See [Fleet tool access control](/langsmith/fleet/access-and-oversight#tool-access-control). |
+
+Some resource types are evaluated differently:
+
+- **Runs**: Runs do not have their own tags. Run permissions (`runs:read`, `runs:read-inputs`, `runs:read-outputs`, `runs:create`, `runs:share`, `runs:delete`) are evaluated against the parent project's tags. For how the input and output permissions affect responses, refer to [Control access to run inputs and outputs](#control-access-to-run-inputs-and-outputs).
+- **Agent environments**: The `project` resource type covers agent environments. A policy for it applies to each [environment](/langsmith/agent-environments) separately, not to the agent as a whole.
+- **Dataset clones**: Cloning copies examples from a source dataset to a target dataset. LangSmith checks `datasets:clone` twice, once against each dataset's tags. A policy must grant `datasets:clone` on both datasets.
+
+#### Conditions
+
+Each condition in the `conditions` array has the following fields:
+
+- **`attribute_name`**: `resource_tag_key` to match resource tags, `root_run_metadata` to match root run metadata, or `root_run_ls_user_id` to match the root run owner.
+- **`attribute_key`**: The tag key or metadata key to match, such as `Environment` or `Application`. For `root_run_ls_user_id`, use an empty string.
+- **`operator`**: The comparison operator.
+- **`attribute_value`**: The value to compare against.
+
+The operators below apply to `resource_tag_key` conditions. `root_run_metadata` and `root_run_ls_user_id` conditions support only `equals`. For their rules, refer to [Control trace access with root run metadata](#control-trace-access-with-root-run-metadata) and [Control trace access by root run owner](#control-trace-access-by-root-run-owner).
+
+#### Operators
+
+| Operator | Description |
+|----------|-------------|
+| `equals` | Exact match (case sensitive) |
+| `not_equals` | Values differ (case sensitive) |
+| `equals_ignore_case` | Exact match (case insensitive) |
+| `not_equals_ignore_case` | Values differ (case insensitive) |
+| `matches` | Glob pattern matching with `*` and `?` wildcards |
+| `not_matches` | Match when value does not match glob pattern |
+
+#### `_if_exists` variants
+
+Each operator has an `_if_exists` variant that matches by default when the tag key is absent, or evaluates the condition normally when the tag exists:
+
+| Operator | Description |
+|----------|-------------|
+| `equals_if_exists` | Exact match (case sensitive), or if tag key absent |
+| `not_equals_if_exists` | Values differ (case sensitive), or if tag key absent |
+| `equals_ignore_case_if_exists` | Exact match (case insensitive), or if tag key absent |
+| `not_equals_ignore_case_if_exists` | Values differ (case insensitive), or if tag key absent |
+| `matches_if_exists` | Glob pattern match, or if tag key absent |
+| `not_matches_if_exists` | Match when value does not match glob pattern, or if tag key absent |
+
+<Tip>
+In an **allow** policy, `_if_exists` variants grant access to resources that either match the condition or do not have the specified tag key. In a **deny** policy, they block resources that either match the condition or do not have the tag key.
+</Tip>
+
+### Roles
+
+The `role_ids` array specifies which workspace roles the policy applies to. LangSmith evaluates the policy wherever the user holds that role in the organization, including through a user group.
+
+Policies can be attached to [workspace roles](/langsmith/rbac#workspace-roles) (built-in or [custom](/langsmith/rbac#custom-roles)) when creating the policy, or attached later in the UI or with the API.
+
+Policies can also be attached to [user groups](/langsmith/user-groups#access-policies). A user group's policies apply to its members in the workspaces the user group can access.
+
+To provision users into roles automatically from your identity provider, see [SCIM](/langsmith/user-management#set-up-scim-for-your-organization).
+
+## Managing access policies
+
+Manage access policies in your organization settings with the visual editor, or with the [LangSmith API](/langsmith/smith-api/access_policies/list-access-policies). Both require `organization:access-control:manage`.
+
+### Create an access policy in the UI
+
+In the visual editor, each **rule** corresponds to a [condition group](#condition-groups).
+
+To create an access policy:
+
+1. Go to **Settings** > **Organization** > **Access Policies (ABAC)**.
+2. On the **Policies** tab, click **Create policy**.
+3. Enter a **Name** and, optionally, a **Description**.
+4. Set **Effect** to **Allow** or **Deny**.
+5. Click **Add rule**, and then select a **Resource Type** and **Permission**.
+6. Click **Add condition**, and choose the condition source:
+   - **Resource tag**: Enter a **Tag Key**, operator, and **Tag Value**. [Create the resource tags](/langsmith/set-up-resource-tags) before using them in a policy.
+   - **Root-run metadata**: First select **Project** for **Resource Type** and `runs:read`, `runs:read-inputs`, or `runs:read-outputs` for **Permission**. Enter a **Metadata Key** and a **Metadata Value**. The operator is fixed to `equals`, and **Metadata Value** is prefilled with `${user.ls_user_id}`, which matches the current user. Replace it with a literal value to match a fixed value instead. For requirements and an example, refer to [Create a root run metadata policy in the UI](#create-a-root-run-metadata-policy-in-the-ui).
+   - **Root-run owner**: Use this source in allow policies only. First select **Project** for **Resource Type** and `runs:read`, `runs:read-inputs`, or `runs:read-outputs` for **Permission**. The operator is fixed to `equals`, and **LangSmith user ID** is prefilled with `${user.ls_user_id}`, which matches the current user. Replace it with a specific LangSmith user ID to match that user's traces instead. For an example, refer to [Show users only their own traces](#show-users-only-their-own-traces).
+7. Click **Save condition**, add any more conditions, and then click **Add rule** to return to the policy editor. All conditions within a rule must match, and multiple rules use OR logic.
+8. (Optional) Set an [end time](#set-an-end-time) to make the policy expire.
+9. (Optional) Under **Roles**, click **Add**. Select the workspace roles and click **Add roles**. You can inspect each role's permissions before adding it. If you skip this step, the policy has no effect until you attach it to a role or [user group](/langsmith/user-groups#access-policies).
+10. To finish, click **Create policy**.
+
+<Tip>
+To write the policy as JSON instead, click the **JSON editor** icon (<Icon icon="code" />) beside **UI** in the policy editor. The JSON editor shows the policy built so far in the [access policy structure](#access-policy-structure).
+</Tip>
+
+### Edit or delete an access policy
+
+On the **Policies** tab, use the icons in a policy's **Actions** column. To edit a policy, including attaching or detaching roles, click its edit icon, make your changes, and click **Save changes**. To delete a policy, click its delete icon, enter the policy's name to confirm, and click **Delete**.
+
+<Warning>
+Deleting a policy removes its role and user group attachments. Deleting a deny policy may grant access. Deleting an allow policy may remove access.
+</Warning>
+
+### Set an end time
+
+<Note>
+Policy end times are available on LangSmith Cloud, including [BYOC](/langsmith/byoc). Self-hosted LangSmith supports end times in [Helm chart version 0.19.0-rc.26](https://github.com/langchain-ai/helm/releases/tag/langsmith-0.19.0-rc.26) or later.
+</Note>
+
+An end time makes an allow or deny policy temporary. After expiration, other policies and RBAC permissions still determine access. LangSmith keeps the policy and its attachments and marks it **Expired** in the UI.
+
+In the policy editor, set **End Time** to a future date and time in either UI or JSON mode. To extend an expired policy, edit the policy and choose a new future time. To make it permanent, clear **End Time** and save.
+
+In the API, set the optional `expires_at` field to a future RFC 3339 timestamp when you [create](/langsmith/smith-api/access_policies/create-an-access-policy) or [update](/langsmith/smith-api/access_policies/update-an-access-policy) a policy. Omit the field on update to leave the end time unchanged. Send `null` to remove the end time. The policy never expires if you create it without an end time.
+
+By default, a policy can continue to affect access for up to one minute after it expires. Changes to an existing end time can take about two minutes to take effect.
+
+In BYOC deployments, a data plane that has not been upgraded to support end times can continue to enforce an expired policy attached to a role for up to an hour.
+
+### Attach policies to user groups
+
+[User Groups](/langsmith/user-groups) do not create policies. They attach existing ones:
+
+- Attaching a policy to a user group requires `organization:user-groups:manage-policies`.
+- A Workspace Admin can attach an existing policy to a user group as a [workspace-only policy](/langsmith/user-groups#add-workspace-only-members-and-policies) in their workspace, with `workspaces:user-groups:manage-policies`.
+
+## How ABAC works with RBAC
+
+[RBAC](/langsmith/rbac) permissions and ABAC policies are both considered when determining access to resources:
+
+- ABAC **deny** policies override RBAC permissions.
+- ABAC **allow** policies can grant access even without RBAC permissions.
+- If no ABAC policies match, the system falls back to RBAC.
+
+When a user belongs to [user groups](/langsmith/user-groups), LangSmith evaluates the permissions and policies from the user's role and every user group together. A matching deny policy from any source still blocks access.
+
+The access model depends on which features are enabled for the organization:
+
+| RBAC enabled | ABAC enabled | Behavior |
+|--------------|--------------|----------|
+| ✗ | ✗ | All workspace members have Admin-level access |
+| ✓ | ✗ | Standard RBAC (access based on role permissions) |
+| ✓ | ✓ | RBAC + ABAC (fine-grained, attribute-based access control) |
+
+When both RBAC and ABAC are enabled, each request resolves as follows:
+
+| RBAC permits | Allow policy matches | Deny policy matches | Result |
+|--------------|---------------------|---------------------|--------|
+| ✓ | ✓ | ✗ | **Allowed** |
+| ✓ | ✗ | ✗ | **Allowed** (RBAC fallback) |
+| ✓ | ✓ | ✓ | **Denied** (deny wins) |
+| ✓ | ✗ | ✓ | **Denied** (deny wins) |
+| ✗ | ✓ | ✗ | **Allowed** (ABAC grants access) |
+| ✗ | ✗ | ✗ | **Denied** |
+| ✗ | ✓ | ✓ | **Denied** (deny wins) |
+
+## Control access to run inputs and outputs
+
+`runs:read` controls whether a user can see a run. `runs:read-inputs` and `runs:read-outputs` control whether the user can see the run's inputs and outputs. Message and trajectory views require both.
+
+Policies for these permissions use `resource_type: "project"` and evaluate the tags of each run's parent project. Use them to hide inputs, outputs, or both in sensitive projects while leaving other projects in the workspace unchanged. RBAC and ABAC combine for these permissions the same way they do for any other permission, as described in [How ABAC works with RBAC](#how-abac-works-with-rbac). For an example, refer to [Hide run inputs and outputs in sensitive projects](#6-hide-run-inputs-and-outputs-in-sensitive-projects).
+
+These permissions also accept root run metadata and root run owner conditions, which grant inputs and outputs only on the traces an allow policy matches. For the rules, refer to [Control trace access with root run metadata](#control-trace-access-with-root-run-metadata).
+
+## Control trace access with root run metadata
+
+A `root_run_metadata` condition limits which traces a user can read in a project, based on a key in each trace's root run metadata. Use it to hide some traces in a project, or to show users only the traces labeled for them, without moving traces into separate projects.
+
+A `root_run_metadata` condition is valid only in a condition group with `resource_type: "project"` and a `permission` of `runs:read`, `runs:read-inputs`, or `runs:read-outputs`. It accepts the following fields:
+
+- **`attribute_key`**: A top-level key in the root run metadata. Nested keys are not supported, so the key cannot contain `.`.
+- **`operator`**: `equals` only. The match is case sensitive.
+- **`attribute_value`**: The value to match, or the placeholder `${user.ls_user_id}`. The placeholder matches the `ls_user_id` of the user making the request. Retrieve this value from [`GET /auth/public`](/langsmith/smith-api/auth/get-public-auth-info). Use the response's `ls_user_id` field, which is distinct from `user_id` or a user object's `id`.
+
+Neither `attribute_key` nor `attribute_value` can contain a double quote or a backslash, and each is limited to 255 bytes. A value that starts with `${` must be exactly `${user.ls_user_id}`.
+
+A condition group can combine `root_run_metadata` conditions with `resource_tag_key` conditions. The tag conditions select the projects the group applies to, and the metadata conditions select the traces in those projects. All conditions in a group must match.
+
+Reads apply only the `runs:read` conditions. A `runs:read-inputs` or `runs:read-outputs` group with trace conditions grants that permission only when its conditions cover every trace the user can read. To show inputs and outputs for the traces an allow policy grants, give the policy `runs:read-inputs` and `runs:read-outputs` groups with the same conditions as its `runs:read` group. A narrower condition on an input or output group denies that permission in the whole project. So does a deny policy with trace conditions on an input or output permission alone.
+
+Conditions evaluate only the root run, so all runs in a trace are visible or hidden together. Set the metadata key and value on the root run before ingestion. Root run metadata is immutable after ingestion, so you cannot add or change it later to make a trace match a policy. For how to add metadata, refer to [Add metadata and tags to traces](/langsmith/add-metadata-tags).
+
+### Create a root run metadata policy in the UI
+
+<Note>
+The **Root-run metadata** option requires the **Project** resource type and the `runs:read`, `runs:read-inputs`, or `runs:read-outputs` permission. Root run metadata conditions must also be enabled for your organization. This option is not available in the self-hosted UI; on self-hosted installations, create root run metadata policies with the [API](#7-hide-traces-by-root-run-metadata) instead. On cloud, if the option is disabled after you select that resource type and permission, contact your LangChain representative.
+</Note>
+
+The following example creates a deny policy that hides traces whose root run has `source` set to `customer`.
+
+To create the policy:
+
+1. Open the policy editor, as in steps 1 and 2 of [Create an access policy in the UI](#create-an-access-policy-in-the-ui). Enter `Hide Customer Traces` for **Name** and set **Effect** to **Deny**.
+2. Click **Add rule**. Select **Project** for **Resource Type** and `runs:read` for **Permission**.
+3. Click **Add condition** and change the source from **Resource tag** to **Root-run metadata**.
+4. Enter `source` for **Metadata Key**. The operator is fixed to `equals`. Replace the prefilled `${user.ls_user_id}` in **Metadata Value** with `customer`.
+5. Click **Save condition**, then **Add rule**.
+6. Under **Roles**, add the workspace roles that should not see these traces. Click **Create policy**.
+
+This produces the [Hide traces by root run metadata](#7-hide-traces-by-root-run-metadata) example policy. Add resource tag conditions to the same rule to limit it to specific projects.
+
+To [show users only the traces labeled for them](#8-show-users-only-the-traces-labeled-for-them), use **Allow** instead. Set **Metadata Key** to `allowed_ls_user_id` and keep the prefilled `${user.ls_user_id}` for **Metadata Value**. Attach the policy to a role without `runs:read`. If the role has `runs:read`, its RBAC permission still grants access to other traces.
+
+### How metadata conditions combine with RBAC
+
+Metadata conditions follow the same precedence as other policies: deny policies apply first, then RBAC, then allow policies.
+
+- **Deny policies**: A deny policy with metadata conditions hides the matching traces instead of blocking the whole project. The user keeps access to the other traces in the project. When several deny policies apply, a trace that matches any of them is hidden.
+- **Allow policies**: An allow policy with metadata conditions grants `runs:read` on the matching traces only. When several allow policies apply, the user can read a trace that matches any of them.
+- **RBAC**: If the user's role grants `runs:read`, the user can read every trace that a deny policy does not hide, and allow policies have no effect. To limit a role to the traces an allow policy matches, remove `runs:read` from the role.
+
+Requests authenticated with a service key have no associated `ls_user_id`, so conditions using `${user.ls_user_id}` do not match. Requests authenticated with a personal access token (PAT) or a signed-in browser session have the user's `ls_user_id`. For details on PATs and service keys, refer to [API keys](/langsmith/create-account-api-key#api-keys).
+
+### Responses under metadata conditions
+
+When root run metadata or owner conditions limit `runs:read` in a project, LangSmith filters reads to the traces the user can see:
+
+- Run lists, trace lists, and run analytics omit hidden traces.
+- Requesting a hidden trace or one of its runs by ID returns `404 Not Found`. This includes downloading the trace and opening its messages or trajectory.
+- The project list omits run and feedback statistics for the project.
+- Creating public links for traces or threads and comparing experiments return `403 Forbidden`.
+
+#### Threads under trace conditions
+
+On LangSmith Cloud with SmithDB, the **Threads** tab lists threads with at least one trace you can read. The list returns thread IDs without previews, trace IDs, timestamps, or aggregate metrics. Opening a thread shows only the traces you can read, without their original turn numbers.
+
+When listing threads through the API, you can optionally narrow the results with `trace_filter`. The `filter`, `tree_filter`, `thread_filter`, and `sem_filter` parameters are not supported for conditioned thread lists.
+
+Thread statistics and whole-thread message and trajectory views remain unavailable. Messages and trajectories for individual visible traces still depend on your [input and output permissions](#control-access-to-run-inputs-and-outputs).
+
+The legacy query backend does not support filtered thread lists or details. On self-hosted LangSmith, chart 0.18.36 does not support them even with SmithDB. [Helm chart version 0.19.0-rc.39](https://github.com/langchain-ai/helm/releases/tag/langsmith-0.19.0-rc.39) or later supports them with SmithDB.
+
+## Control trace access by root run owner
+
+A `root_run_ls_user_id` condition matches the LangSmith user who sent the root run of each trace. Use it to let users read the traces they sent in a shared project, without labeling traces with metadata or moving them into separate projects.
+
+<Note>
+Root run owner conditions are available on LangSmith Cloud. No [self-hosted](/langsmith/self-hosted) Helm chart release supports them yet, and self-hosted installations reject policies that contain them.
+</Note>
+
+LangSmith records the owner when it ingests the root run, based on the credential that sent it:
+
+- **Personal access token (PAT)**: The owner is the user who created the token.
+- **OAuth sign-in**: The owner is the signed-in user. Coding agents that trace through [`langsmith auth login`](/langsmith/langsmith-cli#authenticate), such as [Claude Code](/langsmith/trace-claude-code#sign-in), use this sign-in.
+- **Service key**: The trace has no owner, and no `root_run_ls_user_id` condition matches it.
+
+Traces sent from a signed-in browser session also belong to the signed-in user.
+
+The owner comes from the credential, not from the trace's metadata, so clients do not need to add anything to their traces. For details on PATs and service keys, refer to [API keys](/langsmith/create-account-api-key#api-keys).
+
+A `root_run_ls_user_id` condition accepts the following fields:
+
+- **`attribute_key`**: An empty string.
+- **`operator`**: `equals` only.
+- **`attribute_value`**: The placeholder `${user.ls_user_id}`, or a specific LangSmith user ID. The placeholder matches the `ls_user_id` of the user making the request. Retrieve a user's ID from [`GET /auth/public`](/langsmith/smith-api/auth/get-public-auth-info), in the response's `ls_user_id` field.
+
+A `root_run_ls_user_id` condition has the following requirements:
+
+- **Allow policies only**: LangSmith rejects a deny policy that contains a `root_run_ls_user_id` condition.
+- **Scope**: The condition is valid only in a condition group with `resource_type: "project"` and a `permission` of `runs:read`, `runs:read-inputs`, or `runs:read-outputs`.
+- **Combined conditions**: A condition group can combine a `root_run_ls_user_id` condition with `resource_tag_key` and `root_run_metadata` conditions. All conditions in a group must match.
+
+Owner conditions combine with RBAC the same way as allow policies with metadata conditions, as described in [How metadata conditions combine with RBAC](#how-metadata-conditions-combine-with-rbac). Reads are filtered as described in [Responses under metadata conditions](#responses-under-metadata-conditions).
+
+### Show users only their own traces
+
+The following example gives a group of workspace members access to only the traces they send. It combines a custom workspace role that does not grant `runs:read` with an allow policy that grants `runs:read`, `runs:read-inputs`, and `runs:read-outputs` on the traces each user owns.
+
+Creating roles and policies requires `organization:access-control:manage`, which [Organization Admins](/langsmith/rbac#organization-admin) and [Organization Operators](/langsmith/rbac#organization-operator) hold.
+
+To set up own-trace access:
+
+1. [Create a custom role](/langsmith/rbac#create-a-custom-role) with **Workspace** scope. Include `workspaces:read` and `projects:read`. To let users send traces, also include `runs:create`, and `projects:create` if traces can create new projects. Do not include `runs:read`. If the role grants `runs:read`, its users can read every trace, and the allow policy has no effect.
+2. Open the policy editor, as in steps 1 and 2 of [Create an access policy in the UI](#create-an-access-policy-in-the-ui). Enter `Own Traces Only` for **Name** and set **Effect** to **Allow**.
+3. Click **Add rule**. Select **Project** for **Resource Type** and `runs:read` for **Permission**.
+4. Click **Add condition** and change the source from **Resource tag** to **Root-run owner**. Keep the prefilled `${user.ls_user_id}` in **LangSmith user ID**.
+5. Click **Save condition**, then **Add rule**.
+6. Repeat steps 3 through 5 for `runs:read-inputs` and for `runs:read-outputs`, so the policy has three rules with the same condition. Without these rules, users see their runs with inputs and outputs left out.
+7. Under **Roles**, add the role from step 1. Click **Create policy**. To attach the policy to a [user group](/langsmith/user-groups#access-policies) instead, refer to [Attach policies to user groups](#attach-policies-to-user-groups).
+8. [Assign the role](/langsmith/user-management#assign-a-role-to-a-user) to the users in the workspace.
+9. Have each user send traces with their own [personal access token](/langsmith/create-account-api-key#create-a-pat-or-service-key), or sign in with [`langsmith auth login`](/langsmith/langsmith-cli#authenticate).
+
+Each user can now read only the traces they sent, in every project in the workspace. Users whose role grants `runs:read`, such as Workspace Admins, still read all traces. This setup produces the [Show users only their own traces](#10-show-users-only-their-own-traces) example policy.
+
+To limit the policy to specific projects, add the same resource tag condition to all three rules, as in [Team traces in production projects](#9-team-traces-in-production-projects). Users with this role then see no traces in other projects.
+
+## Example scenarios
+
+### 1. Restrict annotators to their datasets
+
+Allow annotators to only access datasets tagged for their annotation group:
+
+```json
+{
+  "name": "Annotator Group A Access",
+  "effect": "allow",
+  "condition_groups": [{
+    "permission": "datasets:read",
+    "resource_type": "dataset",
+    "conditions": [{
+      "attribute_name": "resource_tag_key",
+      "attribute_key": "Annotation-Group",
+      "operator": "equals",
+      "attribute_value": "Group-A"
+    }]
+  }]
+}
+```
+
+### 2. Block sensitive data
+
+Deny access to datasets containing PII. Since deny policies override allow policies, this blocks access even for users with RBAC permissions:
+
+```json
+{
+  "name": "Block PII Datasets",
+  "effect": "deny",
+  "condition_groups": [{
+    "permission": "datasets:read",
+    "resource_type": "dataset",
+    "conditions": [{
+      "attribute_name": "resource_tag_key",
+      "attribute_key": "Contains-PII",
+      "operator": "equals",
+      "attribute_value": "true"
+    }]
+  }]
+}
+```
+
+### 3. Application-based access with wildcards
+
+Allow engineers to access projects for any application in the "chatbot" family using glob patterns:
+
+```json
+{
+  "name": "Chatbot Apps Access",
+  "effect": "allow",
+  "condition_groups": [{
+    "permission": "projects:read",
+    "resource_type": "project",
+    "conditions": [{
+      "attribute_name": "resource_tag_key",
+      "attribute_key": "Application",
+      "operator": "matches",
+      "attribute_value": "chatbot-*"
+    }]
+  }]
+}
+```
+
+### 4. Client and purpose isolation (AND logic)
+
+Grant access only if both conditions are met - dataset is for training AND belongs to a specific client:
+
+```json
+{
+  "name": "Client Training Data Access",
+  "effect": "allow",
+  "condition_groups": [{
+    "permission": "datasets:read",
+    "resource_type": "dataset",
+    "conditions": [
+      {
+        "attribute_name": "resource_tag_key",
+        "attribute_key": "Purpose",
+        "operator": "equals",
+        "attribute_value": "Training"
+      },
+      {
+        "attribute_name": "resource_tag_key",
+        "attribute_key": "Client",
+        "operator": "equals",
+        "attribute_value": "Acme-Corp"
+      }
+    ]
+  }]
+}
+```
+
+### 5. Client data plus resources without a `Client` tag using `_if_exists`
+
+Consultants do not have RBAC `datasets:read` permission, but this policy grants them access to datasets tagged `Client=Acme-Corp`, as well as datasets that do not have a `Client` tag at all. Datasets tagged with a different client (e.g., `Client=Other-Corp`) remain blocked:
+
+```json
+{
+  "name": "Acme Consultant Access",
+  "effect": "allow",
+  "condition_groups": [{
+    "permission": "datasets:read",
+    "resource_type": "dataset",
+    "conditions": [{
+      "attribute_name": "resource_tag_key",
+      "attribute_key": "Client",
+      "operator": "equals_if_exists",
+      "attribute_value": "Acme-Corp"
+    }]
+  }]
+}
+```
+
+### 6. Hide run inputs and outputs in sensitive projects
+
+Let users keep browsing runs in projects that contain PII, but hide the runs' inputs and outputs. Each permission gets its own condition group, and the groups are evaluated with OR logic. Users still need `runs:read` to see the runs:
+
+```json
+{
+  "name": "Hide PII Run Payloads",
+  "effect": "deny",
+  "condition_groups": [
+    {
+      "permission": "runs:read-inputs",
+      "resource_type": "project",
+      "conditions": [{
+        "attribute_name": "resource_tag_key",
+        "attribute_key": "Contains-PII",
+        "operator": "equals",
+        "attribute_value": "true"
+      }]
+    },
+    {
+      "permission": "runs:read-outputs",
+      "resource_type": "project",
+      "conditions": [{
+        "attribute_name": "resource_tag_key",
+        "attribute_key": "Contains-PII",
+        "operator": "equals",
+        "attribute_value": "true"
+      }]
+    }
+  ]
+}
+```
+
+### 7. Hide traces by root run metadata
+
+Hide traces whose root run has `source` set to `customer`, in every project. Users whose role grants `runs:read` still see all other traces:
+
+```json
+{
+  "name": "Hide Customer Traces",
+  "effect": "deny",
+  "condition_groups": [{
+    "permission": "runs:read",
+    "resource_type": "project",
+    "conditions": [{
+      "attribute_name": "root_run_metadata",
+      "attribute_key": "source",
+      "operator": "equals",
+      "attribute_value": "customer"
+    }]
+  }]
+}
+```
+
+### 8. Show users only the traces labeled for them
+
+Show each user only the traces whose root run has `allowed_ls_user_id` set to that user's LangSmith user ID. Attach this policy to a role that does not grant `runs:read`, because RBAC permissions take precedence over allow policies:
+
+```json
+{
+  "name": "Traces Labeled for the Caller",
+  "effect": "allow",
+  "condition_groups": [{
+    "permission": "runs:read",
+    "resource_type": "project",
+    "conditions": [{
+      "attribute_name": "root_run_metadata",
+      "attribute_key": "allowed_ls_user_id",
+      "operator": "equals",
+      "attribute_value": "${user.ls_user_id}"
+    }]
+  }]
+}
+```
+
+### 9. Team traces in production projects
+
+Grant access to traces whose root run has `team` set to `payments`, only in projects tagged `Environment=prod`. The tag condition selects the projects, and the metadata condition selects the traces in them:
+
+```json
+{
+  "name": "Payments Traces in Prod",
+  "effect": "allow",
+  "condition_groups": [{
+    "permission": "runs:read",
+    "resource_type": "project",
+    "conditions": [
+      {
+        "attribute_name": "resource_tag_key",
+        "attribute_key": "Environment",
+        "operator": "equals",
+        "attribute_value": "prod"
+      },
+      {
+        "attribute_name": "root_run_metadata",
+        "attribute_key": "team",
+        "operator": "equals",
+        "attribute_value": "payments"
+      }
+    ]
+  }]
+}
+```
+
+### 10. Show users only their own traces
+
+Show each user only the traces they sent with their own personal access token or `langsmith auth login` sign-in. Attach this policy to a role that does not grant `runs:read`, because RBAC permissions take precedence over allow policies. The input and output groups use the same condition as the `runs:read` group, so users see full inputs and outputs for their own traces. Traces sent with a service key have no owner, so this policy matches none of them:
+
+```json
+{
+  "name": "Own Traces Only",
+  "effect": "allow",
+  "condition_groups": [
+    {
+      "permission": "runs:read",
+      "resource_type": "project",
+      "conditions": [{
+        "attribute_name": "root_run_ls_user_id",
+        "attribute_key": "",
+        "operator": "equals",
+        "attribute_value": "${user.ls_user_id}"
+      }]
+    },
+    {
+      "permission": "runs:read-inputs",
+      "resource_type": "project",
+      "conditions": [{
+        "attribute_name": "root_run_ls_user_id",
+        "attribute_key": "",
+        "operator": "equals",
+        "attribute_value": "${user.ls_user_id}"
+      }]
+    },
+    {
+      "permission": "runs:read-outputs",
+      "resource_type": "project",
+      "conditions": [{
+        "attribute_name": "root_run_ls_user_id",
+        "attribute_key": "",
+        "operator": "equals",
+        "attribute_value": "${user.ls_user_id}"
+      }]
+    }
+  ]
+}
+```
+
+## Tag resources at creation time
+
+When ABAC policies are active, resources are access-controlled based on their tags. To make sure a resource is protected as soon as it is created, you can supply tags directly in the creation request using the `tag_value_ids` parameter.
+
+This is supported on project, dataset, and prompt creation endpoints (including fork and clone operations). Tags are applied atomically in the same database transaction as resource creation.
+
+For full details and examples, see [Tag a resource at creation time](/langsmith/set-up-resource-tags#tag-a-resource-at-creation-time) in the resource tags guide.
+
+<Note>
+If you rely on the LangSmith SDK to auto-create tracing projects during trace ingestion, the `tag_value_ids` parameter is not available on that auto-create path. To ensure ABAC policies apply from the start, pre-create the project via `POST /api/v1/sessions` with the desired `tag_value_ids` before starting your trace session.
+</Note>
+
+## Troubleshooting
+
+### Access is unexpectedly denied
+
+- Check if a deny policy is matching (deny always takes precedence)
+- Check if the user has RBAC permissions or a matching allow policy
+- Verify the resource has the expected tag and value
+- Deny policies with `_if_exists` operators block resources missing that tag key
+- For case-sensitive operators (`equals`, `not_equals`), check for case mismatches
+- With multiple conditions in a group, all must match (AND logic)
+
+### Access is unexpectedly granted
+
+- Review RBAC permissions (users may have access via their role)
+- Check if an allow policy is too broad (e.g., using wildcards)
+- `_if_exists` operators match resources missing that tag key
+
+### Run inputs or outputs are missing
+
+- Check that the user's role grants `runs:read-inputs` and `runs:read-outputs`, or that an allow policy grants them for the run's project
+- Check for a deny policy on `runs:read-inputs` or `runs:read-outputs` that matches the project's tags
+- If an allow policy grants them with `root_run_metadata` or `root_run_ls_user_id` conditions, check that those conditions match the conditions of the policy's `runs:read` rule
+- Message and trajectory views return `403 Forbidden` unless both permissions are granted
+
+### Traces are missing or return `404 Not Found`
+
+- Check for a deny policy with a `root_run_metadata` condition that matches the trace's root run metadata
+- If the user's access comes from an allow policy with `root_run_metadata` conditions, check that the root run has the metadata key and the exact value, including case
+- Conditions match top-level keys on the root run only, not metadata on child runs
+- For access through a `root_run_ls_user_id` condition, check that the user sent the trace with their own PAT or `langsmith auth login` sign-in
+- Traces sent with a service key have no owner and never match a `root_run_ls_user_id` condition
+
+### Threads or thread details are missing
+
+If a root run condition limits `runs:read`, the **Threads** tab lists only threads that contain a trace you can read, and opening a thread shows only those traces. For the supported deployments, filters, and views, see [Threads under trace conditions](#threads-under-trace-conditions).
+
+### Public sharing or experiment comparison returns `403 Forbidden`
+
+Creating public links for traces or threads and comparing experiments are unavailable in a project where root run conditions limit `runs:read`. See [Responses under metadata conditions](#responses-under-metadata-conditions).
+
+### Policy does not take effect
+
+- Confirm the policy is attached to the correct role
+- Verify the user has that role in the workspace
+- Check that `resource_type` and `permission` match the resource being accessed
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/abac.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
