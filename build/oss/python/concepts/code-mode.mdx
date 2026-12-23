@@ -1,0 +1,96 @@
+---
+title: When to use code mode in Deep Agents
+sidebarTitle: Code mode
+description: Decide when an interpreter helps a deep agent and when direct tool calls or a shell are enough
+---
+
+Code mode is a common name for letting a model write a script that calls its tools, instead of calling each tool in a separate step. In Deep Agents, [interpreters](/oss/python/deepagents/interpreters) provide it: the agent writes JavaScript, runs it with one `eval` tool call, and gets back only what the script returns. This guide helps you decide whether your agent needs one.
+
+An interpreter saves model calls and context only when one script does work that would otherwise take several model turns. Two kinds of work fit:
+
+- **Steps that depend on each other**: The script loops, branches, or passes one result into the next call.
+- **Large results**: The script filters or summarizes data before it reaches the model.
+
+When neither applies, a direct tool call does the same work with less overhead.
+
+## Choose by agent type
+
+| Your agent | Recommendation |
+| --- | --- |
+| Has no shell and works across many files or records | [Add an interpreter](#agents-without-a-shell) |
+| Has a shell | [Keep core tools direct, and offer an interpreter as an option](#agents-with-a-shell) |
+| Has many integration tools | [Use tool search for the tool list, and an interpreter for large results](#agents-with-many-integration-tools) |
+| Makes a few independent tool calls | [Use direct tool calls](#agents-that-make-a-few-independent-calls) |
+
+### Agents without a shell
+
+Only a [backend](/oss/python/deepagents/backends) that runs shell commands, such as a [sandbox](/oss/python/deepagents/sandboxes) or the local shell backend, gives an agent the `execute` tool. Without one, a script is the only way to chain steps in one model call. An interpreter helps most here. Reading many files, joining records, or totaling values takes one script instead of one tool call per item.
+
+Set [`fs`](/oss/python/deepagents/interpreters#files-fs) so the script reads and writes the agent's files directly, and add the tools the script needs to the [programmatic tool calling (PTC)](/oss/python/deepagents/interpreters#programmatic-tool-calling-ptc) allowlist.
+
+`fs` calls the backend directly, so [permissions](/oss/python/deepagents/permissions) and approvals do not apply to it.
+
+
+
+
+### Agents with a shell
+
+A shell command already chains steps and trims output, for example with a pipe or a short script. An agent that has the `execute` tool gains little from an interpreter for coding work.
+
+Use a hybrid setup when the agent also calls integration tools or orchestrates [subagents](/oss/python/deepagents/dynamic-subagents). Keep core file and shell tools as direct tool calls, and defer rarer integration tools instead of binding all of them up front. Do not remove direct file and shell tools to route every action through scripts. Wrapping a single shell call in a script adds tokens and latency without removing a model turn.
+
+### Agents with many integration tools
+
+Many tools cause two separate problems, and each has its own fix:
+
+- **Large or user-specific tool lists**: [Tool search](/oss/python/langchain/middleware/built-in#tool-search) lets the model discover tools on demand instead of sending every tool schema up front. With `loading="dispatch"` or `loading=None`, the tool list stays fixed after a search, which helps preserve prompt caching. The default `loading="bind"` adds discovered tools to later model calls and changes the prefix. The interpreter also writes every `ptc` tool signature into the system prompt unless the tool is marked `defer_loading` or passed to the `CodeInterpreterMiddleware` parameter `deferred_tools`. To run deferred tools from scripts without adding their schemas up front, mark them with `defer_loading` and place `CodeInterpreterMiddleware` before `ToolSearchMiddleware(loading=None)`.
+
+
+
+
+- **Large tool results**: A script calls the tool and returns only the fields the model needs. Large payloads stay out of the conversation context.
+
+<Note>
+    The `CodeInterpreterMiddleware` parameter `deferred_tools` requires `langchain-quickjs>=0.4.1`.
+</Note>
+
+
+For a small lookup, call the tool directly. A script adds tokens without saving a model turn.
+
+### Agents that make a few independent calls
+
+A model can return several tool calls in one reply, and they run in the same step. An interpreter adds nothing for a handful of calls that do not depend on each other. For the same call across hundreds of items, use a script: a loop covers every item, and a model asked to issue that many calls tends to cover only some.
+
+## Set expectations
+
+An interpreter mainly changes what a task costs:
+
+- **Separate schema savings from script savings**: Pairing an interpreter with tool search often lowers cost through smaller tool schemas and higher prompt cache hit rates. Measure those gains separately from script execution before adding an interpreter for cost alone.
+- **Expect fewer model calls on the right workload**: Long chains of dependent steps and large intermediate results are where a script replaces several turns.
+- **Do not assume higher task success**: Measure it instead.
+- **Do not count small batches as a benefit**: Parallel tool calls already cover a few independent calls.
+
+Compare cost, latency, and task success with and without the interpreter on your own tasks before you rely on it.
+
+## Set up an interpreter safely
+
+- **Approvals**: A tool called from a script does not go through human-in-the-loop approval. Keep tools that need approval out of the PTC allowlist. For more information, see [Enable PTC](/oss/python/deepagents/interpreters#enable-ptc).
+- **Allowlist**: Every tool in the allowlist is a capability that a script can use without a model turn in between. Expose only the tools the script needs. For more information, see [Security](/oss/python/deepagents/interpreters#security).
+- **Result size**: The interpreter truncates what a script returns to the model. For the limit and how to change it, see [Configuration](/oss/python/deepagents/interpreters#configuration).
+
+## See also
+
+- [Interpreters](/oss/python/deepagents/interpreters)
+- [Sandboxes](/oss/python/deepagents/sandboxes)
+- [Dynamic subagents](/oss/python/deepagents/dynamic-subagents)
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/oss/concepts/code-mode.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
