@@ -1,0 +1,152 @@
+---
+title: Spend policies
+description: Set cost limits on LLM usage across your organization and prevent runaway spend before it reaches providers.
+---
+
+import LLMGatewayBetaNote from '/snippets/python/langsmith/llm-gateway-beta-note.mdx';
+
+<LLMGatewayBetaNote />
+
+A spend policy caps costs for an organization, user group, workspace, user, or API key. The cap applies over a recurring window or a [custom period](#custom-periods). The [LLM Gateway](/langsmith/llm-gateway) can return a `402` response that names the blocking spend policies:
+
+```json
+{"type":"error","error":{"message":"request blocked by gateway policies: <POLICY_NAME>"}}
+```
+
+If a spend policy blocks a request, check both recorded usage and the configured dates. Either a cap was reached, or no applicable custom period is open. A closed period can block requests even when recorded spend is zero.
+
+The gateway records a request's cost after the request completes. The request that crosses the cap still succeeds, and only later requests are blocked, so spend for a window can exceed the cap. Requests sent close together can all pass before the first one is recorded, so the overshoot can be larger than one request.
+
+The blocked request is traced to LangSmith with the policy violation recorded as metadata, so you can see what was blocked and why. The violation also surfaces as an issue in [LangSmith Engine](/langsmith/llm-gateway-traces#triage-policy-violations).
+
+Requests billed to a [Claude subscription](/langsmith/llm-gateway-coding-agents#use-claude-subscription-oauth) do not count toward spend caps by default. To count them, see [Count Anthropic OAuth spend](#count-anthropic-oauth-spend).
+
+## Policy dimensions
+
+Spend policies are evaluated from broadest to most specific. All matching policies are checked, and if any one returns a block, the request is rejected. You can set a policy as a default (applying a blanket spend cap to all user groups, workspaces, users, or API keys) or as a granular policy (individual limits or limits on a group of entities).
+
+| Scope | What it caps | Example |
+| --- | --- | --- |
+| **Organization** | Total spend across all workspaces in the org | "The entire org cannot spend more than $10,000/month on LLM calls" |
+| **User group** | Combined spend by members of a user group, shared across members rather than a separate budget per member | Members share the group's spend cap |
+| **Workspace** | Total spend within a single workspace or group of workspaces | "The workspaces related to R&D cannot spend more than $2,000/month" |
+| **User** | Spend by a single user or group of users (resolved from the API key's identity) | "No individual developer can spend more than $50/day" |
+| **API key** | Spend by a single API key or group of API keys (maps to a service or agent) | "The customer support agent keys cannot spend more than $500/month cumulatively" |
+
+### Conflict resolution
+
+The gateway assesses the broadest scope first. A narrower scope can only tighten a limit set at a broader scope, never loosen it. For example, if an org-level policy caps spend at \$10,000/month and a workspace-level policy caps at \$15,000/month, the \$10,000 org cap still applies. If a caller belongs to multiple user groups, every matching group cap applies alongside organization and other applicable caps.
+
+### Defaults vs. granular policies
+
+Spend policies have two aspects:
+
+1. **Sums across a dimension:** the total cap for that scope. Example: "This workspace's total spend cannot exceed $5,000/month."
+2. **Defaults for each member of a dimension:** a base limit that applies to every user group, workspace, API key, or user within a scope unless overridden. A user group default gives each group its own shared budget. Example: "Each API key in this workspace gets a $200/month default cap." The gateway creates a child policy for each member the first time that member sends a request, and the child tracks that member's spend against the default. To give one member a different limit, create a policy for that member. It replaces the default for that member and can set a higher or lower limit, but it does not lift a cap set at a broader scope.
+
+## Provider-specific limits
+
+Each limit in a spend policy has a **Model provider** selection that decides which requests count toward it:
+
+- **All** (default): Counts requests to every provider, including hosted models paid with [Gateway Credits](/langsmith/llm-gateway-credits). Claude subscription requests count only when [Anthropic OAuth spend tracking](#count-anthropic-oauth-spend) is on.
+- **A specific provider**: Counts only requests to that provider that use your workspace's own provider key (BYOK). Gateway Credits and Claude subscription requests never count toward a provider-specific limit.
+
+To check which credential paid for a request, see the `gateway.credential_source` attribute in [LLM Gateway traces](/langsmith/llm-gateway-traces). In the policy form, each limit targets **All** or one provider. Through the API, one limit can list several providers that share a single cap. See [Configure limits through the API](#configure-limits-through-the-api).
+
+## Time window period
+
+Spend accumulates against the cap within its time window. For recurring limits, the spend counted toward the cap resets at the start of each new window:
+
+| Period | Resets | Use case |
+| --- | --- | --- |
+| **Monthly** | First of each month | Budget alignment, overall cost control |
+| **Weekly** | Midnight UTC on the Monday of each week | Weekly budgeting |
+| **Daily** | Midnight UTC | Prevent single-day cost spikes (for example, a coding agent in a retry loop overnight) |
+| **Hourly** | Top of each hour | Catch runaway agents quickly |
+
+<Tip>
+You can apply multiple recurring limits to the same scope. For example, a workspace can have both a \$5,000/month cap and a \$500/day cap. Neither cap keeps requests flowing during a gap between applicable [custom periods](#custom-periods).
+</Tip>
+
+### Custom periods
+
+A custom period caps spend between fixed dates, such as the start and end of a semester. In the policy form, both dates are inclusive and use UTC. Each period can span up to three years and has its own cap.
+
+Within each policy, the gateway groups custom periods by [provider selection](#provider-specific-limits): **All** limits form one group, and limits for the same provider or set of providers form another. To admit a new request, every group that applies to the request and has custom periods must have at least one open period. An open period in one policy does not cover a gap in another. A gap blocks new requests even if a recurring limit still has budget. The gateway enforces every open period and any applicable recurring caps independently.
+
+For example, if your **All** limits have custom periods and none is open, the gateway blocks an OpenAI BYOK request even when an OpenAI period is open.
+
+Closing a period does not interrupt requests already in progress. The gateway counts each request's cost against every applicable custom period open when the request completes, not when it starts. If no applicable custom period is open at completion, none counts that cost. Overlapping periods do not combine into a larger budget.
+
+## Create a spend policy
+
+<Warning>
+Creating and managing policies requires `organization:gateway:manage` permission. Organization Admins and Organization Operators have it by default. For what each organization role can do, see [Organization roles](/langsmith/rbac#organization-roles). Selecting a user group also requires `organization:user-groups:read`; see [User Groups](/langsmith/user-groups) for availability and setup.
+</Warning>
+
+The **Custom period…** option is available on LangSmith Cloud. On self-hosted deployments, it appears only when the deployed gateway supports custom periods.
+
+To create a spend policy:
+
+1. Go to **LLM Gateway** > **Policies**.
+1. Click **+ Policy**.
+1. Under **Policy type**, select **Spend limit**.
+1. Define a **Scope** and the subjects the policy applies to.
+1. (Optional) For a default limit, select **Separate limits by custom header** and enter a header name, such as `Customer-Id`, to give each subject and header-value pair its own limit. Requests send the header as `X-Gateway-Customer-Id`. For more information, see [Separate a default limit by header](/langsmith/llm-gateway-header-policies#separate-a-default-limit-by-header).
+1. Set the **Spend limit** in USD and select a **Period**. For a fixed date range, select **Custom period…**, choose the start and end dates, and click **Apply**.
+1. Set **Model provider**. Keep **All** (the default) to count requests to every provider, or select a provider to count only BYOK requests to that provider. For more information, see [Provider-specific limits](#provider-specific-limits).
+1. (Optional) Click **Add additional limit** to set another cap in the same policy. Each limit has its own period and model provider selection.
+1. (Optional) For usage-billed Claude subscriptions, [enable Anthropic OAuth spend tracking](#count-anthropic-oauth-spend).
+1. Click **Create policy**.
+
+Policies take effect immediately. The gateway evaluates them on every incoming request with sub-second enforcement latency. When you create a new policy in the policy form with a past start date, it does not count spend from before the policy was created.
+
+A policy supports up to 12 limits. For the same provider selection, add at most one limit per recurring period or exact custom date range. If you set an **All** cap for a recurring period, the provider-specific caps for that period must add up to no more than the **All** cap. For custom limits, the gateway can reject a policy if the combined provider-specific caps exceed an **All** cap, even when the date ranges differ.
+
+To extend a schedule, edit the existing policy, keep its current limits, and click **Add additional limit**. Creating a policy with the same matching criteria can replace the existing configuration. For uninterrupted access, use the same **Model provider** selection and start the next period on the day after the current period ends.
+
+<Tip>
+A spend policy can also use a custom request header to give each end customer, tenant, or cost center an independent cap without issuing a separate API key for each. For more information, see [Header-based policies](/langsmith/llm-gateway-header-policies).
+</Tip>
+
+### Configure limits through the API
+
+Use [Create a gateway policy](/langsmith/smith-api/gateway-policies/create-a-gateway-policy) or [Update a gateway policy](/langsmith/smith-api/gateway-policies/update-a-gateway-policy). Use `config.version` `2` for a new config without provider selections. Use `3` if any limit has a nonempty `providers` list, and keep `3` when editing an existing version `3` config.
+
+To scope a limit to specific providers, set `providers` on that entry in `config.limits`. Use provider IDs such as `openai`, not display names. All providers in a list share one cap. For an **All** limit, omit `providers`.
+
+Put all limits in `config.limits`. If converting a single-limit config, move `window` and `limit_usd` into a limit entry rather than keeping them directly under `config`. For each custom limit, set `window` to `custom` and provide `limit_usd`, `start_time` (inclusive), and `end_time` (exclusive). Both timestamps must be RFC 3339 instants on UTC hour boundaries, and the end must be after the start. To include the entire last date shown in the form, set `end_time` to midnight UTC at the start of the following day.
+
+## Count Anthropic OAuth spend
+
+By default, the gateway excludes requests billed to a [Claude subscription](/langsmith/llm-gateway-coding-agents#use-claude-subscription-oauth) from spend policy checks, including custom period date checks, and from the **Usage** tab. For a usage-billed subscription, open the spend policy form and turn on **Count Anthropic OAuth spend** under **Advanced** > **Subscription settings**. Leave it off for flat-rate subscriptions.
+
+<Note>
+If any spend policy matches the request and has this setting on, the gateway enforces all applicable **All** limits, including their custom periods. This includes **All** limits on policies with the setting off. Provider-specific limits, including Anthropic limits, never count Claude subscription requests. To cap subscription spend, use an **All** limit.
+</Note>
+
+When an **All** limit counts the subscription request, the cost also appears in **Usage**. Anthropic still bills the subscription.
+
+## View spend
+
+On the **Policies** tab, check the **Model provider** column to verify the provider selection for each spend limit. The **Usage** column shows spend in dollars and as a percentage of each cap. Select the column header to sort policies by percentage of the cap used. To list only spend limits, filter the table by type.
+
+The table hides [child policies](#defaults-vs-granular-policies) with no spend in the current window. To reveal them, select **Show _N_ unused child policies**.
+
+To analyze spend over time by user, API key, model, or request header, use the **Usage** tab. For more information, see [Monitor LLM Gateway activity](/langsmith/llm-gateway-monitoring).
+
+## See also
+
+- [Header-based policies](/langsmith/llm-gateway-header-policies): split a cap by a custom request header so each header value gets its own limit.
+- [Data policies](/langsmith/llm-gateway-data-policy): add data policies alongside cost controls.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/llm-gateway-spend-policies.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
