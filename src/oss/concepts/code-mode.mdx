@@ -40,18 +40,18 @@ Add the tools the script needs, including the built-in filesystem tools, to the 
 
 A shell command already chains steps and trims output, for example with a pipe or a short script. An agent that has the `execute` tool gains little from an interpreter for coding work.
 
-Use a hybrid setup when the agent also calls integration tools or orchestrates [subagents](/oss/deepagents/dynamic-subagents). Keep core file and shell tools as direct tool calls, and expose rarer tools through tool search and the interpreter. Do not remove direct file and shell tools to route every action through scripts. Wrapping a single shell call in a script adds tokens and latency without removing a model turn.
+Use a hybrid setup when the agent also calls integration tools or orchestrates [subagents](/oss/deepagents/dynamic-subagents). Keep core file and shell tools as direct tool calls, and defer rarer integration tools instead of binding all of them up front. Do not remove direct file and shell tools to route every action through scripts. Wrapping a single shell call in a script adds tokens and latency without removing a model turn.
 
 ### Agents with many integration tools
 
 Many tools cause two separate problems, and each has its own fix:
 
 :::python
-- **Large or user-specific tool lists**: [Tool search](/oss/langchain/middleware/built-in#tool-search) lets the model discover tools on demand instead of sending every tool schema on every call. Moving rare and per-user schemas off the direct tool list shrinks the initial prompt. It also keeps the static prompt prefix uniform across users, which improves prompt cache hit rates. The model can call a discovered tool directly or from a script.
+- **Large or user-specific tool lists**: [Tool search](/oss/langchain/middleware/built-in#tool-search) lets the model discover tools on demand instead of sending every tool schema up front. With `loading="dispatch"` or `loading=None`, the tool list stays fixed after a search, which helps preserve prompt caching. The default `loading="bind"` adds discovered tools to later model calls and changes the prefix. The interpreter also writes every `ptc` tool signature into the system prompt unless the tool is marked `defer_loading` or listed in `deferred_tools`. To run deferred tools from scripts without adding their schemas up front, mark them with `defer_loading` and place `CodeInterpreterMiddleware` before `ToolSearchMiddleware(loading=None)`.
 :::
 
 :::js
-- **Large or user-specific tool lists**: [Provider tool search](/oss/langchain/middleware/built-in#provider-tool-search) defers tool schemas until the model looks for them. Moving rare and per-user schemas off the direct tool list shrinks the initial prompt. It also keeps the static prompt prefix uniform across users, which improves prompt cache hit rates.
+- **Large or user-specific tool lists**: [Provider tool search](/oss/langchain/middleware/built-in#provider-tool-search) defers direct tool schemas until the model looks for them. Moving rare and per-user schemas off the direct tool list shrinks the initial prompt and keeps the static prefix uniform across users. Keep rare and per-user tools out of `ptc` to keep those savings. The JavaScript interpreter renders every `ptc` tool into the system prompt with no deferral option, and provider tool search does not remove them.
 :::
 
 - **Large tool results**: A script calls the tool and returns only the fields the model needs. Large payloads stay out of the conversation context.
