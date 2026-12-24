@@ -86,6 +86,7 @@ HTTP traffic, connection pools, and ingestion counts from the LangSmith API and 
 | `self_hosted_langsmith_pg_pool_idle` | Gauge | Idle connections in the service's PostgreSQL connection pool. |
 | `self_hosted_langsmith_pg_pool_used` | Gauge | Used connections in the service's PostgreSQL connection pool. |
 | `self_hosted_langsmith_runs_batch_count` | Histogram | Runs processed per ingestion batch. |
+| `self_hosted_langsmith_ingest_request_decompressed_bytes_total` | Counter | Trace ingestion request body bytes read after decompression. |
 | `self_hosted_langsmith_upserted_feedbacks` | Counter | Total count of upserted feedback. |
 | `self_hosted_langsmith_upserted_runs` | Counter | Total count of upserted runs. |
 
