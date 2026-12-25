@@ -1,0 +1,202 @@
+---
+title: Sandbox download links
+sidebarTitle: Download links
+description: Share a single file from a sandbox as a link that needs no LangSmith credential.
+---
+
+import SandboxSdkVersionNote from '/snippets/python/langsmith/sandbox-sdk-version-note.mdx';
+
+A download link hands one sandbox file to something that cannot carry a LangSmith credential: a browser tab, an `<a href>` in an email, a webhook consumer, or a third-party service that fetches a URL you give it.
+
+The link carries its own token. Reading a file with the SDK's `read()` needs a workspace API key on every request; a download link needs nothing beyond the URL itself.
+
+<SandboxSdkVersionNote />
+
+## Quick start
+
+```python
+from langsmith.sandbox import Sandboxes
+
+sandboxes = Sandboxes()
+
+sb = sandboxes.create_sandbox()
+sb.write("/tmp/report.csv", "a,b\n1,2\n")
+
+link = sb.generate_download_url("/tmp/report.csv", expires_in_seconds=3600)
+print(link.download_url)
+```
+
+Anyone with the URL can fetch the file without a LangSmith credential:
+
+```bash
+curl -LO "<download_url>"
+```
+
+Keep the sandbox until recipients finish downloading. Then call `sb.delete()` to clean up. The `sandboxes.sandbox()` context manager deletes the sandbox when the block exits, after which new requests to LangSmith cannot fetch the file.
+
+## What a link is pinned to
+
+On LangSmith Cloud, generating a new link copies the file into storage. Finish writing the file before generating the link. The file must be no larger than 512 MiB.
+
+The link serves that immutable copy, even if you overwrite or delete the source file. To share updated contents, finish writing the update and generate a new link for the same path. Generating a new link does not invalidate the old one.
+
+Links use the sandbox service domain, not the LangSmith API host. Downloaded content is separate from your LangSmith session.
+
+### Legacy signed links and self-hosted deployments
+
+When a fetch reaches LangSmith, an existing signed link reads the live file at the original path and wakes a stopped sandbox. Generating a signed link does not wake it. Avoid changing or deleting the file while recipients still need the link. To share an update through a signed link, write to a new path and generate a link for that path.
+
+Self-hosted deployments without download copy storage use signed links when download links are configured.
+
+## Create a link
+
+<CodeGroup>
+
+```python Python
+# No time-based expiry
+link = sb.generate_download_url("/app/report.csv")
+
+# Expires in an hour
+link = sb.generate_download_url("/app/report.csv", expires_in_seconds=3600)
+
+# Rendered in the browser instead of downloaded
+link = sb.generate_download_url(
+    "/app/page.html",
+    content_type="text/html",
+    content_disposition="inline",
+)
+
+print(link.download_url)
+print(link.expires_at)  # None when no expiry is set
+```
+
+```ts TypeScript
+// No time-based expiry
+let link = await sandbox.generateDownloadURL("/app/report.csv");
+
+// Expires in an hour
+link = await sandbox.generateDownloadURL("/app/report.csv", {
+  expiresInSeconds: 3600,
+});
+
+// Rendered in the browser instead of downloaded
+link = await sandbox.generateDownloadURL("/app/page.html", {
+  contentType: "text/html",
+  contentDisposition: "inline",
+});
+
+console.log(link.download_url);
+console.log(link.expires_at); // null when no expiry is set
+```
+
+</CodeGroup>
+
+Call it on `sandboxes` instead of a sandbox instance to mint a link by sandbox name:
+
+<CodeGroup>
+
+```python Python
+link = sandboxes.generate_download_url("my-sandbox", "/app/report.csv")
+```
+
+```ts TypeScript
+const link = await sandboxes.generateDownloadURL("my-sandbox", "/app/report.csv");
+```
+
+</CodeGroup>
+
+### Options
+
+| Option | Default | Effect |
+|--------|---------|--------|
+| `expires_in_seconds` | No time-based expiry | Seconds from when LangSmith stores the copy (or generates a legacy signed link) |
+| `content_type` | `application/octet-stream` | `Content-Type` the link responds with |
+| `content_disposition` | `attachment` | `attachment` prompts a download; `inline` lets the browser display supported content types |
+| `csp_sandbox_flags` (REST only) | Omitted, for the most restrictive policy | Relaxes specific restrictions in the response’s Content Security Policy sandbox. For example, `["allow-same-origin"]` lets the document use its download origin. |
+
+## Create a link from the CLI
+
+```bash
+langsmith sandbox generate-download-url my-sandbox --path /app/report.csv
+```
+
+```bash
+langsmith sandbox generate-download-url my-sandbox \
+  --path /app/page.html \
+  --expires-in-seconds 3600 \
+  --content-type text/html \
+  --content-disposition inline
+```
+
+## Create a link via the REST API
+
+```bash
+curl -X POST \
+  "$LANGSMITH_ENDPOINT/api/v2/sandboxes/boxes/{sandbox_name}/download-url" \
+  -H "x-api-key: $LANGSMITH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"path": "/app/report.csv", "expires_in_seconds": 3600}'
+```
+
+Example `200` response for a stored copy. Treat the `token` as opaque:
+
+```json
+{
+  "download_url": "https://a-k3j5h2g7f6d4s.smithbox.dev/Xy3_Kp9QzL2mN8aB",
+  "token": "Xy3_Kp9QzL2mN8aB",
+  "expires_at": "2026-04-08T15:30:00Z"
+}
+```
+
+`expires_at` is `null` when `expires_in_seconds` was omitted.
+
+Minting a link requires the `sandboxes:exec` permission, the same access a credentialed download needs. See [Sandbox permissions](/langsmith/sandbox-permissions).
+
+## Fetch a link
+
+Use `GET` to download the file or `HEAD` to check the response headers. The link supports `Range` for partial downloads, `If-Range`, and `If-None-Match`. You do not need an API key, query string, or request body.
+
+Generating a link to a stored copy wakes a stopped sandbox to read the source file. Fetching the copy does not wake the sandbox.
+
+## Security considerations
+
+<Warning>
+A download link is a bearer credential embedded in a URL. Anyone who obtains it can read the file while the link is valid. Treat a link like a password: send it over a channel you trust, and set a short `expires_in_seconds` at creation for sensitive files.
+</Warning>
+
+- **No per-link revocation.** Deleting the API key or removing its `sandboxes:exec` permission does not invalidate links it already generated. Deleting the source file does not invalidate a link to a stored copy.
+- **Sandbox deletion invalidates links.** Once sandbox deletion completes, new requests to LangSmith cannot fetch its downloads. Browsers and shared caches can still serve cached responses. Neither expiry nor deletion recalls downloaded copies. Link expiry controls access, not when stored bytes are deleted.
+- **Response isolation.** LangSmith does not forward cookies or other arbitrary guest headers. Download responses use `X-Content-Type-Options: nosniff`. By default, download responses include a Content Security Policy with the `sandbox` directive, regardless of disposition. Stored copies from the same sandbox share a download origin. If you set `allow-same-origin` in `csp_sandbox_flags`, use separate sandboxes for files that must not share browser storage.
+
+## Download links vs other file access
+
+| | Download links | `read()` | [Service URLs](/langsmith/sandbox-service-urls) |
+|---|---|---|---|
+| **Credential needed** | None | Workspace API key | Service token or browser cookie |
+| **Scope** | One stored file copy (one live path for signed links) | Any file | Any HTTP service in the sandbox |
+| **Wakes a stopped sandbox** | Stored copy: on creation, not on fetch. Signed link: on fetch from LangSmith, not on creation | Yes, on read | Yes, on fetch |
+| **Shareable** | Yes | No | Yes |
+
+Use a download link to hand one file to an outside consumer. Use `read()` to pull file bytes into your own code. Use a service URL to reach an HTTP server running inside the sandbox.
+
+## Troubleshoot
+
+| Error | Cause | Fix |
+|-------|-------|-----|
+| **`400` when generating a link to a stored copy** | The path is missing, is a directory, or points to a file larger than 512 MiB | Use an absolute path to an existing file within the size limit |
+| **`501` when generating a link** | Download links are not configured for this deployment | Self-hosted deployments need a sandbox service domain. See [Enable service URLs](/langsmith/enable-self-hosted-sandboxes#optional-enable-service-urls) |
+| **`403` on fetch** | The URL is invalid or expired, or sandbox deletion removed the stored copy | Copy the URL verbatim. If the link is no longer valid, generate a new one from an existing sandbox |
+| **`404` on fetch with a signed link** | The file or sandbox no longer exists | Generate a link for an existing file and sandbox |
+| **Browser downloads instead of rendering** | Default disposition is `attachment` | Generate the link with `content_disposition="inline"` and an explicit `content_type` |
+| **Link shows old or incomplete contents** | LangSmith copied the file before the update or before the write finished | Wait for the write to finish, then generate and share a new link. For a legacy signed link, use a new file path |
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/sandbox-download-links.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
