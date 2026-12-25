@@ -14,7 +14,7 @@ import LanggraphInterruptsValidateConditionalEdgePatternJs from '/snippets/code-
 import LanggraphInterruptsValidateConditionalEdgeJs from '/snippets/code-samples/langgraph-interrupts-validate-conditional-edge-js.mdx';
 import LanggraphInterruptsValidateConditionalEdgePy from '/snippets/code-samples/langgraph-interrupts-validate-conditional-edge-py.mdx';
 
-Interrupts allow you to pause graph execution at specific points and wait for external input before continuing. This enables human-in-the-loop patterns where you need external input to proceed. When an interrupt is triggered, LangGraph saves the graph state using its [persistence](/oss/langgraph/persistence) layer and waits indefinitely until you resume execution.
+Interrupts allow you to pause graph execution at specific points and wait for external input before continuing. This enables human-in-the-loop patterns where you need external input to proceed. When an interrupt is triggered, LangGraph saves the graph state using its [persistence](/oss/langgraph/persistence) layer and waits until you resume execution, for as long as the checkpoint for that thread still exists in the checkpointer.
 
 Interrupts work by calling the `interrupt()` function at any point in your graph nodes. The function accepts any JSON-serializable value which is surfaced to the caller. When you're ready to continue, you resume execution by re-invoking the graph using `Command`, which then becomes the return value of the `interrupt()` call from inside the node.
 
@@ -31,7 +31,7 @@ Unlike static breakpoints (which pause before or after specific nodes), interrup
 - **Interrupt payloads surface as `__interrupt__`:** the values you pass to `interrupt()` return to the caller in the `__interrupt__` field so you know what the graph is waiting on.
 :::
 
-The `thread_id` you choose is effectively your persistent cursor. Reusing it resumes the same checkpoint; using a new value starts a brand-new thread with an empty state.
+The `thread_id` you choose is effectively your persistent cursor. Reusing it resumes the same checkpoint; using a new value starts a brand-new thread with an empty state. Resuming also depends on that checkpoint still existing in the checkpointer: an in-memory checkpointer such as `InMemorySaver` (Python) or `MemorySaver` (JavaScript) keeps checkpoints in RAM, so a process restart loses the interrupt. Use a persistent checkpointer for interrupts that must survive restarts.
 
 ## Pause using `interrupt`
 
@@ -79,7 +79,7 @@ When you call @[`interrupt`], here's what happens:
 :::js
 3. **Value is returned** to the caller under `__interrupt__`; it can be any JSON-serializable value (string, object, array, etc.)
 :::
-4. **Graph waits indefinitely** until you resume execution with a response
+4. **Graph waits** until you resume execution with a response, as long as the saved checkpoint still exists
 5. **Response is passed back** into the node when you resume, becoming the return value of the `interrupt()` call
 
 ## Resuming interrupts
