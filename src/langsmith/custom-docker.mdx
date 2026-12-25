@@ -19,3 +19,51 @@ Users can add an array of additional lines to add to the Dockerfile following th
 ```
 
 This would install the system packages required to use Pillow if we were working with `jpeg` or `png` image formats.
+
+## Build on an Alpine base image
+
+LangChain publishes Agent Server images on Debian and Wolfi, selected with [`image_distro`](/langsmith/cli#configuration-file). There is no Alpine (musl) image. If your organization requires Alpine base images, use `dockerfile_lines` to move the server onto `python:<version>-alpine` during `langgraph build`.
+
+<Warning>
+LangChain does not publish, test, or patch Alpine-based Agent Server images. You own the resulting image, including vulnerability patching, and must rebuild and test it on each Agent Server upgrade. For a supported minimal image, set `"image_distro": "wolfi"`.
+
+This recipe does not include the bundled Datadog or OpenTelemetry auto-instrumentation. Leave `DD_API_KEY`, `LS_APM_DATADOG_USE_EXTERNAL_AGENT`, and `LS_APM_OTEL_ENABLED` unset when running the Alpine image. Enabling the bundled instrumentation can prevent the server from starting.
+</Warning>
+
+The CLI inserts `dockerfile_lines` directly after the `FROM` line for the Agent Server image. A second `FROM` in those lines starts an Alpine build stage, and the CLI runs its install steps for your graph in that stage:
+
+```json
+{
+  "dependencies": ["."],
+  "graphs": {
+    "agent": "./graph.py:graph"
+  },
+  "python_version": "3.13",
+  "dockerfile_lines": [
+    "RUN set -eux; SP=$(python -c 'import sysconfig; print(sysconfig.get_path(\"purelib\"))'); PYV=$(python -c 'import sys; print(\"%d.%d\" % sys.version_info[:2])'); OUT=/alpine-root/usr/local/lib/python$PYV/site-packages; mkdir -p $OUT /alpine-root/usr/local/bin /alpine-root/usr/bin; cp -r $SP/langgraph_grpc_common $SP/langgraph_api-*.dist-info $SP/langgraph_storage_postgres-*.dist-info $SP/langgraph_grpc_common-*.dist-info $SP/_editable_impl_*.pth $OUT/; cp $(command -v core-api-grpc) /alpine-root/usr/local/bin/core-api-grpc; cp $(command -v uv) $(command -v uvx) /alpine-root/usr/bin/; cp -r /api /storage /alpine-root/; uv pip freeze --system --exclude-editable | grep -vE '^-e | @ file:' > /alpine-root/requirements.txt",
+    "FROM python:3.13-alpine",
+    "COPY --from=0 /alpine-root/ /",
+    "RUN apk add --no-cache git ca-certificates && apk add --no-cache --virtual .build-deps build-base && uv pip install --system --no-cache -r /requirements.txt && apk del .build-deps && rm /requirements.txt",
+    "ARG AGENT_SERVER_REVISION",
+    "ENV PYTHONFAULTHANDLER=1 PYTHONUNBUFFERED=True PORT=8000 PIP_ROOT_USER_ACTION=ignore N_WORKERS=1 N_JOBS_PER_WORKER=10 LANGGRAPH_RUNTIME_EDITION=postgres LANGGRAPH_SERVER_HOST=\"\" DD_TRACE_ENABLED=false LANGSMITH_LANGGRAPH_API_VARIANT=licensed LANGSMITH_LANGGRAPH_API_REVISION=$AGENT_SERVER_REVISION",
+    "HEALTHCHECK --interval=5s --timeout=2s --retries=5 CMD [\"python\", \"/api/healthcheck.py\"]",
+    "ENTRYPOINT [\"/storage/entrypoint.sh\"]"
+  ]
+}
+```
+
+These lines do the following:
+
+1. In the Agent Server image, copy the server files into `/alpine-root` at the paths Alpine Python expects, and write the exact versions of the server's Python dependencies to `/alpine-root/requirements.txt`. The first line finds paths at build time, so it works with both `debian` and `wolfi` as `image_distro`.
+1. Start the Alpine stage and copy `/alpine-root` into it.
+1. Reinstall the server's Python dependencies as musl packages. `build-base` compiles any package without a prebuilt musl wheel, then is removed.
+1. Restore the runtime defaults, entrypoint, and Docker health check. A new build stage does not inherit them.
+
+To preserve the server revision in deployment metadata, pass `--build-arg AGENT_SERVER_REVISION=<revision>` after `--` in `langgraph build`. Use the value of `LANGSMITH_LANGGRAPH_API_REVISION` from `docker image inspect` on the Agent Server image used in the first stage. If you omit the build argument, the revision is empty.
+
+Keep the following constraints in mind:
+
+- **Python version**: The `python:3.13-alpine` tag must match `python_version`. The server code ships as compiled bytecode, which runs only on the same Python minor version.
+- **Agent Server version**: To pin the server version, set [`api_version`](/langsmith/cli#pinning-api-version). If you pass `--base-image`, omit the tag, because the CLI appends a Python version tag to it.
+- **Your dependencies**: Packages in `dependencies` must install on Alpine. Packages without a musl wheel build from source, and may need extra `apk add` packages in the `RUN` line.
+- **Language**: This applies to Python graphs only.
