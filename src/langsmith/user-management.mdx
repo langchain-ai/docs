@@ -122,11 +122,16 @@ JIT provisioning only runs for new users, that is, users who do not already have
 
 ### Login methods and access
 
-Once you have completed your configuration of SAML SSO for your organization, users will be able to log in via SAML SSO in addition to [other login methods](/langsmith/authentication-methods#cloud), such as username/password or Google Authentication:
+On LangSmith Cloud, the organization switcher shows eligible organizations you already belong to, including ones your current sign-in cannot open. A lock marks an organization that needs a different sign-in. Seeing it does not grant access to the organization or its workspaces.
 
-- When logged in via SAML SSO, users can only access the corresponding organization with SAML SSO configured.
-- Users with SAML SSO as their only login method do not have [personal organizations](/langsmith/administration-overview#organizations).
-- When logged in via any other method, users can access the organization with SAML SSO configured along with any other organizations they are a part of.
+- **If you signed in with SAML or OIDC SSO**: Your session only opens the organization you signed in to. To open another organization, use its SSO if it requires SSO, or use a [non-SSO sign-in](/langsmith/authentication-methods#cloud) if it does not.
+- **If you signed in without SSO**: You can open organizations you belong to that allow that sign-in method. To open an organization that requires SSO, use that organization's SSO.
+
+To switch, open the organization switcher, select the locked organization, and follow the sign-in prompt. If this browser has a saved sign-in for the same email address that can open the organization, choose **Switch** to reuse it. LangSmith does not save OIDC SSO sessions for switching back, so returning to one requires signing in again.
+
+On an OAuth authorization page, locked organizations appear only if the app lets you choose an organization. If the app requires a specific organization that needs a different sign-in, the page can prompt you to switch directly. After you switch sign-ins, LangSmith returns you to the authorization page. Authorization requests scoped to a BYOC data plane do not offer this sign-in switch. For CLI browser activation, see [Authenticate with the LangSmith CLI](/langsmith/langsmith-cli#authenticate).
+
+Users with SAML SSO as their only sign-in method do not have [personal organizations](/langsmith/administration-overview#organizations).
 
 ### Enforce SAML SSO only
 
@@ -518,7 +523,7 @@ LangSmith checks the record when a user on that domain signs in and keeps a succ
 
 ### Sign in
 
-Users sign in from the SSO login URL shown on the **SSO** settings page, in the form `https://smith.langchain.com/sso/login/<slug>`. After a user's first OIDC sign-in, they can also select **SSO** on the login page and enter their work email.
+Users sign in from the SSO login URL shown on the **SSO** settings page, in the form `https://smith.langchain.com/sso/login/<slug>`. After a user's first OIDC sign-in, they can also select **SSO** on the login page and enter their work email. To change organizations while signed in, see [Login methods and access](#login-methods-and-access).
 
 ### Add users
 
@@ -586,8 +591,6 @@ System for Cross-domain Identity Management (SCIM) is an open standard that allo
 SCIM is available for organizations on the [Enterprise plan](https://www.langchain.com/pricing). [Contact our sales team](https://www.langchain.com/contact-sales) to learn more.
 
 SCIM is available on Helm chart versions 0.10.41 (application version 0.10.108) and later.
-
-SCIM support is API-only (see instructions below).
 </Note>
 
 SCIM eliminates the need for manual user management and ensures that user access is always up-to-date with your organization's identity system. This allows for:
@@ -805,16 +808,21 @@ commonEnv:
 In self-hosted environments, the full URL below may look like `https://langsmith.yourdomain.com/api/v1/platform/orgs/current/scim/tokens` (without a subdomain, note the `/api/v1` path prefix) or `https://langsmith.yourdomain.com/subdomain/api/v1/platform/orgs/current/scim/tokens` (with a subdomain) - see the [ingress docs](/langsmith/self-host-ingress) for more details.
 </Note>
 
-Generate a SCIM Bearer Token for your organization. This token will be used by your IdP to authenticate SCIM API requests. Ensure env vars are set appropriately, for example:
+On LangSmith Cloud, only an active Organization Admin in the target organization can create, update, or delete SCIM tokens. You cannot delegate these actions to a custom organization role. Move any token management tasks previously handled by an Organization Operator or custom role to an Organization Admin. This change does not invalidate the bearer token your IdP already uses.
+
+Where **Directory Sync** is available, go to **Settings** > **Login & Provisioning** > **Directory Sync** and select **Generate token**. You can also delete tokens from this page. To change a token's description, use the API.
+
+To generate a token through the API, set `LANGCHAIN_ENDPOINT` to your API endpoint. Set `LANGCHAIN_API_KEY` to a [personal access token](/langsmith/administration-overview#personal-access-tokens-pats) for a user who can create SCIM tokens in the target organization. Set `LANGSMITH_ORGANIZATION_ID` to the ID of that organization and pass it in the [`X-Organization-Id` header](/langsmith/manage-organization-by-api). For an example of the complete self-hosted URL, see the note above.
 
 ```bash
-curl -X POST $LANGCHAIN_ENDPOINT/v1/platform/orgs/current/scim/tokens \
+curl -X POST "$LANGCHAIN_ENDPOINT/v1/platform/orgs/current/scim/tokens" \
   -H "X-Api-Key: $LANGCHAIN_API_KEY" \
+  -H "X-Organization-Id: $LANGSMITH_ORGANIZATION_ID" \
   -H "Content-Type: application/json" \
   -d '{"description": "Your description here"}'
 ```
 
-Note that the SCIM Bearer Token value is not available outside of the response to this request. These additional endpoints are present:
+Copy the bearer token when you create it. Your IdP uses it to authenticate SCIM requests, and LangSmith does not show it again. For read permissions, see the [SCIM operations reference](/langsmith/organization-workspace-operations#scim). To list or manage token records, use these endpoints:
 
 - `GET /v1/platform/orgs/current/scim/tokens`
 - `GET /v1/platform/orgs/current/scim/tokens/{scim_token_id}`
