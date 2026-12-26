@@ -431,9 +431,11 @@ MODEL_OBJECT_CALL_SITES = {
     "",
     "create_deep_agent",
     "create_agent",
+    "define_deep_agent",
     "RubricMiddleware",
     "createDeepAgent",
     "createAgent",
+    "defineDeepAgent",
     "createSubAgentMiddleware",
     "DeepAgentsServer",
 }
