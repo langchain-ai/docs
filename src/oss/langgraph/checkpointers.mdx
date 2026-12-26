@@ -803,13 +803,24 @@ serde = EncryptedSerializer.from_pycryptodome_aes()  # reads LANGGRAPH_AES_KEY
 checkpointer = SqliteSaver(sqlite3.connect("checkpoint.db"), serde=serde)
 ```
 
+`PostgresSaver.from_conn_string` does not accept a `serde` argument. To encrypt a Postgres checkpointer, open the connection yourself and pass the serializer to the constructor:
+
 ```python
-from langgraph.checkpoint.serde.encrypted import EncryptedSerializer
 from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.checkpoint.serde.encrypted import EncryptedSerializer
+from psycopg import Connection
+from psycopg.rows import dict_row
 
 serde = EncryptedSerializer.from_pycryptodome_aes()
-checkpointer = PostgresSaver.from_conn_string("postgresql://...", serde=serde)
-checkpointer.setup()
+
+with Connection.connect(
+    "postgresql://...",
+    autocommit=True,
+    prepare_threshold=0,
+    row_factory=dict_row,
+) as conn:
+    checkpointer = PostgresSaver(conn, serde=serde)
+    checkpointer.setup()
 ```
 
 When running on LangSmith, encryption is automatically enabled whenever `LANGGRAPH_AES_KEY` is present, so you only need to provide the environment variable. Other encryption schemes can be used by implementing @[`CipherProtocol`] and supplying it to @[`EncryptedSerializer`].
