@@ -80,7 +80,7 @@ Find the `create_deep_agent` (or `createDeepAgent`) call site, then:
 - Add a static `name`, which is required. Use a string matching `[a-zA-Z][a-zA-Z0-9_-]*`.
 - Move the `system_prompt` text into `instructions.md` next to the agent entry, and remove the parameter.
 - Move the files referenced by `skills` into `skills/<name>/SKILL.md`, and remove the parameter.
-- Replace `memory` with a root `memory.py` (or `memory.ts`) exporting a variable named `memory` set to `define_memory(scope="agent")`, and remove the parameter. Leave the file out if the agent needs no durable memory. Warn the user that this mounts an empty tree and any existing memory content must be moved into `instructions.md` or a skill.
+- Replace `memory` with a root `memory.py` (or `memory.ts`) exporting a variable named `memory` set to `define_memory(agent=MemoryLayer())` (or `defineMemory({ agent: memoryLayer() })`), and remove the parameter. Leave the file out if the agent needs no durable memory. Warn the user that this mounts an empty tree and any existing memory content must be moved into `instructions.md` or a skill.
 - Delete `backend`, `store`, and `checkpointer`. The runtime owns all three. If the agent used a sandbox backend, add a `sandbox/` declaration exporting `define_sandbox(...)` instead. If the agent sent paths to other backends through `CompositeBackend` routes, move those routes to `routes` on `define_deep_agent`.
 - Keep `model`, `tools`, `middleware`, `subagents`, `permissions`, `cache`, and `debug` as they are, along with the interrupt, response-format, and context-schema parameters under their existing names. Warn the user that a project declaring `sandbox/` runs with `permissions` cleared, because a filesystem permission rule disables the sandbox `execute` tool.
 - Leave tool and middleware modules where they already live and keep importing them from the agent entry. Do not restructure the project.
@@ -107,7 +107,7 @@ The rest move to a project file or become the runtime's job:
 | --- | --- | --- |
 | `system_prompt` | `instructions.md` | Move the text into the file, then remove the parameter. See [Instructions](/langsmith/managed-agents-instructions). |
 | `skills` | `skills/` | One directory per skill, each with a `SKILL.md`. See [Skills](/langsmith/managed-agents-skills). |
-| `memory` | `memory.py` | Export `define_memory(scope="agent")`. Omit the file for no durable memory. See [Memory](/langsmith/managed-agents-memory). |
+| `memory` | `memory.py` | Export `define_memory(agent=MemoryLayer())` (or enable `assistant` or `user` layers). Omit the file for no durable memory. See [Memory](/langsmith/managed-agents-memory). |
 | `backend` | `sandbox/` or `routes` | Declare a managed sandbox for the filesystem and shell. To keep other backends, mount them at path prefixes with `routes`. See [Sandboxes](/langsmith/managed-agents-sandboxes) and [Mount your own backends](/langsmith/managed-agents-agent-definition#mount-your-own-backends). |
 | `permissions` | Stays a parameter | Accepted, and cleared when the project declares a sandbox. See [Permissions](/oss/deepagents/permissions). |
 | `store`, `checkpointer` | Managed runtime | Remove both. |
@@ -125,7 +125,7 @@ The rest move to a project file or become the runtime's job:
 | --- | --- | --- |
 | `systemPrompt` | `instructions.md` | Move the text into the file, then remove the option. See [Instructions](/langsmith/managed-agents-instructions). |
 | `skills` | `skills/` | One directory per skill, each with a `SKILL.md`. See [Skills](/langsmith/managed-agents-skills). |
-| `memory` | `memory.ts` | Export `defineMemory({ scope: "agent" })`. Omit the file for no durable memory. See [Memory](/langsmith/managed-agents-memory). |
+| `memory` | `memory.ts` | Export `defineMemory({ agent: memoryLayer() })` (or enable `assistant` or `user` layers). Omit the file for no durable memory. See [Memory](/langsmith/managed-agents-memory). |
 | `backend` | `sandbox/` or `routes` | Declare a managed sandbox for the filesystem and shell. To keep other backends, mount them at path prefixes with `routes`. See [Sandboxes](/langsmith/managed-agents-sandboxes) and [Mount your own backends](/langsmith/managed-agents-agent-definition#mount-your-own-backends). |
 | `permissions` | Stays an option | Accepted, and cleared when the project declares a sandbox. See [Permissions](/oss/deepagents/permissions). |
 | `store`, `checkpointer` | Managed runtime | Remove both. |
@@ -246,21 +246,21 @@ If the agent needs memory that persists across threads, declare it in a root fil
 
 :::python
 ```python memory.py
-from managed_deepagents import define_memory
+from managed_deepagents import MemoryLayer, define_memory
 
-memory = define_memory(scope="agent")
+memory = define_memory(agent=MemoryLayer())
 ```
 :::
 
 :::js
 ```ts memory.ts
-import { defineMemory } from "managed-deepagents";
+import { defineMemory, memoryLayer } from "managed-deepagents";
 
-export const memory = defineMemory({ scope: "agent" });
+export const memory = defineMemory({ agent: memoryLayer() });
 ```
 :::
 
-Durable memory is opt-in, and a project without the file mounts none. The scope is the only knob: `"agent"` mounts one tree that every caller of the deployment shares. To control what the agent keeps there, write a memory policy into `instructions.md`. See [Guide what to remember](/langsmith/managed-agents-memory#guide-what-to-remember).
+Durable memory is opt-in, and a project without the file mounts none. `agent` mounts a shared tree for every caller of the deployment; `assistant` and `user` layers are also available. To control what the agent keeps in memory, write a memory policy into `instructions.md`. See [Add memory to Managed Agents](/langsmith/managed-agents-memory) and [Guide what to remember](/langsmith/managed-agents-memory#guide-what-to-remember).
 
 <Warning>
     `define_memory` mounts an empty memory tree. Content from the files the old `memory` parameter pointed at does not transfer, so move anything the agent still needs into `instructions.md` or a skill before deleting those files.
