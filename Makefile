@@ -213,7 +213,10 @@ check-mdx: build
 check-openapi: build
 	@echo "Checking openapi spec validity"
 	@command -v mint >/dev/null 2>&1 || { echo "Error: mint is not installed. Run 'npm install -g mint@latest'"; exit 1; }
-	@cd build && output=$$(mint openapi-check langsmith/agent-server-openapi.json) && echo "$$output"
+	@cd build && for spec in agent-server-openapi.json tool-gateway-openapi.json; do \
+		echo "$$spec"; \
+		mint openapi-check "langsmith/$$spec" || exit 1; \
+	done
 
 # Extract code snippets from src/code-samples (line-based, Bluehawk-compatible tags)
 code-snippets:

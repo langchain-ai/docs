@@ -1,33 +1,32 @@
 ---
 title: Decommission LangSmith-managed ClickHouse
 sidebarTitle: LangSmith-managed ClickHouse
-description: Decommission a LangSmith-managed ClickHouse service together with LangChain support, which keeps backups for rollback and deletes the service.
+description: Decommission a LangSmith-managed ClickHouse service together with LangChain support, which keeps the service running for rollback, then deletes it.
 ---
 
-LangChain runs your [LangSmith-managed ClickHouse](/langsmith/langsmith-managed-clickhouse) service, so you decommission it together with LangChain support. You cannot complete it on your own: LangChain backs up the service, confirms when you can disable it, and deletes it after the rollback window. For in-cluster or self-managed external ClickHouse, see [Identify your ClickHouse deployment](/langsmith/self-host-smithdb-decommission-clickhouse#identify-your-clickhouse-deployment).
+LangChain runs your [LangSmith-managed ClickHouse](/langsmith/langsmith-managed-clickhouse) service, so you decommission it together with LangChain support. You cannot complete it on your own: LangChain confirms when you can disable ClickHouse and keeps the service running during the rollback window. After that, LangChain deletes the service. For in-cluster or self-managed external ClickHouse, see [Identify your ClickHouse deployment](/langsmith/self-host-smithdb-decommission-clickhouse#identify-your-clickhouse-deployment).
 
 ## Who does what
 
 | Step | You | LangChain |
 |---|---|---|
 | [Steps 1 to 3](/langsmith/self-host-smithdb-decommission-clickhouse#prepare-every-deployment) | Stop ClickHouse reads and wait for 7 days with no reads. | Checks the reads on its side if neither the **Instance** page nor the [`get_clickhouse_reads.sh`](/langsmith/self-host-smithdb-decommission-clickhouse#step-3-wait-for-7-days-with-no-reads) script can read the ClickHouse query log. |
-| [Step 4](#step-4-contact-langchain-and-confirm-backups) | Open a Support Portal request, agree on a schedule and a rollback window, and wait for LangChain's confirmation before you disable ClickHouse. | Reviews your plan, confirms the schedule, and confirms that the latest backup exists and is kept for the whole rollback window. |
+| [Step 4](#step-4-agree-on-a-schedule-with-langchain) | Open a Support Portal request, agree on a schedule and a rollback window, and wait for LangChain's confirmation before you disable ClickHouse. | Reviews your plan and confirms the schedule and the rollback window. |
 | [Step 5](#step-5-move-the-credentials-into-your-own-secret) to [Step 7](#step-7-verify-the-removal) | Move the credentials, disable ClickHouse, and verify. | None. |
-| [Step 8](#step-8-delete-the-clickhouse-data) | Tell LangChain that you no longer need ClickHouse, then delete the credentials Secret. | Deletes the managed service and its data. |
-| [Roll back](#roll-back) | Restore the Helm values. | Confirms the data is intact, or restores it from a backup. |
+| [Step 8](#step-8-delete-the-clickhouse-data) | Confirm that LangChain can delete the service, then delete the credentials Secret. | Deletes the managed service and its data, after every installation that uses the service is disconnected. |
+| [Roll back](#roll-back) | Restore the Helm values. | Confirms that the service still runs. |
 
 Apply each change to a staging installation before production.
 
-## Step 4. Contact LangChain and confirm backups
+## Step 4. Agree on a schedule with LangChain
 
 Open a request through the [Support Portal](https://support.langchain.com/) and agree on a schedule and a [rollback window](/langsmith/self-host-smithdb-decommission-clickhouse#before-you-begin) with LangChain. You can open it during the 7-day wait in [Step 3](/langsmith/self-host-smithdb-decommission-clickhouse#step-3-wait-for-7-days-with-no-reads).
 
-When Steps 1 to 3 are complete and the **ClickHouse** section of **Settings** > **Infrastructure** > **Instance** shows **Safe to turn off**, tell LangChain through your request that you are ready to disable ClickHouse. LangChain takes daily backups of the managed service.
+If [several installations share the service](/langsmith/self-host-smithdb-decommission-clickhouse#prepare-every-deployment), open one request for the whole service and list every installation that uses it. Complete Steps 1 to 3 on all of them before you disable ClickHouse on any of them.
 
-Do not continue until LangChain confirms both of the following:
+When Steps 1 to 3 are complete and the **ClickHouse** section of **Settings** > **Infrastructure** > **Instance** shows **Safe to turn off**, tell LangChain through your request that you are ready to disable ClickHouse. Do not continue until LangChain confirms the schedule and the rollback window.
 
-- The latest backup exists.
-- Backups are kept for the whole rollback window.
+The managed service keeps running with all its data until [Step 8](#step-8-delete-the-clickhouse-data), so you can roll back until then.
 
 ## Step 5. Move the credentials into your own Secret
 
@@ -122,14 +121,18 @@ Change your Helm values as follows:
 ## Step 8. Delete the ClickHouse data
 
 <Warning>
-This step **permanently** deletes the ClickHouse data. You cannot roll back afterward.
+This step **permanently** deletes the ClickHouse data of every installation that uses the service. You cannot roll back afterward.
 </Warning>
 
-After the rollback window ends, tell LangChain through the [Support Portal](https://support.langchain.com/) that you no longer need ClickHouse. LangChain deletes the managed service and its data, and tells you whether any backups remain. Then, delete the `CLICKHOUSE_SECRET_NAME` Secret. If your top-level `commonEnv` list has a `CLICKHOUSE_QUERY_ENABLED` entry, remove it, keep the other entries, and apply the release.
+LangChain deletes the managed service as a whole, not individual databases. If several installations share the service, disable ClickHouse on all of them first. The service and all its data stay in place until then.
+
+When the rollback window you agreed on in [Step 4](#step-4-agree-on-a-schedule-with-langchain) has ended for every installation, confirm in your support request that LangChain can delete the service. LangChain then deletes the service and its data. After LangChain confirms the deletion, delete the `CLICKHOUSE_SECRET_NAME` Secret.
+
+If your top-level `commonEnv` list has a `CLICKHOUSE_QUERY_ENABLED` entry, remove it, keep the other entries, and apply the release.
 
 ## Roll back
 
-You can roll back until LangChain deletes the managed service in [Step 8](#step-8-delete-the-clickhouse-data). A rollback re-enables ClickHouse but keeps queries on SmithDB. Traces ingested while ClickHouse was disabled exist only in SmithDB.
+You can roll back each installation on its own until LangChain deletes the managed service in [Step 8](#step-8-delete-the-clickhouse-data). A rollback re-enables ClickHouse but keeps queries on SmithDB. Traces ingested while ClickHouse was disabled exist only in SmithDB.
 
 1. Confirm that the credentials Secret still exists:
 
@@ -137,7 +140,7 @@ You can roll back until LangChain deletes the managed service in [Step 8](#step-
     kubectl get secret CLICKHOUSE_SECRET_NAME -n NAMESPACE
     ```
 
-1. Contact LangChain through the [Support Portal](https://support.langchain.com/) to confirm the managed ClickHouse data is intact, or to restore it from the latest backup. A restore creates a new ClickHouse service. If its host or password changed, update `CLICKHOUSE_SECRET_NAME` with the new values and make sure your cluster can reach the new service, through its IP access list or private endpoint.
+1. Tell LangChain through the [Support Portal](https://support.langchain.com/) that you are rolling back, so that LangChain does not delete the service. Wait until LangChain confirms that the service still runs.
 1. Set these Helm values, keep `existingSecretName` and the SmithDB settings from [Step 6](#step-6-disable-clickhouse) unchanged, and apply the release:
 
     ```yaml
