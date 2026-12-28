@@ -1,13 +1,18 @@
 ### Pass per-call tracing options
 
-Passing `langsmith_extra` as a keyword argument to a `@traceable`-decorated function cannot be typed under Python's PEP 612 rules. Use `tracing_context` for per-call context (metadata, tags, parent, project, client, enabled, and replicas), and use the `trace` context manager when setting single-span options such as a custom `run_id`. For full examples, see [Annotate code for tracing](/langsmith/annotate-code) and [Add metadata and tags](/langsmith/add-metadata-tags).
+Passing `langsmith_extra` as a keyword argument to a `@traceable`-decorated function cannot be typed under Python's PEP 612 rules. Use `tracing_context` for scoped context (`metadata`, `tags`, `parent`, `project_name`, `address`, `client`, and `replicas`), and use the `trace` context manager for single-span options (`name`, `run_id`, `reference_example_id`, `extra`, and post-run logic previously passed via `on_end`). For full examples, see [Annotate code for tracing](/langsmith/annotate-code) and [Add metadata and tags](/langsmith/add-metadata-tags).
 
 <Tabs>
   <Tab title="Python">
-    | Before | After |
+    | Before (`langsmith_extra` key) | After |
     |--------|-------|
-    | `my_fn(..., langsmith_extra={"metadata": ..., "tags": ..., "parent": ..., "client": ...})` | `with tracing_context(metadata=..., tags=..., parent=..., client=...): my_fn(...)` |
-    | `my_fn(..., langsmith_extra={"run_id": run_id})` | `with trace("my-pipeline", run_id=run_id) as run: ...` |
+    | `metadata`, `tags`, `parent`, `project_name`, `address`, `client`, `replicas` | `with tracing_context(metadata=..., tags=..., parent=..., project_name=..., address=..., client=..., replicas=...): my_fn(...)` |
+    | `name`, `run_id`, `reference_example_id`, `run_extra` | `with trace(name=..., run_id=..., reference_example_id=..., extra=...) as run: ...` |
+    | `on_end` | Run the callback after the `with trace(...) as run:` block exits, using `run` |
+
+    Keep two behavioral differences in mind when migrating:
+    - **Client precedence and nesting:** `tracing_context(client=...)` does not override a `client=` set directly on `@traceable(client=...)`. Remove `client=` from the decorator when selecting a client per call. When nesting `tracing_context` blocks, pass every required setting (such as `project_name`) in the inner call, because unset parameters reset inside the nested block.
+    - **Span structure with `trace`:** Wrapping an existing `@traceable` call inside `with trace(..., run_id=run_id)` sets `run_id` on the outer `trace` span and logs the `@traceable` call as a child span with its own ID. To keep a single span with `run_id`, replace `@traceable` with `with trace(...)` inside the function.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -48,10 +53,10 @@ def my_pipeline(question: str) -> str:
 with tracing_context(metadata={"user_id": "123"}, tags=["prod"]):
     my_pipeline("What is the capital of France?")
 
-# Custom run ID
+# Custom run ID (applied to the outer `trace` span; `my_pipeline` runs as a child)
 run_id = uuid7()
 with trace("my-pipeline", run_id=run_id) as run:
-    result = "answer"
+    result = my_pipeline("What is the capital of France?")
     run.end(outputs={"result": result})
 ```
   </Tab>
