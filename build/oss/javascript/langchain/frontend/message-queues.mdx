@@ -1,0 +1,252 @@
+---
+title: Message queues
+description: Queue multiple messages and manage them while the agent processes sequentially
+---
+
+Message queuing lets users send multiple messages in rapid succession without waiting for the agent to finish processing the current one. Each message is accepted immediately, queued for the active thread, and processed sequentially, giving you full visibility and control over the pending work.
+
+import { PatternEmbed } from "/snippets/pattern-embed.jsx"
+
+<PatternEmbed pattern="message-queues" />
+
+import RequiresLanggraphServer from '/snippets/javascript/oss/requires-langgraph-server.mdx';
+import UseStreamTypeInference from '/snippets/javascript/oss/use-stream-type-inference.mdx';
+
+<RequiresLanggraphServer />
+
+## Why message queues?
+
+In a typical chat interface, users must wait for the agent to finish responding before sending another message. This creates friction in several scenarios:
+
+- **Batch questions**: a user wants to ask five related questions at once rather than waiting for each answer
+- **Follow-up chains**: submitting clarifications or additional context while the agent is still working
+- **Automated testing sequences**: programmatically sending a series of prompts to validate agent behavior
+- **Data entry workflows**: feeding structured inputs one after another for processing
+
+Message queuing solves this by accepting all submissions immediately and processing them in order.
+
+This is an agent UX primitive rather than a cosmetic chat feature. By default,
+the queue lives on the server, so queued messages survive a reload and show in
+other tabs. Your UI can show pending work, cancel stale requests, and keep the
+composer active while the current run continues.
+
+## How it works
+
+A message submitted while a run streams waits in a queue and starts when the
+current run ends. By default, each queued message is a pending run in the
+server's queue for the thread. Pass `queue: "local"` to `useStream` to keep the
+queue in the page instead, which a reload drops.
+
+To stop the current run and start the new message at once, pass
+`multitaskStrategy: "interrupt"` on that submit. The server then also cancels
+the runs queued on the thread.
+
+Read queue state with `useSubmissionQueue(stream)`:
+
+| Property | Type | Description |
+|---|---|---|
+| `queue.entries` | `readonly SubmissionQueueEntry[]` | Pending queue entries, oldest first |
+| `queue.size` | `number` | Number of entries currently in the queue |
+| `queue.cancel(id)` | `(id: string) => Promise<boolean>` | Remove one entry and cancel its run on the server. Resolves to `false` when no entry has that ID |
+| `queue.clear()` | `() => Promise<void>` | Remove every entry and cancel their runs. The current run continues |
+
+Each [SubmissionQueueEntry](https://reference.langchain.com/javascript/langchain-react/SubmissionQueueEntry) object contains:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique identifier for this queue entry |
+| `runId` | `string \| undefined` | The queued run's ID, once the entry waits in the server's queue |
+| `values` | `object` | The input values (including messages) that were submitted |
+| `options` | `object` | Any additional options passed with the submission |
+| `createdAt` | `Date` | When the entry was created |
+
+## Setting up `useStream`
+
+Connect [`useStream`](https://reference.langchain.com/javascript/langchain-react/index/useStream) to your agent, then pass the stream to
+`useSubmissionQueue`. Call `stream.submit()` to send messages while a run is in
+progress. Each one waits behind the active run. Read `queue.entries` and
+`queue.size` to render pending work, and use `queue.cancel()` or `queue.clear()`
+to remove items before they start processing.
+
+<UseStreamTypeInference />
+
+```tsx
+import { useStream, useSubmissionQueue } from "@langchain/react";
+
+function Chat() {
+  const stream = useStream<typeof myAgent>({
+    apiUrl: "http://localhost:2024",
+    assistantId: "simple_agent",
+  });
+  const queue = useSubmissionQueue(stream);
+
+  const handleSubmit = (text: string) => {
+    stream.submit({
+      messages: [{ type: "human", content: text }],
+    });
+  };
+
+  return (
+    <div>
+      <MessageList messages={stream.messages} />
+      {queue.size > 0 && <QueueList queue={queue} />}
+      <ChatInput onSubmit={handleSubmit} />
+    </div>
+  );
+}
+```
+
+## Displaying the queue
+
+Build a `QueueList` component that shows each pending message with a cancel button. This gives users visibility into what's waiting and the ability to remove items they no longer need.
+
+```tsx
+import type { UseSubmissionQueueReturn } from "@langchain/react";
+
+type QueuedInput = { messages?: { content?: unknown }[] };
+
+function QueueList({ queue }: { queue: UseSubmissionQueueReturn<QueuedInput> }) {
+  return (
+    <div className="queue-panel">
+      <div className="queue-header">
+        <span>Queued messages ({queue.size})</span>
+        <button onClick={() => queue.clear()}>Clear all</button>
+      </div>
+      <ul className="queue-entries">
+        {queue.entries.map((entry) => {
+          const content = entry.values?.messages?.at(-1)?.content;
+          const text = typeof content === "string" ? content : "Pending...";
+          return (
+            <li key={entry.id} className="queue-entry">
+              <span className="queue-text">{text}</span>
+              <span className="queue-time">
+                {entry.createdAt.toLocaleTimeString()}
+              </span>
+              <button
+                className="queue-cancel"
+                onClick={() => queue.cancel(entry.id)}
+              >
+                Cancel
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+```
+
+<Tip>
+Display the first few characters of each queued message as a preview so users can quickly identify which items to cancel without reading full messages.
+</Tip>
+
+## Cancelling queued messages
+
+You have two levels of cancellation:
+
+### Cancel a single entry
+
+Remove a specific message from the queue by its ID, which also cancels its run on the server. The agent skips it and moves to the next entry. `cancel` resolves to `false` when no entry has that ID.
+
+```ts
+await queue.cancel(entryId);
+```
+
+### Clear the entire queue
+
+Remove all pending messages at once. Useful when the user changes context or wants to start over.
+
+```ts
+await queue.clear();
+```
+
+<Note>
+Cancelling a queue entry only affects messages that have **not yet started
+processing**. If the agent is already working on a message, cancelling it from
+the queue has no effect. Use `stream.stop()` to interrupt the current run.
+</Note>
+
+## Chaining follow-up submissions with `onCreated`
+
+The `onCreated` option of `useStream` fires when the server accepts a run that the hook started, with the run's `runId`. Submit follow-up messages from it to build multi-step workflows where the next question depends on the previous submission being accepted.
+
+```tsx
+import { useRef } from "react";
+import { useStream } from "@langchain/react";
+
+function Chat() {
+  const followUps = useRef<string[]>([]);
+
+  const stream = useStream<typeof myAgent>({
+    apiUrl: "http://localhost:2024",
+    assistantId: "simple_agent",
+    onCreated({ runId }) {
+      console.log("Run created:", runId);
+      for (const text of followUps.current.splice(0)) {
+        void stream.submit({ messages: [{ type: "human", content: text }] });
+      }
+    },
+  });
+
+  const askWithFollowUp = () => {
+    followUps.current = ["Give me a simple analogy."];
+    void stream.submit({
+      messages: [{ type: "human", content: "What is quantum computing?" }],
+    });
+  };
+
+  return <button onClick={askWithFollowUp}>Ask about quantum computing</button>;
+}
+```
+
+This pattern naturally fills the queue. The first message starts processing
+immediately, and the follow-up is queued behind it.
+
+## Starting a new thread
+
+When a user wants to begin a fresh conversation, update the reactive `threadId`
+that you pass into the stream. Passing `null` clears the current thread binding.
+The next submission creates a new thread. Switching threads drops the messages
+this page queued for the previous thread and cancels their runs on the server.
+
+```tsx
+function NewThreadButton() {
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const stream = useStream<typeof myAgent>({
+    apiUrl: "http://localhost:2024",
+    assistantId: "simple_agent",
+    threadId,
+    onThreadId: setThreadId,
+  });
+
+  return (
+    <button onClick={() => setThreadId(null)}>
+      New conversation
+    </button>
+  );
+}
+```
+
+## Best practices
+
+- **Limit queue size**: While there is no hard client-side limit on queue size,
+be mindful that very large queues can degrade user experience. Consider
+showing a warning when the queue exceeds a reasonable threshold (e.g., 10
+items).
+- **Show queue position**: Number each queued item so users know the processing order.
+- **Preserve input focus**: Keep the input field focused after submission so users can type the next message immediately.
+- **Animate transitions**: Smoothly move items from the queue panel into the message list as they start processing.
+- **Handle errors gracefully**: If a queued message fails, surface the error without blocking subsequent queue entries.
+- **Debounce rapid submissions**: For automated or programmatic submissions, add a small delay between messages to avoid overwhelming the server.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/oss/langchain/frontend/message-queues.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
