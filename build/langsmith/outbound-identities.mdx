@@ -1,0 +1,94 @@
+---
+title: Outbound identities
+sidebarTitle: Outbound identities
+description: Let LangSmith authenticate to your cloud with short-lived tokens it signs as your workspace, instead of stored keys.
+---
+
+An outbound identity is a workspace record that LangSmith signs short-lived OpenID Connect (OIDC) tokens as. A system that trusts LangSmith's issuer for the identity's subject accepts those tokens in place of a stored key, or exchanges them for its own short-lived credentials. For example, Google Cloud [Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation) exchanges them for a Google access token.
+
+## Token claims
+
+Each token carries:
+
+| Claim | Value |
+| ----- | ----- |
+| `iss` | Your region's LangSmith API host: `https://api.smith.langchain.com` (US), `https://eu.api.smith.langchain.com` (GCP EU), `https://apac.api.smith.langchain.com` (GCP APAC), or `https://aws.api.smith.langchain.com` (AWS US). |
+| `sub` | `ws:<workspace_id>:identity:<identity_id>` |
+| `aud` | The audience you choose for the identity. |
+
+<Warning>
+Every workspace in a region shares the LangSmith issuer. Always pin the exact subject when you trust an identity, and grant access to that exact subject, never to every subject the issuer signs for. Otherwise your cloud accepts tokens from any workspace.
+</Warning>
+
+## Create an outbound identity
+
+Creating an identity requires the `workspaces:integrations:manage` permission. Use one identity per use, such as one per export destination, so each has its own subject.
+
+```bash
+curl --request POST \
+  --url 'https://api.smith.langchain.com/v1/agent-auth/outbound-identities' \
+  --header 'Content-Type: application/json' \
+  --header 'X-API-Key: YOUR_API_KEY' \
+  --header 'X-Tenant-Id: YOUR_WORKSPACE_ID' \
+  --data '{
+    "name": "gcs-export-prod",
+    "audience": "langsmith-bulk-export",
+    "allowed_urls": ["https://sts.googleapis.com"]
+  }'
+```
+
+The response includes the identity's `id` and the `subject` to trust.
+
+- `allowed_urls` is optional. It limits where LangSmith sends the identity's tokens. To exchange tokens with Google Cloud, include `https://sts.googleapis.com`.
+- `allowed_agent_uuids` is optional. It limits the identity to the listed agents. Leave it unset for features that do not run as an agent, such as bulk exports.
+
+## Trust an identity from Google Cloud
+
+1. Create a workload identity pool and an OIDC provider that trusts LangSmith's issuer for the identity's subject and allows its audience. The subject mapping and the attribute condition are both required:
+
+    ```bash
+    gcloud iam workload-identity-pools create langsmith --location global
+    gcloud iam workload-identity-pools providers create-oidc langsmith \
+      --location global --workload-identity-pool langsmith \
+      --issuer-uri https://api.smith.langchain.com \
+      --allowed-audiences langsmith-bulk-export \
+      --attribute-mapping 'google.subject=assertion.sub' \
+      --attribute-condition "assertion.sub == 'ws:<workspace_id>:identity:<identity_id>'"
+    ```
+
+    The provider's resource name is `//iam.googleapis.com/projects/<project_number>/locations/global/workloadIdentityPools/langsmith/providers/langsmith`.
+
+1. Grant access to the identity's subject. Either grant the roles the feature needs directly to the subject:
+
+    ```text
+    principal://iam.googleapis.com/projects/<project_number>/locations/global/workloadIdentityPools/langsmith/subject/ws:<workspace_id>:identity:<identity_id>
+    ```
+
+    Or grant those roles to a service account, and let the subject impersonate it:
+
+    ```bash
+    gcloud iam service-accounts add-iam-policy-binding <service_account_email> \
+      --role roles/iam.workloadIdentityUser \
+      --member "principal://iam.googleapis.com/projects/<project_number>/locations/global/workloadIdentityPools/langsmith/subject/ws:<workspace_id>:identity:<identity_id>"
+    ```
+
+IAM binding changes can take a few minutes to take effect.
+
+## Self-hosted deployments
+
+Self-hosted LangSmith signs outbound identity tokens when its signing key set holds an RS256 RSA key of at least 2048 bits after the Ed25519 key. Configure the key set with `config.signingJwks` in the Helm chart, or with the `langsmith_signing_jwks` key in `config.existingSecretName`. See [Kubernetes setup](/langsmith/kubernetes). Without that key, the outbound identities API is unavailable, and features that use workload identity return `Workload identity is not configured on this deployment.`
+
+Google must be able to verify the tokens. Either expose the issuer's `/.well-known/openid-configuration` and `/.well-known/jwks.json` to the internet, or upload the public key set to the provider with `--jwk-json-path` and set `--issuer-uri` to the issuer. With an uploaded key set, upload the new public keys after each key rotation.
+
+The deployment must be able to reach `https://sts.googleapis.com`, and `https://iamcredentials.googleapis.com` when it impersonates a service account.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/outbound-identities.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
