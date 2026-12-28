@@ -1,0 +1,322 @@
+---
+title: Build adoptable playbooks
+sidebarTitle: Playbooks
+description: Turn shared skills into adoptable recurring workflows with per-user preferences, state, and schedules.
+---
+
+import ManagedDeepAgentsPublicBetaNote from '/snippets/javascript/langsmith/managed-agents-public-beta-note.mdx';
+
+Teams often want one agent to run recurring jobs for everyone, such as a morning brief, a weekly planner, or a release watchlist. Hardcoding one deployment schedule forces every person onto the same cadence and filters. Letting each person prompt from scratch means improvements to the workflow never reach the rest of the team.
+
+Playbooks separate shared workflow logic from personal configuration. You define a repeatable job once as a shared [skill](/langsmith/javascript/managed-agents-skills). Anyone can run it on demand, or adopt it on their own schedule and timezone. When you update the skill and redeploy, every adopter receives the improvement on their next run without losing their preferences or state.
+
+<ManagedDeepAgentsPublicBetaNote />
+
+## How it works
+
+Each adopted playbook separates three responsibilities:
+
+| Piece | Where it lives | Purpose |
+| --- | --- | --- |
+| **Playbook skill** | `skills/<name>/SKILL.md` (shared code) | Defines how the job runs and its default cadence. Updated on deploy. |
+| **Settings file** | `/memories/user/playbooks/<slug>.md` ([user memory](/langsmith/javascript/managed-agents-memory)) | Stores one person's overrides (`preferences`) and data carried between runs (`state`). |
+| **Personal schedule** | User-owned [runtime schedule](/langsmith/javascript/managed-agents-schedules#create-schedules-at-runtime) | Stores when the playbook runs for that person, tagged with `metadata`. |
+
+The example below builds a **Watchlist** playbook: a person asks the agent to watch a topic, repo, or release feed, and the agent reports only what changed since its last check, staying silent when nothing is new.
+
+## Author the playbook and lifecycle skills
+
+Define the concrete playbook first. Any skill whose description starts with `Playbook:` can run immediately on request or be adopted on a schedule:
+
+```markdown skills/watchlist/SKILL.md
+---
+name: watchlist
+description: "Playbook: watch a topic, repo, or release feed and report only what changed or needs the person."
+---
+
+# Watchlist
+
+Follow the `playbooks` skill to adopt, change, or stop this on a schedule.
+Each watch uses its own slug (`watchlist-<slug>`) and settings file.
+
+- **Default schedule**: `0 9,15 * * 1-5` (twice per weekday).
+- **Preferences**: `question` (what to watch), `sources` (URLs or searches),
+  and `needs_them` (what is worth reporting).
+- **State**: `last_pass` (ISO timestamp of the last completed check).
+
+## Each run
+
+1. Check `sources` for updates since `last_pass`.
+2. Report only items matching `needs_them`, each with a source link.
+3. Update `last_pass` after checking all sources. Do not advance past an
+   unreadable source without noting the gap.
+4. Send a short DM with what changed, or reply exactly `[quiet]` if nothing is new.
+```
+
+Add a second skill that defines how the agent adopts, edits, stops, and runs any playbook:
+
+```markdown skills/playbooks/SKILL.md expandable
+---
+name: playbooks
+description: "How playbooks (skills whose description starts with \"Playbook:\") are adopted on a schedule, changed, stopped, and run with personal settings."
+---
+
+# Playbooks
+
+Only adopt, change, or stop playbooks in a DM where `/memories/user/` is
+mounted. Running a playbook once on request needs no settings file or schedule.
+
+## Settings file
+
+Store one file per adoption at `/memories/user/playbooks/<slug>.md` with YAML
+frontmatter holding `playbook`, `preferences`, and `state`. Keep only personal
+overrides and working state here; never copy the skill's steps or defaults.
+The schedule is the single record of timing: inspect it with `list_schedules`
+rather than copying schedule IDs or crons into memory.
+
+## Lifecycle
+
+- **Adopt** (after explicit confirmation): Write `/memories/user/playbooks/<slug>.md`,
+  call `schedule_playbook` with the skill's default cron (or the person's
+  choice), their IANA timezone, and the task `"Run the <playbook> playbook with
+  /memories/user/playbooks/<slug>.md."` Record adoption under `## Playbooks` in
+  `/memories/user/AGENTS.md`.
+- **Change**: Edit `preferences` in the settings file. To change timing, cancel
+  the schedule and create a new one.
+- **Stop**: Cancel the schedule and mark it stopped in `AGENTS.md`. Keep the
+  settings file so the person can resume later.
+- **Run**: Read the playbook's skill and the settings file, apply `preferences`,
+  perform the work, and update `state`.
+```
+
+Point the agent to both skills in `instructions.md`:
+
+```markdown instructions.md
+# Playbook agent
+
+Skills whose description starts with `Playbook:` are repeatable workflows.
+Run one immediately when asked. When someone wants a playbook on a schedule,
+or wants to change or stop one, follow the `playbooks` skill in their DM.
+On a scheduled run with nothing new to report, reply exactly `[quiet]`.
+```
+
+## Add schedule tools
+
+Add [custom tools](/langsmith/javascript/managed-agents-tools) that create, list, and cancel user-owned schedules tagged with the playbook slug. Passing `key` makes each playbook adoption idempotent, `metadata` lets `list_schedules` label each playbook schedule, and the privacy check blocks personal schedule calls from shared channels:
+
+<Note>
+Keyed schedules and `SlackChannelAddress` require `managed-deepagents` version 0.11 or later and the matching `mda` CLI.
+</Note>
+
+Install the tools and model packages:
+
+```bash
+npm install langchain zod @langchain/openai
+```
+
+
+
+
+```ts tools/playbooks.ts expandable
+import { tool } from "langchain";
+import {
+  ScheduleExistsError,
+  ScheduleNotFoundError,
+  type ManagedDeepAgentRuntime,
+} from "managed-deepagents";
+import { z } from "zod";
+
+const USER = { type: "user" } as const;
+const SLUG = /^[a-z0-9][a-z0-9-]*$/;
+
+type ScheduleRuntime = Pick<ManagedDeepAgentRuntime, "thread" | "schedules">;
+
+function isPrivate(runtime: ScheduleRuntime): boolean {
+  const origin = runtime.thread?.origin;
+  if (!origin) return true;
+  const address = origin.channel.address;
+  return (
+    address?.provider === "slack" && address.conversationId.startsWith("D")
+  );
+}
+
+export const schedulePlaybook = tool(
+  async ({ playbook, task, cron, tz }, runtime) => {
+    const managed = runtime as typeof runtime & ScheduleRuntime;
+    if (!isPrivate(managed)) {
+      return "Adopt playbooks in a private conversation or direct message.";
+    }
+    if (!SLUG.test(playbook)) {
+      return "Use a lowercase playbook slug such as watchlist-releases.";
+    }
+    try {
+      const item = await managed.schedules!.create({
+        owner: USER,
+        cron,
+        timezone: tz,
+        newThread: true,
+        prompt: task,
+        key: `playbook:${playbook}`,
+        metadata: { kind: "playbook", playbook },
+      });
+      return `Scheduled playbook ${playbook} (${item.id}).`;
+    } catch (error) {
+      if (error instanceof ScheduleExistsError) {
+        return `Playbook ${playbook} is already scheduled. Cancel it first to change timing.`;
+      }
+      throw error;
+    }
+  },
+  {
+    name: "schedule_playbook",
+    description:
+      "Schedule an adopted playbook for the current person on a 5-field cron.",
+    schema: z.object({
+      playbook: z.string(),
+      task: z.string(),
+      cron: z.string(),
+      tz: z.string().default("UTC"),
+    }),
+  },
+);
+
+export const listSchedules = tool(
+  async (_input, runtime) => {
+    const managed = runtime as typeof runtime & ScheduleRuntime;
+    if (!isPrivate(managed)) {
+      return "Personal schedules are private; ask in a private conversation or direct message.";
+    }
+    const page = await managed.schedules!.list({ owner: USER, limit: 100 });
+    const lines = page.items.map((item) => {
+      const metadata = item.metadata ?? {};
+      const tag =
+        metadata.kind === "playbook" ? ` [playbook ${metadata.playbook}]` : "";
+      const when = item.cron ?? item.at;
+      return `${item.id} ${when}${tag}: ${item.prompt ?? ""}`;
+    });
+    return lines.join("\n") || "No schedules.";
+  },
+  {
+    name: "list_schedules",
+    description: "List the current person's schedules.",
+    schema: z.object({}),
+  },
+);
+
+export const cancelSchedule = tool(
+  async ({ scheduleId }, runtime) => {
+    const managed = runtime as typeof runtime & ScheduleRuntime;
+    try {
+      await managed.schedules!.delete(scheduleId, { owner: USER });
+    } catch (error) {
+      if (error instanceof ScheduleNotFoundError) {
+        return `No schedule ${scheduleId} of yours.`;
+      }
+      throw error;
+    }
+    return `Cancelled ${scheduleId}.`;
+  },
+  {
+    name: "cancel_schedule",
+    description: "Cancel one of the current person's schedules.",
+    schema: z.object({ scheduleId: z.string() }),
+  },
+);
+```
+
+
+## Configure Slack, user memory, and the agent factory
+
+Enable a [Slack channel](/langsmith/javascript/managed-agents-channels-slack#add-a-slack-channel) with working status off (so `[quiet]` runs stay silent) and declare user memory at the project root:
+
+
+
+```ts channels/slack.ts
+import { channels } from "managed-deepagents";
+
+export const channel = channels.slack({
+  name: "Playbook Agent",
+  status: false,
+});
+```
+
+```ts memory.ts
+import { defineMemory, memoryLayer } from "managed-deepagents";
+
+export const memory = defineMemory({ user: memoryLayer() });
+```
+
+
+Scheduled runs do not carry a live channel event, so default memory access denies user memory on them. Use an [agent factory](/langsmith/javascript/managed-agents-agent-definition#select-configuration-per-run) to mount user memory on private conversations and their scheduled runs (direct conversations with no channel origin, or one-on-one Slack DMs via [channel address](/langsmith/javascript/managed-agents-runtime#channel)):
+
+
+
+```ts agent.ts expandable
+import {
+  defineDeepAgent,
+  defineMemory,
+  memoryLayer,
+  type DefineDeepAgentConfig,
+  type ManagedServerRuntime,
+} from "managed-deepagents";
+
+import {
+  cancelSchedule,
+  listSchedules,
+  schedulePlaybook,
+} from "./tools/playbooks";
+
+function isPrivate(runtime: ManagedServerRuntime): boolean {
+  if (!runtime.thread) return false;
+  const origin = runtime.thread.origin;
+  if (!origin) return true;
+  const address = origin.channel.address;
+  return (
+    address?.provider === "slack" && address.conversationId.startsWith("D")
+  );
+}
+
+export function agent(runtime: ManagedServerRuntime) {
+  return defineDeepAgent({
+    name: "playbook-agent",
+    model: "openai:gpt-6.1-sol",
+    tools: [
+      { type: "web_search_preview" },
+      schedulePlaybook,
+      listSchedules,
+      cancelSchedule,
+    ] as DefineDeepAgentConfig["tools"],
+    memory: isPrivate(runtime)
+      ? defineMemory({ user: memoryLayer() })
+      : undefined,
+  });
+}
+```
+
+
+## Try it
+
+[Deploy the agent](/langsmith/javascript/managed-agents-deploy) and message it in a Slack direct message: "Watch LangChain releases for breaking changes twice a weekday in Pacific time." Confirm the agent creates `/memories/user/playbooks/watchlist-langchain-releases.md` and schedules a user-owned cron tagged `[playbook watchlist-langchain-releases]`. Edit `skills/watchlist/SKILL.md`, redeploy, and verify the next run uses the updated procedure while keeping the saved preferences and `last_pass` state.
+
+## Extend the pattern
+
+- Add more shared playbooks (such as `skills/morning-brief/SKILL.md` or `skills/weekly-planner/SKILL.md`) with descriptions starting with `Playbook:`.
+- Connect [MCP servers](/langsmith/javascript/managed-agents-mcp-connectors) such as Calendar, Gmail, GitHub, or Linear so playbooks inspect internal tools.
+- Combine playbooks with [Goals](/langsmith/javascript/managed-agents-goal-oriented) and [Dreaming](/langsmith/javascript/managed-agents-dreaming) in one multi-user assistant: goals share one hourly heartbeat, while adopted playbooks keep their own schedules.
+
+## See also
+
+- [Skills](/langsmith/javascript/managed-agents-skills): author shared procedures loaded on demand.
+- [Memory](/langsmith/javascript/managed-agents-memory): configure per-user durable memory.
+- [Schedules](/langsmith/javascript/managed-agents-schedules): create keyed user-owned runtime schedules.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/managed-agents-playbooks.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
