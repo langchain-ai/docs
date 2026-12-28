@@ -15,6 +15,127 @@ Weekly updates to [LangSmith Cloud](/langsmith/observability). For LangSmith Fle
 If you use self-hosted LangSmith, see the [self-hosted changelog](/langsmith/self-hosted-changelog) for updates.
 </Info>
 
+<Update label="December 21-28, 2026" rss={{ title: "2026-12-21 - LangSmith Cloud update" }}>
+
+## Highlights
+
+- **Redesigned navigation header and sidebar**: LangSmith now has a redesigned sidebar and header. The sidebar toggle sits at the start of the header, the organization and workspace selector sits at the top of the sidebar, and a fixed **Agents** row sits below it, with an **Overview** row when an agent is selected. The header groups the data plane picker, Search, Notifications, an icon-only Invite Team button, and **New agent** with the other controls next to Ask Engine, and the selected agent stays selected on the agents list page. [Learn more](/langsmith/navigate-agents).
+- **Workspace secrets stay on allowed hosts**: Workspace secrets now go only to the hosts they were saved for. On LangSmith Cloud, the LLM Gateway returns a 403 `secret_host_not_allowed` error when a request would send a secret to a host outside its allowed hosts, so a custom model configuration cannot send a workspace key somewhere unapproved. To add a host to an existing secret, paste its value again in **Settings** > **Secrets** or include `value` in `PUT /workspaces/current/secrets/{key}`, otherwise the request returns 400. Removing hosts or changing headers on the same hosts still works without the value. [Learn more](/langsmith/workspace-secrets).
+- **Stricter thread access checks for custom auth**: Thread ownership set by your custom auth handler now holds when a run creates a thread. Agent Server ignores `config.metadata` keys that thread authorization filters reference, including nested filters, so set those values by mutating the request metadata in your handler. Filtered thread streams now end at the next run or standalone state update if access is lost, and protocol v2 WebSockets close with code `4404`. Creating a cron no longer fails when an auth handler adds UUID or datetime values. [Learn more](/langsmith/custom-auth).
+- **Native Bedrock Converse through LLM Gateway**: The LLM Gateway now accepts native Amazon Bedrock `Converse` and `ConverseStream` requests, so Bedrock SDK clients no longer need a compatibility API. Point boto3 or `ChatBedrockConverse` at `<gateway-base>/bedrock` and set `AWS_BEARER_TOKEN_BEDROCK` to your LangSmith API key. Requests use your workspace AWS credentials, keep native JSON and event streams, apply model access, rate limit, and spend policies, and record token usage for cost tracking, while requests that match a guard policy are rejected. [Learn more](/langsmith/llm-gateway-api-formats).
+- **Deploy on a hosted model with no key**: During your free month, you can deploy Persistent Agent on Kimi K3, hosted by LangSmith, without adding an API key. Choose the **Hosted by LangSmith** card on the model step of the deploy flow, which shows a **No key needed** badge. The card appears only while your organization still has free model allowance left, and you can switch to your own provider key at any time. [Learn more](/langsmith/managed-agents-persistent-agent).
+- **Sandbox commands support stdin, kill, and auto-kill**: Commands you run in a sandbox over the streaming connection can now keep stdin open, accept more input after they start, and be killed on demand. Set `kill_on_disconnect` to stop a command once no client has streamed it for 30 seconds. The Python, JavaScript, and Java SDKs support all three, with `send_input`, `close_input`, and `kill` in Python and JavaScript, and `writeStdin`, `closeStdin`, and `kill` in Java. `client.sandboxes` now always streams over this connection, and `pty` commands need the deprecated `SandboxClient`. [Learn more](/langsmith/sandbox-sdk).
+
+## Tracing
+
+- Feedback and run updates sent without session_id now appear in the deprecated API usage banner and the org API-usage page, so you can see which calls need a session before the 2027 sunset.
+- Saving a threshold alert rule without a threshold now returns 400 instead of failing when the rule is evaluated. Your alert rule and action fields in the API reference now describe what each one does, and the test endpoint takes the unsaved rule and its actions in the request body.
+- You can mute an alert rule for a set time or until you unmute it. A muted rule keeps its matching and history but does not send notifications, and it resumes notifying from the first full minute after the mute ends. Manual test sends still go out while a rule is muted.
+- Alert action credentials, including webhook headers, PagerDuty integration keys, and Dynatrace API tokens, now show as `********` in alert reads unless you have `workspaces:manage-secrets`. Saving an action with `********` keeps the stored credential, and a changed webhook URL cannot keep stored headers without that permission.
+- You can now trace each Claude Agent SDK client on its own with `trace_claude_agent_sdk_client()`, setting its own run name, metadata, and thread ID so that each ticket or conversation groups into its own LangSmith thread. Tracing turned off in LangSmith now stops spans for Claude Agent SDK clients, including clients traced globally or per client.
+- Pass `cache=True` to `create_secret_anonymizer()` in the Python SDK to reuse redaction results for strings already checked, which cuts redaction time for later model calls in long conversations. The cache keeps a fingerprint of each string rather than the original text, and `LANGSMITH_SECRET_ANONYMIZER_CACHE_MAX_ENTRIES` sets its entry limit.
+
+## Gateway
+
+- Free trial deployments can now call hosted models through the gateway without a model key or Gateway Credits. Trial model usage draws down your trial credits, and after that allowance is used up, calls return a 402 with reason `free_trial_allowance_exhausted` until you upgrade or add Gateway Credits.
+- Spend caps on LLM gateway policies can now use a fixed date range, such as a semester or a contract term. Each custom period caps spend within its own dates, and requests are blocked outside every open period.
+- Weighted model fallback chains now accept an optional `affinity: {"session": true}` setting. Each session keeps the same candidate order on every request, so A/B tests stay consistent within a session. Requests without a session ID still draw a fresh random order.
+- Vertex connections now serve OpenAI's GPT partner models, such as `gpt-6.3-astra` and `gpt-6.2-sol`, through `POST /vertex/v1/responses`. Unified requests for these models on `/v1/chat/completions` or `/v1/responses` also route to Responses, and your Vertex location must be `global` or `us`.
+- Vertex passthrough now transcribes audio with Google Cloud Speech-to-Text. Send `POST` requests to `/vertex/v2/recognizers/_:recognize` or `/vertex/v2/projects/{project}/locations/{location}/recognizers/_:recognize` with your gateway key, and use a location such as `us` or `eu` for `chirp_3`. Your service account needs the `speech.recognizers.recognize` permission.
+- Tool kit details now group tools by server, with **Edit tools** and **Check tool availability** at the top and **MCP setup** collapsed in its own card below. Tool kits can be edited and saved without a mandatory review step, and optional label customization still opens review.
+- Run `langsmith tools list`, `langsmith tools search`, `langsmith tools call` and `langsmith tools connect` in the CLI to list and call the MCP tools in your workspace's Tool Gateway, from a shell or an agent, with your LangSmith login and no per-server setup.
+- Tool Gateway setup for Managed Agents, Claude Code, Grok Build (Cursor), and Curl now includes a **Generate API key** button. Setup snippets show `[YOUR_LANGSMITH_API_KEY]`, so you can replace it with your full key.
+- When Google rejects a stored token for Gmail, Calendar, Drive, Docs, Sheets, Slides, Meet, or BigQuery tools, your agent now shows the connect card so you can reconnect the account instead of failing silently. Calls made with a revoked Google connection now prompt you to reconnect.
+- Editing, deleting, and pricing workspace model configurations now requires the **workspaces:manage-model-configs** permission. Workspace Editors without it can still use presets, but the actions are hidden or disabled.
+- Integration tools now require an explicit invoke grant for your workspace key. Calls to tools such as `pylon_update_issue` return the integration-disabled error when the key lacks `mcp-servers:invoke`, instead of running with missing credentials.
+- The `langsmith_oauth_connection` Terraform resource now accepts `authorization_params`, so you can add extra query parameters such as `resource` to OAuth authorization requests. Updating these parameters applies in place, and omitting them keeps the existing values.
+
+## Prompts and playground
+
+- Organization secrets can no longer be sent to custom endpoints such as Azure OpenAI or vLLM in playground requests. Organization secrets now reach only their provider's default hosts, and requests that try any other host return 403. For custom endpoints, use workspace secrets with allowed hosts configured by a workspace admin.
+- Model pickers in Model Configurations and Playground now include Claude Opus 5.6 and Sonnet 5.6 for Anthropic, Vertex AI, and Amazon Bedrock, Gemini Helium for Google Gemini and Vertex AI, and GPT-6.3 Astra for OpenAI. Select them from the dropdown without typing a custom model ID.
+- Model discovery for custom models in the Playground now uses the workspace you have selected. Your endpoint returns models and config schemas for that workspace, and each workspace keeps its own cached results.
+
+## Evaluators
+
+- JavaScript code evaluators now run each call in its own isolated worker with no permissions, so user code cannot reach `Deno`, `fetch`, or `WebSocket`. Evaluator calls that used to leak host objects now return errors instead.
+- Trajectory evaluators are now available in AWS US, APAC, and Azure US. Create, preview, and schedule trajectory rules from Online Evaluators in those regions.
+- Hidden Alignment rules no longer count toward your run rule limit once their parent evaluator rule is disabled or deleted. Creating a rule with corrections or a reused LLM evaluator now reserves a slot for its Alignment rule, so the limit is no longer exceeded by two.
+
+## Datasets and experiments
+
+- Filter experiment examples by reference output: **Filters** now includes **Reference Output** and **Reference Output Key** conditions, and the **Reference Outputs** column menu has a **Filter** entry, so you can show only the examples whose reference outputs match. The `example_filter` field on the experiment runs query endpoint is available now, and the Python, JavaScript, Go, and Java SDKs include it.
+
+## Administration
+
+- Organization admins with SSO enabled can now see how each member was provisioned, including SCIM, SAML JIT, OIDC JIT, or SSO Groups, and filter the Members table by provisioning method or by SCIM and User Group names. Select **Columns** > **Provisioning** to show the provisioning method and any linked SCIM login, and open the provisioning pane to compare group role mappings with the member's current roles.
+- You can now create deny access policies that hide traces owned by a user other than the caller, and callers without a LangSmith user ID see no traces under such a policy.
+- OAuth provider writes now require the **Manage authentication** organization permission in addition to the deployment permission. Creating, editing, and deleting OAuth providers in **Settings** > **OAuth Providers** now requires that permission, and registering a new MCP OAuth provider from its server URL now returns a 403 error that asks an organization admin to register the provider first if you lack it. Reusing an existing provider for the same MCP server URL and redirect URIs does not require it.
+- You can now sign in with SSO from the organization picker to open organizations your current sign-in cannot reach, and switching between organizations keeps your other sign-ins so you can return to them without signing in again.
+- Signups, magic links, and new email addresses from known disposable email domains are now rejected before delivery, and your users see the disposable-address error instead. Addresses that match your `EMAIL_VERIFICATION_ALLOWLIST` pattern are still accepted, and password recovery is not affected.
+- Revoking an app in **Authorized applications** now cuts off its access, including apps that requested no scopes. Repeating the revocation returns success instead of an error, and the app can no longer exchange codes or refresh tokens for you.
+- Agent-owned credential secrets and OAuth2 tokens are now returned only to workspace credential managers and to the runtime key of the agent's live deployment. Deployment permissions such as deployments:read and deployments:update no longer reveal or refresh them.
+
+## Deployment
+
+- Transcript pages for threads stored as transcript entries now load from the newest turns, so long threads return faster. A page whose cursor points at a turn that was removed now returns a 410 error, and you should read the first page again.
+- Transcript queue items now include an `is_steer` field that is `true` for a run sent as a steer: an `enqueue` run with no command whose metadata sets `steer` to `true`, or sets `mda_takeable` when `steer` is unset. Your client can show a waiting steer under the live turn, even after a reload or from another tab.
+- Studio chat now shows the agent's plan in a drawer above the input while a run is active or a task is unfinished, so you can follow `write_todos` progress as it streams in both the default chat and V2 chat.
+- Legacy chat now shows the text of AI messages that call tools, with their tool calls collapsed into a single group below the text.
+- Monitoring section links in dashboards now carry readable section names, such as `?section=cost-and-tokens`, so you can share a link that opens directly to that section.
+- Agents can now publish files as artifacts: files written under `<workspace>/outputs/` are saved automatically at the end of each turn, and program code can call `ctx.publish_artifact` (`publishArtifact`) directly. Inline files and oversized text in tool results are stored as artifacts too, so they no longer bloat thread history.
+- Channel messages and runs you start with `multitaskStrategy: "enqueue"` can now steer an active run: set `steer` to `true` in run metadata, and the active run takes those messages before its next model call. The `mda_takeable` key is deprecated; send `steer` instead.
+- Async subagents can now opt into read-only access to your permitted project memory with `inherit_memory` (Python) or `inheritMemory` (TypeScript). Memory is off by default for async subagents, and their prompts do not include it automatically; workers read files under `/memories/` on demand.
+- Agent Server deployments built with `langsmith mda` or `mda` can now set thread retention in `langgraph.json` under `checkpointer.ttl`, and MDA keeps the rest of the generated configuration.
+- You can now omit the default identity prompt from Managed Agents by setting `advanced={"include_identity_prompt": False}` in Python or `advanced: { includeIdentityPrompt: false }` in TypeScript. Your authored instructions are unchanged.
+- Runs can now read their conversation's verified kind as `runtime.thread.origin.conversation_kind` (`conversationKind` in npm), so your app can decide what a run may do from who can read the conversation. It is `None`/`null` when unknown or after a hand-off to another conversation. Slack group DMs and channels are now checked with `conversations.info` for sharing, and a DM is marked unshared only when its sender is in your own workspace.
+- Agent Auth now lists GitHub App installations directly from your LangSmith GitHub connection, so you no longer need the App's private key to see which accounts it is installed on.
+- After your agent deploys, the setup wizard now shows next steps: connect more apps and view traces. Tool kits also show a logo for each server, in the tool kit editor and in the tool kit dialog.
+- Azure data planes accept a `tier` of `PROD` or `DEV` when you create them. `PROD` is the default and adds a zone-redundant PostgreSQL standby where the region supports it, while `DEV` creates a smaller data plane that is not highly available.
+- New Azure data planes run sandboxes only when you turn on **Sandboxes** at creation or set `sandboxes_enabled` to `true`, and existing data planes keep their sandboxes. Sandbox hosts now run on 8-vCPU `Standard_D8ds_v5` or `Standard_D8ds_v6` nodes, and you can set their CPU and memory with `spec.sandboxes.host.resources.requests`.
+- Azure data planes now check regional and VM family vCPU quota for every node pool when they are created and when their configuration changes, so a data plane no longer becomes active before SmithDB or sandbox hosts can get nodes. You can run `unified` SmithDB topology in one pod on an instance-store node with `spec.smithdb.topology` set to `unified`, and set pod resources with `spec.smithdb.unified.resources`.
+- Azure BYOC data planes that use a custom Azure Container Registry now receive LangSmith image updates. Rollouts wait until images are copied into your registry before they apply them, so the copy completes before your data plane starts pulling the new release.
+
+## Sandboxes
+
+- Overlay sandbox boxes created with persistent=false now start with the Docker images held by their snapshot, so `docker compose up` finds them without pulling. Persistent overlay boxes still start with an empty Docker store and pull images as before.
+- Registry URLs can no longer contain credentials. Creating or updating a registry with a URL like `https://user:pass@host` now returns a validation error, and registry responses no longer show credentials from URLs saved earlier.
+
+## Engine
+
+- Hosted LangSmith Chat now runs its model in OpenAI's Fast mode, which shortens the wait on slow turns. Each Chat call is charged at Fast mode's rate, twice the standard price, so an organization uses its included Chat credits about twice as fast.
+- Engine run keys now work only in the workspace they were minted for. A key for one workspace returns 403 when it is used with another workspace's ID in the same organization.
+- Insights Gemini and Vertex AI models now send requests only to Google's API endpoints. Saved Google presets that set a custom HTTP transport or per-request HTTP options are rejected, and Vertex AI service account credentials now use Google's OAuth token endpoint.
+
+## Fixes and improvements
+
+<Accordion title="Show all fixes">
+
+- Feedback that sends only `run_id` to `POST /feedback` or in a multipart request no longer returns a 501 error for recent runs.
+- Sign-in no longer fails with a stale URL fragment in the return URL. SAML, social sign-in, email signup, and password reset now complete and sign you in when the return URL has a fragment.
+- Studio Chat now offers **Re-run from previous step** when a tool fails during an interrupt, so you can submit a corrected answer on a new branch. If Chat cannot re-run, **Open Graph** takes you to Graph to re-run from the step before the prompt, and tools may run again.
+- Chat opens the pages you ask for again. Requests such as "take me to my datasets" no longer wait 30 seconds before failing with "Didn't open".
+- Calling `/invoke_prompt` with a malformed f-string or mustache template now returns a `400` Problem Details response with `application/problem+json` and a `detail` message, instead of failing with an unhandled error.
+- Runs with LangChain messages that store their fields under `data` now show the full conversation, including roles, text, tool calls, and tool results, instead of missing messages or empty text.
+- Fixed Agent Server deployments with tracing failing at startup when your app needs a newer `typing_extensions` than the tracing packages bundle. Apps now start with tracing on, and anyio 4.16 imports correctly.
+- Studio's Trace tab now shows traces for local Agent Server runs that trace to an agent, instead of showing "No runs found."
+- Vendor usage sync no longer fails when OpenAI reports a negative usage correction, and corrections are stored as reported.
+- Playground replay no longer fails when a saved assistant message contains tool calls with object-valued arguments. Those tool calls now load and replay correctly.
+- Builds of apps that import `langsmith` with Next.js Turbopack no longer fail with `Can't resolve 'ws'` when the optional `ws` package is not installed. Apps that use only `client.sandboxes` no longer need `ws`.
+- Calls to GitHub tools such as `get_file_contents` and `pull_request_read` through a tool kit failed with error `-32020` and now succeed.
+- Built-in tool servers now accept your LangSmith token on BYOC data planes without an `X-Tenant-Id` header, so `tools/list` returns results instead of a 401 error.
+- Fixed an issue where pressing Browser Back after Sign in again in the org switcher left the tab signed in but unable to load data. Your session now resets on return, and you can sign in again.
+- Sandbox clients no longer leave tracing threads running after they are dropped, so long-running workers that create a sandbox client per conversation no longer grow their thread count over time.
+- Sandboxes that run Go no longer hit segfaults or compiler panics during memory captures, including stops, checkpoints, restore templates, and live migrations, because the free-page hint round that corrupted guest memory has been removed.
+- Your `wrapClaudeAgentSDK` traces now keep the `thread_id` you pass in metadata, so a ticket and its follow-up stay in one thread. Claude's session ID is stored in `claude_session_id`.
+- Background checkpoint cleanup no longer stalls when a thread with thousands of checkpoints is deleted or pruned, so queued deletions for other threads now complete.
+- When GitHub blocks repository creation until SAML SSO is authorized, the deploy error now includes a clickable **Authorize SAML SSO** link to the organization's SSO page, so you can authorize and retry without leaving the error.
+- Access policy role pickers now list only workspace-scoped roles, so **Create policy**, **Edit policy**, and **Add roles** in policy details no longer offer organization-scoped custom roles that failed with `role not found`.
+
+</Accordion>
+
+</Update>
+
 <Update label="December 7-14, 2026" rss={{ title: "2026-12-07 - LangSmith Cloud update" }}>
 
 ## Highlights
