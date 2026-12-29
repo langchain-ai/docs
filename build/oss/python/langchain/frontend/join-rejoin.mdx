@@ -1,0 +1,163 @@
+---
+title: Join & rejoin streams
+description: Disconnect from and reconnect to running agent streams
+---
+
+Join and rejoin lets you disconnect from a running agent stream without stopping the agent, then reconnect to it later. The agent continues executing server-side while the client is away, and you pick up the stream exactly where you left off.
+
+import { PatternEmbed } from "/snippets/pattern-embed.jsx"
+
+<PatternEmbed pattern="join-rejoin" />
+
+import RequiresLanggraphServer from '/snippets/python/oss/requires-langgraph-server.mdx';
+import UseStreamTypeInference from '/snippets/python/oss/use-stream-type-inference.mdx';
+
+<RequiresLanggraphServer />
+
+## Why join & rejoin?
+
+Traditional streaming APIs tightly couple the client and server: if the client disconnects, the stream is lost. Join and rejoin breaks this coupling, enabling several important patterns:
+
+- **Network interruptions**: mobile users moving between cell towers or Wi-Fi networks can seamlessly resume
+- **Page navigation**: users navigating away from a chat page and returning later without losing progress
+- **Mobile backgrounding**: apps suspended by the OS can rejoin the stream when foregrounded
+- **Long-running tasks**: agents performing multi-minute operations (research, code generation, data analysis) where users don't need to keep the page open
+- **Multi-device handoff**: start a conversation on your phone, rejoin on your desktop
+
+## Core concepts
+
+The join/rejoin pattern uses these options and methods:
+
+| Method / Option | Purpose |
+|---|---|
+| `threadId` | Bind the stream to the LangGraph thread you want to observe |
+| `onThreadId` | Persist newly-created thread IDs so a remount can reconnect |
+| `stream.disconnect()` | Leave the stream client-side while the agent keeps running server-side |
+| `stream.hydrate()` | Read the thread again and join its running run |
+| Remount with the same `threadId` | Reattach to in-flight work after navigation or a page reload |
+
+<Note>
+**Join/rejoin uses `stream.disconnect()`, not `stream.stop()`.** By default, `stream.stop()` **cancels the active run**: it disconnects the client *and* cancels the run on the server. For join/rejoin, call `stream.disconnect()` (alias for `stop({ cancel: false })`) so the agent continues processing while you are away.
+
+To cancel execution explicitly from app code, use `stream.stop()` or [`client.runs.cancel`](https://reference.langchain.com/python/langgraph-sdk/_async/runs/RunsClient/cancel).
+</Note>
+
+## Setting up `useStream`
+
+The key setup step is persisting `threadId`. When the component remounts with
+the same thread ID, the stream attaches to the thread's current state and any
+in-flight run.
+
+<UseStreamTypeInference />
+
+```tsx
+import { useStream } from "@langchain/react";
+import { useCallback, useState } from "react";
+
+function Chat() {
+  const [connected, setConnected] = useState(true);
+  const [threadId, setThreadId] = useState<string | null>(
+    () => sessionStorage.getItem("activeThreadId"),
+  );
+
+  const stream = useStream<typeof myAgent>({
+    apiUrl: "http://localhost:2024",
+    assistantId: "join_rejoin",
+    threadId,
+    onThreadId(id) {
+      setThreadId(id);
+      if (id) sessionStorage.setItem("activeThreadId", id);
+    },
+  });
+
+  const disconnect = useCallback(() => {
+    void stream.disconnect();
+    setConnected(false);
+  }, [stream]);
+
+  const rejoin = useCallback(async () => {
+    await stream.hydrate();
+    setConnected(true);
+  }, [stream]);
+
+  return (
+    <div>
+      <ConnectionStatus connected={connected} />
+      <MessageList messages={stream.messages} />
+      <ChatControls
+        stream={stream}
+        threadId={threadId}
+        connected={connected}
+        onDisconnect={disconnect}
+        onRejoin={rejoin}
+      />
+    </div>
+  );
+}
+```
+
+## Submitting messages
+
+Submit messages normally. The thread ID binding is what allows a later remount
+to reconnect to the same conversation:
+
+```ts
+stream.submit({ messages: [{ type: "human", content: text }] });
+```
+
+## Disconnecting from a stream
+
+Call `stream.disconnect()` to leave the stream without cancelling the run. The agent continues processing server-side.
+
+```ts
+await stream.disconnect();
+// equivalent to: await stream.stop({ cancel: false })
+```
+
+Do **not** use `stream.stop()` here. By default, it cancels the run on the server.
+
+After calling `disconnect()`:
+- `stream.isLoading` becomes `false`
+- Your own `connected` flag should also become `false`
+- The messages already shown stay, except a reply cut off mid-step, which disappears
+- The agent continues running on the server
+- No new tokens stream until you rejoin
+
+## Rejoining a stream
+
+Call `stream.hydrate()` to read the thread again and join its running run:
+
+```ts
+await stream.hydrate();
+setConnected(true);
+```
+
+A component that mounts with the saved thread ID, for example after navigation
+or a page reload, joins the running run the same way.
+
+After rejoining:
+- `connected` becomes `true`
+- Any messages generated while disconnected are delivered
+- New streaming messages resume in real-time
+- If the agent is still running, `stream.isLoading` becomes `true`; if it has
+  already finished, you receive the final state immediately
+
+## Best practices
+
+- **Use `disconnect()` for join/rejoin, `stop()` to cancel**: navigating away or backgrounding the app should call `stream.disconnect()`. A user-facing "Stop" or "Cancel" button should call `stream.stop()` (or [`client.runs.cancel`](https://reference.langchain.com/python/langgraph-sdk/_async/runs/RunsClient/cancel)).
+- **Always save the thread ID**: without it, rejoining is impossible. Use both component state and persistent storage for resilience.
+- **Show clear connection state**: users should always know whether they are receiving live updates or viewing a snapshot.
+- **Auto-rejoin on visibility change**: use the Page Visibility API to automatically rejoin when the user returns to the tab.
+- **Set reasonable timeouts**: if a rejoin attempt takes too long, fall back to fetching the thread history instead.
+- **Clean up stale threads**: remove persisted thread IDs when the user starts over or the backend reports that the thread is unavailable.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/oss/langchain/frontend/join-rejoin.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
