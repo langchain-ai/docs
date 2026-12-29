@@ -1,0 +1,166 @@
+---
+title: Delete organizations
+sidebarTitle: Delete organizations
+description: Delete an organization and all of its data from a self-hosted LangSmith instance with the LangSmith API.
+---
+
+On self-hosted LangSmith, an instance admin can delete an organization and all of its data with the LangSmith API. Deletion runs in the background and cannot be undone.
+
+<Note>
+Deleting an organization through the API requires Helm chart version 0.18.15 or later on the 0.18 line. The 0.19.0 release candidates do not include it yet. On earlier versions, use the [deletion script](#delete-an-organization-on-earlier-versions).
+</Note>
+
+## Prerequisites
+
+- Your email is listed in `config.superAdmins` in your Helm values:
+
+  ```yaml
+  config:
+    superAdmins:
+      - admin@example.com
+  ```
+
+- You are an [Organization Admin](/langsmith/rbac#organization-admin) or [Organization Operator](/langsmith/rbac#organization-operator) in your own organization.
+- You have a [personal access token (PAT)](/langsmith/create-account-api-key) from your organization. Service keys are not accepted.
+
+## Find the organization ID
+
+List every organization on the instance with your PAT:
+
+```bash
+curl "https://<your-langsmith-host>/api/v1/orgs?include_all=true" \
+  -H "x-api-key: <your-pat>"
+```
+
+Each organization in the response has an `id` and a `display_name`. Check the display name before you delete the organization, because deletion cannot be undone.
+
+## Delete an organization
+
+Send a `DELETE` request with your PAT:
+
+```bash
+curl -i -X DELETE "https://<your-langsmith-host>/api/v1/orgs/<organization_id>" \
+  -H "x-api-key: <your-pat>"
+```
+
+The response is one of the following:
+
+- **`202 Accepted`**: The deletion started or is already in progress. The `Location` header contains the status URL.
+- **`204 No Content`**: The organization does not exist or was already deleted.
+- **`403 Forbidden`**: You do not meet the [prerequisites](#prerequisites).
+- **`409 Conflict`**: The organization is the default SSO provisioning organization on an instance with OIDC SSO, or it is the organization set in `config.agentBuilder.oauthProviderOrgId` or `fleet.oauth.providerOrgId`. Make another organization the default, or change the setting, then retry.
+
+Once the request is accepted, the organization is disabled. Shortly after, its members and API keys can no longer access it.
+
+## Check the deletion status
+
+Send a `GET` request to the status URL:
+
+```bash
+curl "https://<your-langsmith-host>/api/v1/orgs/<organization_id>/deletion" \
+  -H "x-api-key: <your-pat>"
+```
+
+While the deletion runs, the response contains its `status` and the time of the request in `requested_at`:
+
+- **`QUEUED`** or **`RUNNING`**: The deletion is waiting to start or in progress.
+- **`RETRYING`**: The deletion was interrupted and resumes on its own. No action is needed.
+- **`FAILED`**: The deletion stopped. `last_failed_at` and `last_error` describe the error. See [Retry a failed deletion](#retry-a-failed-deletion).
+
+When the deletion finishes, the endpoint returns `410 Gone`. If no deletion was requested for the organization, or the deletion finished more than 30 days ago, the endpoint returns `404 Not Found`.
+
+A deletion takes at least an hour, and longer for organizations with a large amount of trace data. If a LangSmith pod restarts during a deletion, the deletion resumes on its own. If the deletion is interrupted repeatedly, its status changes to `FAILED`.
+
+## Retry a failed deletion
+
+If the status is `FAILED`, check `last_error`, resolve the cause, and send the `DELETE` request again. The deletion restarts and removes the data that remains.
+
+## Review what is deleted
+
+The deletion removes the organization, its workspaces, and their data, including traces, datasets, experiments, prompts, deployments, Fleet agents, sandboxes, and stored files.
+
+The deletion keeps the following:
+
+- **Audit log entries**: Entries that record the deletion request.
+- **Users in other organizations**: Accounts of users who are also members of another organization.
+- **Instance admin accounts**: Accounts whose email is in `config.superAdmins`, even if the deleted organization was their only organization.
+
+## Delete an organization on earlier versions
+
+On Helm chart versions earlier than 0.18.15, delete an organization with a script that removes its traces from ClickHouse and the organization from Postgres. The script does not remove data in blob storage or in other services.
+
+### Script prerequisites
+
+Before you run the script, set up the following:
+
+1. kubectl
+
+   * [https://kubernetes.io/docs/tasks/tools/](https://kubernetes.io/docs/tasks/tools/)
+
+2. PostgreSQL client
+
+   * [https://www.postgresql.org/download/](https://www.postgresql.org/download/)
+
+3. PostgreSQL database connection:
+
+   * Host
+   * Port
+   * Username
+     * If using the bundled version, this is `postgres`
+   * Password
+     * If using the bundled version, this is `postgres`
+   * Database name
+     * If using the bundled version, this is `postgres`
+
+4. ClickHouse database credentials
+
+   * Host
+   * Port
+   * Username
+     * If using the bundled version, this is `default`
+   * Password
+     * If using the bundled version, this is `password`
+   * Database name
+     * If using the bundled version, this is `default`
+
+5. Connectivity to the PostgreSQL database from the machine you run the script on.
+
+   * If you are using the bundled version, you may need to port forward the postgresql service to your local machine.
+   * Run `kubectl port-forward svc/langsmith-postgres 5432:5432` to port forward the postgresql service to your local machine.
+
+6. Connectivity to the ClickHouse database from the machine you run the script on.
+
+   * If you are using the bundled version, you may need to port forward the clickhouse service to your local machine.
+     * Run `kubectl port-forward svc/langsmith-clickhouse 8123:8123` to port forward the clickhouse service to your local machine.
+   * If you are using ClickHouse Cloud, specify the `--ssl` flag and use port `8443`
+
+7. The script to delete an organization
+
+   * Download the [delete organization script](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/scripts/delete_organization_sh)
+
+### Run the deletion script
+
+Run the following command to run the organization removal script:
+
+```bash
+sh delete_organization.sh <postgres_url> <clickhouse_url> --organization_id <organization_id>
+```
+
+For example, if you are using the bundled version with port-forwarding, the command would look like:
+
+```bash
+sh delete_organization.sh "postgres://postgres:postgres@localhost:5432/postgres" "clickhouse://default:password@localhost:8123/default" --organization_id 4ec70ec7-0808-416a-b836-7100aeec934b
+```
+
+The organization no longer appears in the LangSmith UI.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/script-delete-an-organization.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
