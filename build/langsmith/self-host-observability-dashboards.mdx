@@ -1,0 +1,150 @@
+---
+title: Monitor self-hosted LangSmith with Datadog or Grafana
+sidebarTitle: Observability dashboards
+description: Import dashboards for API health, ingestion, automation rules, SmithDB, and Sandboxes into Datadog or Grafana with Prometheus.
+---
+
+LangChain provides prebuilt dashboard definitions that chart the health of a self-hosted LangSmith installation in your own Datadog organization or Grafana instance. Import them to watch API errors, ingestion backlogs, and storage and sandbox hosts alongside the rest of your infrastructure.
+
+Start with **Instance vitals** to check whether the API responds normally and workers keep up with incoming tasks. Use the **SmithDB and Sandboxes** dashboard to investigate storage or sandbox host issues. If you do not run an external monitoring system, use [built-in observability](/langsmith/self-host-instance-health).
+
+| Dashboard | Datadog | Grafana with Prometheus |
+| --- | --- | --- |
+| [Instance vitals](#instance-vitals) | <a href="/langsmith/instance-vitals-datadog.json" target="_blank" rel="noopener noreferrer">Datadog JSON</a> | <a href="/langsmith/instance-vitals-grafana.json" target="_blank" rel="noopener noreferrer">Grafana JSON</a> |
+| [SmithDB and Sandboxes](#smithdb-and-sandboxes) | [Datadog JSON](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/examples/langsmith-observability/datadog-dashboard.json) | [Grafana JSON](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/examples/langsmith-observability/grafana-dashboard.json) |
+
+The files contain queries, not telemetry. You need permission to configure collection and import dashboards. Keep metrics endpoints private. Back up any dashboard you plan to replace, because importing JSON into an existing Datadog dashboard overwrites its contents.
+
+## Instance vitals
+
+Datadog and Grafana share nine charts for API health, ingestion, and automation. Grafana also includes 11 expandable rows for troubleshooting.
+
+For the nine overview charts, scrape `/metrics` once per pod on two services:
+
+- **Backend** on port `1984`: API and automation metrics.
+- **Platform backend** on port `1986`: Ingestion queue metrics.
+
+If you already collect these metrics, reuse those targets.
+
+<Tabs>
+  <Tab title="Datadog">
+    1. Use the Datadog Agent's [OpenMetrics integration](https://docs.datadoghq.com/integrations/openmetrics/) with `openmetrics_endpoint` and no metric namespace prefix. Collect `langsmith_http_responses`, `langsmith_http_requests_latency_seconds`, and `langsmith_saq_queue_.*` from the backend and `langsmith_asynq_.*` from the platform backend.
+    2. Set `histogram_buckets_as_distributions: true` on the backend check. Enable percentile aggregations for the latency distribution in Datadog to query p95. Datadog Agent v7.32.0 and later match counters without the `_total` suffix and append `.count`. Check that the response counter appears as `langsmith_http_responses.count`.
+    3. Create a dashboard and import the Instance vitals Datadog JSON. Select one **cluster** (`kube_cluster_name`) and **namespace** (`kube_namespace`). If your tags differ, edit the dashboard variables to match.
+  </Tab>
+  <Tab title="Grafana">
+    1. Use the [Prometheus scrape configuration](/langsmith/export-backend#metrics). Keep the `namespace`, `service`, and `pod` labels and the latency histogram buckets.
+    2. In Grafana, select **Dashboards** > **New** > **Import**, upload the Instance vitals Grafana JSON, and select **Import**.
+    3. Select the **Prometheus** data source and **Namespace** for one installation. If multiple clusters share the same namespace in that data source, add a cluster filter to each query before comparing values.
+    4. Set **Backend service** to the exact Kubernetes Service name for the backend on port `1984`. The default is `langsmith-backend`.
+  </Tab>
+</Tabs>
+
+Compare the overview charts over the same interval. For example, if traces arrive late but API latency stays low, check whether ingestion tasks are waiting longer or retrying.
+
+| Area | What to check |
+| --- | --- |
+| API | Compare responses per second, HTTP 5xx responses per second, and p95 request latency over the same interval. |
+| Ingestion | Compare pending tasks with the age of the oldest pending task. Age resets on retry, so also check [tasks awaiting retry](/langsmith/self-host-smithdb-metrics#langsmith_asynq_ingestion_queue_retry). |
+| Automation | Compare waiting and running jobs. Scheduled jobs are due later. If the backlog keeps growing, check [automation rules metrics](/langsmith/self-host-run-rules-metrics). |
+
+Each replica reports the same queue depth. The dashboards take the maximum across replicas rather than adding the values.
+
+### Investigate an issue in Grafana
+
+Collapse **Overview** to see the other rows, then expand the row for the component you want to investigate. For example, if API latency increases, expand **Application** to check traffic by route and **Kubernetes** to check CPU and memory by pod.
+
+Each query filters by `namespace`. For external services, label the metrics with the namespace of the installation they serve or adjust the queries to match your labels. A panel shows **No data** if Prometheus has no matching series.
+
+| Row | Metric source |
+| --- | --- |
+| Application and Workers | Backend and platform backend targets from the overview |
+| Prometheus | Scrape health metrics for targets with a `service` label |
+| Kubernetes | `kube-state-metrics` and the kubelet's cAdvisor metrics |
+| PostgreSQL and Redis | `postgres_exporter` and `redis_exporter`, respectively |
+| ClickHouse | Native ClickHouse metrics, profile events, and asynchronous metrics |
+| SmithDB and migration | [SmithDB services](#smithdb) and the migration process while it runs |
+| Ingress | `ingress-nginx` controller metrics |
+| Sandboxes | [Sandbox host metrics](#sandboxes) |
+
+## SmithDB and Sandboxes
+
+Download the [collection examples](https://github.com/langchain-ai/helm/tree/main/charts/langsmith/examples/langsmith-observability) from the Helm repository, not the chart archive. Configure only the components you run, then import the corresponding dashboard from the table above. Each component has its own tab.
+
+Grafana requires version 13 or later for the tabbed dashboard. For older versions, use the [standalone SmithDB dashboard in Classic format](https://github.com/langchain-ai/helm/blob/main/charts/langsmith/examples/langsmith-observability/components/smithdb/grafana.json).
+
+### SmithDB
+
+Follow [Configure SmithDB observability](/langsmith/self-host-smithdb-observability). Under `components/smithdb/`, merge `datadog-values.yaml` or `prometheus-values.yaml` into your Helm values. The examples also collect ingestion metrics from the ingest queue and platform backend. Avoid scraping the same targets twice.
+
+Grafana uses raw Prometheus names. Datadog expects the `smithdb.` prefix for SmithDB metrics and `service:smithdb*` for error logs. For help interpreting the charts, see [Essential SmithDB metrics](/langsmith/self-host-smithdb-metrics).
+
+<Accordion title="Use a different SmithDB prefix in Datadog">
+  From the root of a local copy of the Helm repository, regenerate the dashboard to match your OpenMetrics namespace. For example, for `namespace: custom_smithdb`, include the trailing dot:
+
+  ```bash
+  python3 charts/langsmith/examples/langsmith-observability/generate_dashboards.py \
+    --smithdb-metrics-prefix custom_smithdb.
+  ```
+
+  For an empty namespace, pass `--smithdb-metrics-prefix ''`. The generator does not change collection settings, log filters, or `langsmith_*` queries.
+</Accordion>
+
+### Sandboxes
+
+Use the `sandbox-host` Firecracker runtime. Allow collectors to reach port `19190` on the private node network. Restrict access with node firewall rules and keep collector tolerations for dedicated sandbox nodes.
+
+<Warning>
+Changing host pod annotations or mount options rolls the sandbox hosts and suspends running sandboxes. Schedule these changes during a maintenance window.
+</Warning>
+
+<Tabs>
+  <Tab title="Datadog">
+    1. Use Agent 7.36 or later with Kubernetes Autodiscovery. Check that your chart supports `sandboxes.sandboxHost.deployment.podAnnotations`.
+    2. Merge `components/sandboxes/datadog-values.yaml` into your Helm values. Combine existing checks in the same annotation because Helm replaces the entire string. Keep the histogram sums and counts for mean durations.
+    3. Apply the values with your current chart version. Check the Agent's scrape status and look for `langsmith_sandbox_host_live_sandboxes` in Datadog.
+    4. Select **env**, **cluster**, and **namespace**. The cluster picker uses `cluster_name` for SmithDB and the host queries use `kube_cluster_name`. Match the values across tags. If only `kube_cluster_name` exists, use it for the picker.
+  </Tab>
+  <Tab title="Grafana">
+    1. Merge `components/sandboxes/prometheus/host-scrape.yaml` into the Prometheus `scrape_configs`, not Helm values. Replace the namespace and cluster placeholders. Check that your Prometheus version supports `scrape_protocols`.
+    2. Verify that each host has one healthy target and exports `langsmith_sandbox_host_live_sandboxes`.
+    3. Select **Data source** and **Namespace(s)** for both tabs. Include both namespaces if SmithDB and Sandboxes run separately. **Sandbox cluster** filters only the Sandboxes tab.
+  </Tab>
+</Tabs>
+
+Select one sandbox pool before comparing ready hosts with desired replicas. The desired count updates only while autoscaling runs. Host duration panels show means, not percentiles.
+
+<Accordion title="Add JuiceFS, API, or bucket metrics">
+  - **JuiceFS**: The mount listener defaults to loopback. Verify private access to port `9567` before scraping. In Datadog, use `datadog-juicefs-values.yaml` instead of the host-only file. In Prometheus, add `juicefs-scrape.yaml` alongside the host job.
+  - **API (Datadog only)**: [Export service traces](/langsmith/export-backend#traces), select one `api_service` and `env`, and verify the `trace.http.request` metric names. APM errors and HTTP 5xx responses measure different events.
+  - **Bucket storage (Datadog only)**: Enable the AWS or GCP integration and select the JuiceFS bucket with `s3_bucket` or `gcs_bucket`. Logical filesystem size can differ from physical bucket usage.
+</Accordion>
+
+<Accordion title="Preview the Datadog Sandboxes tab">
+  ![Datadog deployment filters and sandbox boot charts](/images/sandbox-dashboard-datadog-overview.png)
+
+  ![Sandbox API requests by status, latency percentiles, and endpoint rankings](/images/sandbox-dashboard-api.png)
+
+  ![Sandbox operation errors, rates, and creation duration by outcome and stage](/images/sandbox-dashboard-lifecycle.png)
+</Accordion>
+
+<Accordion title="Preview the Grafana Sandboxes tab">
+  ![Grafana data source and namespace selectors with sample sandbox host metrics](/images/sandbox-dashboard-grafana-overview.png)
+</Accordion>
+
+## Troubleshoot missing data
+
+An empty chart does not mean zero. Check target health, then query a gauge without dashboard filters. If data appears, compare the labels or tags with the selected filters. If only the latency chart is empty, check histogram buckets in Prometheus or percentile aggregations in Datadog.
+
+Error counters might not exist until the first failure. If a process exits before the next scrape, check its logs for errors the collector missed.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/self-host-observability-dashboards.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
