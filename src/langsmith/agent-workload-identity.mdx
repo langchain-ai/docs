@@ -1,0 +1,64 @@
+---
+title: Configure outbound workload identity for an agent
+sidebarTitle: Outbound workload identity
+description: Let a deployed Agent Server use its agent identity to call AWS, Google Cloud, or Azure without stored cloud keys.
+---
+
+Outbound workload identity lets a deployed Agent Server use short-lived LangSmith tokens to sign in to your cloud. Your cloud exchanges the token for its own credentials. Agent Server refreshes the LangSmith token, and your code uses the cloud provider's SDK to make requests.
+
+The identity belongs to an [agent environment](/langsmith/agent-environments), not to an individual deployment or the user who starts a run. Deployments bound to the same environment share its identity. Preview deployments share the development identity.
+
+This guide covers AWS, Google Cloud, and Azure. It does not apply to Fleet agents, [workspace-level outbound identities](/langsmith/outbound-identities), or [Kubernetes service-account identities](/langsmith/self-hosted-deployment-identities).
+
+## Before you begin
+
+- [Bind an Agent Server deployment to an agent environment](/langsmith/deploy-to-agent-environment). Workload identity requires `langgraph-api` 0.19.0dev6 or later.
+- Use a LangSmith instance that signs workload identity tokens. The **Workload Identity** section appears in **Agent Server Settings** when the instance has a workload identity issuer and the deployment has an agent environment identity.
+- Have permission to create cloud trust and grant the agent access to the resources it needs. The issuer is shared across workspaces in LangSmith Cloud. Always use the exact **Agent Subject** shown under **Workload Identity**, not a wildcard.
+
+For self-hosted LangSmith:
+
+- [Enable Sandboxes](/langsmith/enable-self-hosted-sandboxes) to display **Workload Identity** in **Agent Server Settings**.
+- [Configure the signing key](/langsmith/outbound-identities#self-hosted-deployments) so LangSmith can issue workload identity tokens.
+- Make the issuer's OpenID Connect discovery and JWKS endpoints reachable by your cloud provider so it can verify the tokens. If you use Google Cloud and cannot expose the endpoints, upload the public key set to the workload identity provider instead.
+
+## Configure cloud trust
+
+From the **Agent Servers** view, select your Agent Server. In the top-right corner, select the gear icon (**Agent Server Settings**, labeled **Deployment Settings** on some instances). Open **Workload Identity**, select your cloud provider, and use the issuer, audience, and **Agent Subject** shown there.
+
+<Tabs>
+  <Tab title="AWS">
+    To let the agent assume an IAM role:
+
+    1. In AWS IAM, [add an OpenID Connect identity provider](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html). Use the **Provider URL** and **Audience (Client ID)** from LangSmith. If the provider already exists for that URL, add the audience to it without removing existing audiences.
+    1. Enter the **Role ARN** in LangSmith to generate the **Trust Policy**. Add the generated trust statement to that role. It allows `sts:AssumeRoleWithWebIdentity` only for the configured audience and exact agent subject.
+    1. Grant the role only the permissions the agent needs. Add `LANGSMITH_AWS_ROLE_ARN` with this role ARN in **New Revision**, then deploy the revision.
+
+    Use the AWS SDK's default credential chain. Remove static AWS credentials from the deployment so the SDK does not select them instead of web identity.
+  </Tab>
+  <Tab title="Google Cloud">
+    To let the agent use [Google Cloud Workload Identity Federation](https://cloud.google.com/iam/docs/workload-identity-federation-with-other-providers):
+
+    1. In Google Cloud, create an OpenID Connect provider in a workload identity pool. Use the **Issuer**, **Attribute Mapping**, **Attribute Condition**, and **Allowed Audience** from LangSmith. The mapping uses the token's `sub` as `google.subject`, and the condition restricts tokens to your workspace.
+    1. Enter the **Provider Resource Name** in LangSmith. Use the full name starting with `//iam.googleapis.com/projects/`, with the project **number**, not its ID.
+    1. Grant the exact **Principal** shown in LangSmith access to the resources it needs. If the agent must impersonate a service account instead, grant this principal `roles/iam.workloadIdentityUser` on that account, then grant the account the required resource roles.
+    1. Set `LANGSMITH_GCP_WORKLOAD_IDENTITY_PROVIDER` to the provider resource name in **New Revision**. For impersonation, also set `LANGSMITH_GCP_SERVICE_ACCOUNT` to the service account email. Deploy the revision.
+
+    Use Application Default Credentials in your Google Cloud client. Agent Server sets `GOOGLE_APPLICATION_CREDENTIALS` to the credential configuration it creates for federation.
+  </Tab>
+  <Tab title="Azure">
+    To let the agent sign in as a Microsoft Entra identity:
+
+    1. Select **App Registration** or **User-Assigned Managed Identity** in LangSmith, then enter the identity's client ID and directory tenant ID.
+    1. Add a [federated identity credential](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-create-trust) to that identity. Use the **Issuer**, **Subject Identifier**, and **Audience** from LangSmith rather than the default audience.
+    1. Grant the identity only the roles it needs on the target resources. Set `LANGSMITH_AZURE_CLIENT_ID` and `LANGSMITH_AZURE_TENANT_ID` in **New Revision**, then deploy the revision.
+
+    Use `WorkloadIdentityCredential` or `DefaultAzureCredential` in your Azure SDK. Remove `AZURE_CLIENT_SECRET`, `AZURE_CLIENT_CERTIFICATE_PATH`, and `AZURE_USERNAME` from the deployment before enabling workload identity. Agent Server rejects these settings when you configure Azure workload identity.
+  </Tab>
+</Tabs>
+
+## Verify the deployed identity
+
+Run a read-only cloud request from the deployed agent, not from your local machine. For AWS, call STS `GetCallerIdentity` and confirm that the returned ARN names the expected assumed role. For Google Cloud or Azure, read metadata for a test resource the configured principal can access. Confirm the caller in the cloud audit logs if the request alone does not identify it.
+
+If the cloud rejects the request, compare the issuer, audience, and exact agent subject in the cloud trust configuration with the values in LangSmith. If sign-in succeeds but the resource request fails, check the permissions granted to the cloud identity. Do not log or return tokens during verification.
