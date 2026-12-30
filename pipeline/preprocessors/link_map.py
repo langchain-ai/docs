@@ -47,6 +47,7 @@ LINK_MAPS: list[LinkMap] = [
             "FilesystemPermission": "deepagents/middleware/permissions/FilesystemPermission",
             "SummarizationToolMiddleware": "deepagents/middleware/summarization/SummarizationToolMiddleware",
             "PatchToolCallsMiddleware": "deepagents/middleware/patch_tool_calls/PatchToolCallsMiddleware",
+            "UnsupportedContentMiddleware": "deepagents/middleware/unsupported_content/UnsupportedContentMiddleware",
             "RubricMiddleware": "deepagents/middleware/rubric/RubricMiddleware",
             "StateBackend": "deepagents/backends/state/StateBackend",
             "FilesystemBackend": "deepagents/backends/filesystem/FilesystemBackend",
@@ -90,6 +91,7 @@ LINK_MAPS: list[LinkMap] = [
             "HumanInTheLoopMiddleware": "langchain/agents/middleware/human_in_the_loop/HumanInTheLoopMiddleware",
             "ModelCallLimitMiddleware": "langchain/agents/middleware/model_call_limit/ModelCallLimitMiddleware",
             "ToolCallLimitMiddleware": "langchain/agents/middleware/tool_call_limit/ToolCallLimitMiddleware",
+            "ToolSearchMiddleware": "langchain/agents/middleware/tool_search/ToolSearchMiddleware",
             "ProviderToolSearchMiddleware": "langchain/agents/middleware/provider_tool_search/ProviderToolSearchMiddleware",
             "ModelFallbackMiddleware": "langchain/agents/middleware/model_fallback/ModelFallbackMiddleware",
             "ModelRefusalMiddleware": "langchain/agents/middleware/model_refusal/ModelRefusalMiddleware",
@@ -173,6 +175,7 @@ LINK_MAPS: list[LinkMap] = [
             "AnthropicPromptCachingMiddleware": "langchain-anthropic/middleware/prompt_caching/AnthropicPromptCachingMiddleware",
             # langchain-aws
             "BedrockPromptCachingMiddleware": "langchain-aws/middleware/prompt_caching/BedrockPromptCachingMiddleware",
+            "AgentCorePaymentsCheckoutMiddleware": "langchain-aws/middleware/agentcore_payments_checkout/AgentCorePaymentsCheckoutMiddleware",
             # langchain-google
             "langchain-google": "integrations/langchain_google",
             "langchain-google-genai": "langchain-google-genai/",
@@ -238,6 +241,8 @@ LINK_MAPS: list[LinkMap] = [
             "BaseChatModel.with_structured_output(include_raw)": "langchain-core/language_models/chat_models/BaseChatModel/with_structured_output",
             "BaseChatModel.with_retry": "langchain_core/language_models/#langchain_core.language_models.BaseChatModel.with_retry",
             "ModelProfile": "langchain-core/language_models/model_profile/ModelProfile",
+            # Decision models
+            "BaseDecisionModel": "langchain-core/decisions/base/BaseDecisionModel",
             # ??
             "ChatPromptTemplate": "langchain-core/prompts/chat/ChatPromptTemplate",
             "GenericFakeChatModel": "langchain-core/language_models/fake_chat_models/GenericFakeChatModel",
@@ -302,6 +307,7 @@ LINK_MAPS: list[LinkMap] = [
             "ModelAPIError": "langchain-core/exceptions/ModelAPIError",
             "ModelConnectionError": "langchain-core/exceptions/ModelConnectionError",
             "ModelTimeoutError": "langchain-core/exceptions/ModelTimeoutError",
+            "IncompleteStreamError": "langchain-core/exceptions/IncompleteStreamError",
             # Rate limiters
             "InMemoryRateLimiter": "langchain-core/rate_limiters/InMemoryRateLimiter",
             # LangSmith SDK
@@ -414,7 +420,7 @@ LINK_MAPS: list[LinkMap] = [
             "TasksStreamPart": "langgraph/types/TasksStreamPart",
             "DebugStreamPart": "langgraph/types/DebugStreamPart",
             "Topic": "langgraph/channels/topic/Topic",
-            # LangSmith Deployment SDK
+            # LangSmith Agent Server SDK
             # Main client
             "get_client": "langchain-core/tracers/langchain/get_client",
             "get_sync_client": "langgraph-sdk/_sync/client/get_sync_client",
@@ -478,6 +484,10 @@ LINK_MAPS: list[LinkMap] = [
             "StudioUser": "langgraph-sdk/auth/types/StudioUser",
             "MinimalUserDict": "langgraph-sdk/auth/types/MinimalUserDict",
             "HTTPException": "langgraph-sdk/auth/exceptions/HTTPException",
+            # Priority types
+            "Priority": "langgraph-sdk/priority/Priority",
+            "PriorityContext": "langgraph-sdk/priority/types/PriorityContext",
+            "PrioritySettings": "langgraph-sdk/priority/types/PrioritySettings",
             # Auth types - Threads
             "ThreadsCreate": "langgraph-sdk/auth/types/ThreadsCreate",
             "ThreadsRead": "langgraph-sdk/auth/types/ThreadsRead",
@@ -579,6 +589,7 @@ LINK_MAPS: list[LinkMap] = [
             # Deep Agents Code is Python-only; point its JS-scope build at the
             # Python reference since there is no JS ModelProfile.
             "ModelProfile": "https://reference.langchain.com/python/langchain-core/language_models/model_profile/ModelProfile",
+            "BaseDecisionModel": "langchain-core/decisions/BaseDecisionModel",
             "BaseTool": "langchain-core/tools/StructuredTool",
             "ContentBlock": "langchain-core/messages/ContentBlock",
             "ChatOpenAI": "langchain-openai/ChatOpenAI",
@@ -700,6 +711,8 @@ LINK_MAPS: list[LinkMap] = [
             "AgentMiddleware": "langchain/index/AgentMiddleware",
             "piiMiddleware": "langchain/index/piiMiddleware",
             "ContextOverflowError": "langchain-core/errors/ContextOverflowError",
+            "ModelRefusalError": "langchain-core/errors/ModelRefusalError",
+            "IncompleteStreamError": "langchain-core/errors/IncompleteStreamError",
             "createReactAgent": "langchain-langgraph/prebuilt/createReactAgent",
             "createSupervisor": "langchain-langgraph-supervisor/createSupervisor",
             "entrypoint": "langchain-langgraph/index/entrypoint",
@@ -731,7 +744,7 @@ LINK_MAPS: list[LinkMap] = [
             "ToolRuntime": "langchain/index/Runtime",
             "RunnableLambda": "langchain-core/runnables/RunnableLambda",
             "PIIMiddleware": "langchain/index/piiMiddleware",
-            # LangSmith Deployment SDK - JS
+            # LangSmith Agent Server SDK - JS
             "LangGraphSDK": "langgraph-sdk/",
             "ThreadsClient": "langchain-langgraph-sdk/client/ThreadsClient",
             "ThreadsClient.create": "langchain-langgraph-sdk/client/ThreadsClient/create",
@@ -756,6 +769,9 @@ LINK_MAPS: list[LinkMap] = [
             "modelRetryMiddleware": "langchain/index/modelRetryMiddleware",
             "ModelRetryMiddleware": "langchain/index/modelRetryMiddleware",
             "ModelFallbackMiddleware": "langchain/index/modelFallbackMiddleware",
+            "modelFallbackMiddleware": "langchain/index/modelFallbackMiddleware",
+            "modelRefusalMiddleware": "langchain/index/modelRefusalMiddleware",
+            "ModelRefusalMiddleware": "langchain/index/modelRefusalMiddleware",
             "ModelCallLimitMiddleware": "langchain/index/modelCallLimitMiddleware",
             "ToolCallLimitMiddleware": "langchain/index/toolCallLimitMiddleware",
             "providerToolSearchMiddleware": "langchain/index/providerToolSearchMiddleware",
@@ -796,7 +812,7 @@ LINK_MAPS: list[LinkMap] = [
         },
     },
     {
-        # LangSmith Deployment Agent Server API - Python scope
+        # LangSmith Agent Server API - Python scope
         "host": "/langsmith/",
         "scope": "python",
         "links": {
@@ -811,7 +827,7 @@ LINK_MAPS: list[LinkMap] = [
         },
     },
     {
-        # LangSmith Deployment Agent Server API - JS scope
+        # LangSmith Agent Server API - JS scope
         "host": "/langsmith/",
         "scope": "js",
         "links": {

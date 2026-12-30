@@ -48,12 +48,11 @@ serve.api.run(deployment)
 serve.api.shutdown()
 ```
 
-## Example of deploying and OpenAI chain with custom prompts
+## Example of deploying an OpenAI chain with custom prompts
 
 Get an OpenAI API key from the [OpenAI API keys page](https://platform.openai.com/account/api-keys). By running the following code, you will be asked to provide your API key.
 
 ```python
-from langchain_classic.chains import LLMChain
 from langchain_core.prompts import PromptTemplate
 from langchain_openai import OpenAI
 ```
@@ -72,10 +71,10 @@ class DeployLLM:
         llm = OpenAI(openai_api_key=OPENAI_API_KEY)
         template = "Question: {question}\n\nAnswer: Let's think step by step."
         prompt = PromptTemplate.from_template(template)
-        self.chain = LLMChain(llm=llm, prompt=prompt)
+        self.chain = prompt | llm
 
     def _run_chain(self, text: str):
-        return self.chain(text)
+        return self.chain.invoke({"question": text})
 
     async def __call__(self, request: Request):
         # 1. Parse the request
@@ -83,7 +82,7 @@ class DeployLLM:
         # 2. Run the chain
         resp = self._run_chain(text)
         # 3. Return the response
-        return resp["text"]
+        return resp
 ```
 
 Now we can bind the deployment.
@@ -98,8 +97,9 @@ We can assign the port number and host when we want to run the deployment.
 ```python
 # Example port number
 PORT_NUMBER = 8282
-# Run the deployment
-serve.api.run(deployment, port=PORT_NUMBER)
+# Start Serve on that port, then run the deployment
+serve.start(http_options={"port": PORT_NUMBER})
+serve.run(deployment)
 ```
 
 Now that service is deployed on port `localhost:8282` we can send a post request to get the results back.
@@ -107,7 +107,7 @@ Now that service is deployed on port `localhost:8282` we can send a post request
 ```python
 import requests
 
-text = "What NFL team won the Super Bowl in the year Justin Beiber was born?"
+text = "What NFL team won the Super Bowl in the year Justin Bieber was born?"
 response = requests.post(f"http://localhost:{PORT_NUMBER}/?text={text}")
 print(response.content.decode())
 ```

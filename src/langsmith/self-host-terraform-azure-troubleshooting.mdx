@@ -424,11 +424,15 @@ make deploy
 
 For external ClickHouse, set `clickhouse_source = "external"` and re-run `make init-values`, which prompts for the connection details and creates the `langsmith-clickhouse` secret. The same symptom appears when a hand-made secret is missing a key. The chart requires all seven: `clickhouse_host`, `clickhouse_port`, `clickhouse_native_port`, `clickhouse_user`, `clickhouse_password`, `clickhouse_db`, and `clickhouse_tls`.
 
-### Polly shows "Unable to connect to LangGraph server"
+<a id="polly-shows-unable-to-connect-to-langgraph-server"></a>
 
-**Symptom:** Polly chat widget shows connection error. Browser console: `POST http://localhost:8123/threads net::ERR_FAILED` and CORS error.
+<a id="ask-engine-shows-unable-to-connect-to-langgraph-server"></a>
 
-**Cause A, frontend started before `langsmith-polly-config` was created.** The ConfigMap carrying `VITE_POLLY_DEPLOYMENT_URL` is written once Polly is registered. Env vars from ConfigMap load at pod start, not dynamically.
+### Engine chat shows `Unable to connect to LangGraph server`
+
+**Symptom:** The [chat panel for Engine](/langsmith/ask-engine) (formerly LangSmith Chat and Polly) shows a connection error. Browser console: `POST http://localhost:8123/threads net::ERR_FAILED` and CORS error.
+
+**Cause A, frontend started before `langsmith-polly-config` was created.** The ConfigMap carrying `VITE_POLLY_DEPLOYMENT_URL` is written once Engine chat (`polly`) is registered. Env vars from ConfigMap load at pod start, not dynamically.
 
 **Fix**
 
@@ -438,11 +442,11 @@ kubectl exec -n langsmith deploy/langsmith-frontend -- env | grep POLLY
 # expect: VITE_POLLY_DEPLOYMENT_URL=https://<hostname>/lgp/smith-polly-<hash>
 ```
 
-**Cause B, `LANGCHAIN_ENDPOINT` set in `polly.agent.extraEnv`.** `LANGCHAIN_ENDPOINT` is reserved. Setting it makes registering Polly fail with `400 Bad Request: 'LANGCHAIN_ENDPOINT' is reserved`. Polly is never created.
+**Cause B, `LANGCHAIN_ENDPOINT` set in `polly.agent.extraEnv`.** `LANGCHAIN_ENDPOINT` is reserved. Setting it makes registering Engine chat (`polly`) fail with `400 Bad Request: 'LANGCHAIN_ENDPOINT' is reserved`. The `polly` deployment is never created.
 
 **Fix:** Remove the `polly.agent.extraEnv` block entirely. The operator injects `LANGCHAIN_ENDPOINT` automatically.
 
-### `listener` and `operator` pods never appear after enabling LangSmith Deployment
+### `listener` and `operator` pods never appear after enabling Agent Server hosting {#listener-and-operator-pods-never-appear-after-enabling-langsmith-deployment}
 
 **Cause:** `config.deployment.url` was set but `config.deployment.enabled: true` was omitted. The chart silently skips creating `listener` and `operator` when `enabled` is false (the default).
 
@@ -500,8 +504,8 @@ service_accounts_for_workload_identity = [
   "${var.langsmith_release_name}-platform-backend",
   "${var.langsmith_release_name}-queue",
   "${var.langsmith_release_name}-ingest-queue",
-  "${var.langsmith_release_name}-host-backend",          # LangSmith Deployment add-on
-  "${var.langsmith_release_name}-listener",              # LangSmith Deployment add-on
+  "${var.langsmith_release_name}-host-backend",          # Agent Server hosting add-on
+  "${var.langsmith_release_name}-listener",              # Agent Server hosting add-on
   "${var.langsmith_release_name}-fleet-tool-server",     # Fleet add-on
   "${var.langsmith_release_name}-fleet-trigger-server",  # Fleet add-on
   "${var.langsmith_release_name}-agent-gateway",         # LLM Gateway add-on
@@ -728,7 +732,7 @@ helm history langsmith -n langsmith
 helm get values langsmith -n langsmith
 ```
 
-### LangSmith Deployment
+### Agent Server hosting {#langsmith-deployment}
 
 ```bash
 kubectl get pods -n langsmith | grep -E "host-backend|listener|operator"

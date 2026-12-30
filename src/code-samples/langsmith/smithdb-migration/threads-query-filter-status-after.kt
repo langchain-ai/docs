@@ -32,7 +32,7 @@ val threads = client.threads().query(
         .projectId(project.id())
         .minStartTime(OffsetDateTime.now().minusMonths(1))
         .maxStartTime(OffsetDateTime.now())
-        .filter("eq(status, \"error\")")
+        .filter("status:error")
         .build()
 ).items()
 for (thread in threads) {

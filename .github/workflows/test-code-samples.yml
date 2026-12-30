@@ -237,17 +237,52 @@ jobs:
           fromJSON(steps.test.outputs.traces_updated || '0') > 0
         run: make code-snippets
 
+      # The App token pushes the branch and opens the PR, so the PR author is
+      # langchain-oss-automated-triage[bot]. Robin reviews that author, and a
+      # push made with GITHUB_TOKEN leaves the PR's checks waiting for manual
+      # approval. Generated here, after the samples run, so sample code never
+      # sees it.
+      - name: Generate GitHub App token
+        id: app-token
+        if: >-
+          matrix.product == 'oss' &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+          steps.regen_snippets.conclusion == 'success'
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1.12.0
+        with:
+          app-id: ${{ secrets.ORG_MEMBERSHIP_APP_ID }}
+          private-key: ${{ secrets.ORG_MEMBERSHIP_APP_PRIVATE_KEY }}
+
       - name: Open or update code sample traces PR
         if: >-
           matrix.product == 'oss' &&
           (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
           steps.regen_snippets.conclusion == 'success'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
 
           BRANCH_NAME="chore/refresh-code-sample-traces"
+          # Dismiss approvals before pushing to an open PR: an approval covers the
+          # commit it was given on, and auto-merge would otherwise count it for
+          # this push. Robin re-reviews the new head and approves it again if it
+          # still passes its rule.
+          dismiss_approvals() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$1/reviews" \
+              --jq '.[] | select(.state == "APPROVED") | .id' |
+              while read -r review_id; do
+                gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$1/reviews/$review_id/dismissals" \
+                  -f event=DISMISS -f message="New commits pushed after this approval." >/dev/null
+              done
+          }
+          # Push as the App. checkout persisted GITHUB_TOKEN as an extra auth
+          # header; the empty -c value clears it so the URL credentials apply.
+          push_branch() {
+            git -c http.https://github.com/.extraheader= push "$@" \
+              "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+              "$BRANCH_NAME"
+          }
           PATHS=(
             "src/code-samples/trace-links.json"
             "src/snippets/code-samples"
@@ -267,8 +302,9 @@ jobs:
           git checkout -- . || true
           git clean -fd -- src/snippets/code-samples src/code-samples/trace-links.json || true
 
+          # --head matches the branch name in forks too; only take this repo's own PR.
           PR_NUMBER="$(gh pr list --head "$BRANCH_NAME" --state open \
-            --json number --jq '.[0].number // empty')"
+            --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')"
 
           if [ -n "$PR_NUMBER" ]; then
             echo "Found open PR #$PR_NUMBER on $BRANCH_NAME; appending to it"
@@ -305,12 +341,13 @@ jobs:
           )"
 
           if [ -n "$PR_NUMBER" ]; then
-            git push origin "$BRANCH_NAME"
+            dismiss_approvals "$PR_NUMBER"
+            push_branch
             echo "Appended a commit to PR #$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          git push --force origin "$BRANCH_NAME"
+          push_branch --force
 
           gh pr create \
             --title "chore: refresh code sample example traces" \
@@ -331,6 +368,11 @@ jobs:
           )" \
             --base main \
             --head "$BRANCH_NAME"
+
+          # Robin approves this PR when it passes its auto-approve rule in
+          # .robin/auto-approve-rules/. Auto-merge then merges it once the
+          # required checks pass, with no human click.
+          gh pr merge "$BRANCH_NAME" --auto --squash
 
           echo "Opened a new code sample traces PR" >> "$GITHUB_STEP_SUMMARY"
 

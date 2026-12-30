@@ -1,17 +1,17 @@
 ---
 title: Configure model providers for Engine on self-hosted and BYOC
 sidebarTitle: Model providers
-description: Choose the model providers LangSmith Engine uses on a self-hosted LangSmith instance, authenticate with credentials or cloud identity, and keep model traffic on private networking.
+description: Choose the model providers LangSmith Engine uses on self-hosted LangSmith or BYOC, authenticate with credentials or cloud identity, and keep model traffic on private networking.
 ---
 
 <Info>
-Running Engine on your own model providers requires LangSmith Helm chart `0.17.0` or later. Earlier chart versions run Engine only on [LangSmith Intelligence](/langsmith/engine-self-hosted#langsmith-intelligence).
+On self-hosted LangSmith, running Engine on your own model providers requires LangSmith Helm chart `0.17.0` or later. Earlier chart versions run Engine only on [LangSmith Intelligence](/langsmith/engine-self-hosted#langsmith-intelligence).
 </Info>
 
 On self-hosted LangSmith, an Organization Admin chooses where [LangSmith Engine](/langsmith/engine) runs its model calls: on LangSmith Intelligence (LSI), on your own model providers, or both. Running Engine on your own providers keeps prompts and responses under your agreements with those providers. This page covers how to select providers, authenticate to them, and connect to them or to LSI over private networking. For a comparison of the two options, see [Choose how Engine runs its models](/langsmith/engine-self-hosted#choose-how-engine-runs-its-models). Complete [Install Engine](/langsmith/engine-self-hosted#install-engine) first.
 
 <Info>
-On [BYOC](/langsmith/engine-self-hosted#engine-on-byoc), LangSmith Intelligence is not available, and Engine runs only on your own model providers. Amazon Bedrock can use your data plane's cloud identity, which LangChain configures. The [cloud identity](#use-cloud-identity-for-your-model-providers) and [private connection](#connect-privately) sections apply to self-hosted LangSmith only.
+On [BYOC](/langsmith/engine-byoc), Engine runs inference only on your own model providers. Amazon Bedrock can use your data plane's cloud identity if LangChain has configured it. The [cloud identity](#use-cloud-identity-for-your-model-providers) and [private connection](#connect-privately) sections apply to self-hosted LangSmith only.
 </Info>
 
 ## Use your own model providers
@@ -26,11 +26,9 @@ Enable access to Anthropic's Claude models and OpenAI's GPT models in your provi
 
 ## Choose model providers
 
-Under **Settings > Engine > Model providers**, an Organization Admin selects LangSmith Intelligence, one or more of your own providers, or both. Credentials are saved as organization secrets and apply to every workspace in the organization.
+Open **Settings** > **Engine** and find **Engine Model Providers**. On BYOC, select the data plane first. To edit BYOC providers, you need `organization:manage-model-secrets` in the organization and `issues:read` in the selected workspace. Provider settings apply to all workspaces on the selected data plane.
 
-LangSmith Intelligence appears only when your installation's `engine.intelligenceBaseUrl` serves Engine's models.
-
-When LangSmith Intelligence is available and selected, it takes priority over your selected providers. Leave it unselected to keep inference on your own providers.
+On self-hosted LangSmith, an Organization Admin can select their own providers, LangSmith Intelligence, or both. LangSmith Intelligence appears only when your installation's `engine.intelligenceBaseUrl` serves Engine's models. When selected, it takes priority over your own providers. Leave it off to keep inference on your own providers.
 
 Engine selects models from the providers you enable. Enable access to Claude 5.5-class models or GPT 5.6-class models in your provider accounts, depending on which models each provider offers. Model requirements follow the Engine image tag in `images.engineInsightsAgentImage.tag`, not the Helm chart version. Run [**Test connection**](#test-a-provider) to identify the required models and confirm access for your installed Engine image.
 
@@ -38,7 +36,7 @@ To use your own providers:
 
 <Steps>
   <Step title="Add credentials">
-    Click **Add credentials** next to the provider and enter:
+    If your provider does not use a configured cloud identity, click **Add credentials** next to it and enter:
 
     <Tabs>
       <Tab title="Anthropic">
@@ -51,9 +49,9 @@ To use your own providers:
 
         Enable access to the required models in the selected AWS account and region. Grant the calling identity Mantle inference and model-subscription permissions. See [AmazonBedrockMantleInferenceAccess](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AmazonBedrockMantleInferenceAccess.html) for the required actions.
 
-        If no region is saved, Engine uses `us-east-1`, including with workload identity. It does not inherit the EKS cluster's region.
+        If no region is saved, Engine uses `us-east-1`, including with workload identity. It does not inherit the cluster or data plane region.
 
-        To use the cloud identity of Engine's pods instead, see [Use cloud identity for your model providers](#use-cloud-identity-for-your-model-providers).
+        On self-hosted LangSmith, to use a pod's identity instead, see [Use cloud identity for your model providers](#use-cloud-identity-for-your-model-providers).
       </Tab>
       <Tab title="Google Vertex AI">
         A service account key in JSON format. Engine uses the JSON's `project_id` as the inference project and calls the `global` location.
@@ -81,14 +79,14 @@ To use your own providers:
   <Step title="Test the provider" id="test-a-provider">
     Click **Test connection**. Engine sends a small request to each model it uses on that provider, with the saved credentials or configured cloud identity. It shows whether each request succeeded and, if not, why.
   </Step>
-  <Step title="Select providers and save">
-    Select the providers Engine may use, then save.
+  <Step title="Turn on providers">
+    Turn on at least one provider that passed **Test connection**. Changes to the selection save automatically.
   </Step>
 </Steps>
 
-If Engine runs fail after you save:
+If Engine runs fail:
 
-- **No provider selected:** Engine does not start runs until at least one provider is selected and saved.
+- **No provider selected:** Engine does not start runs until at least one provider is selected.
 - **Rejected credentials:** **Test connection** reports which provider rejected them. Update the credentials and test again.
 - **Model not available:** enable the model in your provider account, then test again.
 
@@ -202,7 +200,7 @@ Instead of saving credentials, Amazon Bedrock, Google Vertex AI, and Azure AI Fo
             azure.workload.identity/use: "true"
     ```
 
-    Both workloads need the service account annotation and pod label. Save the Foundry resource name under **Settings > Engine > Model providers**.
+    Both workloads need the service account annotation and pod label. Save the Foundry resource name in the **Engine Model Providers** section of **Settings** > **Engine**.
   </Tab>
 </Tabs>
 
@@ -210,17 +208,17 @@ Instead of saving credentials, Amazon Bedrock, Google Vertex AI, and Azure AI Fo
 A provider listed in `engine.workloadIdentityProviders` counts as configured without saved credentials, so any Organization Admin can select it. Scope the identity to the models Engine uses.
 </Warning>
 
-Saved credentials take precedence over cloud identity. When switching a provider, apply the cloud identity configuration before removing its saved credentials. Then remove only that provider's saved API keys or service account JSON under **Settings > Engine > Model providers**. For Bedrock, also remove any saved access key, secret access key, and session token. Keep the Azure AI Foundry resource name and any Bedrock region setting, then [test the provider](#test-a-provider) again.
+Saved credentials take precedence over cloud identity. When switching a provider, apply the cloud identity configuration before removing its saved credentials. Then remove only that provider's saved API keys or service account JSON in the **Engine Model Providers** section of **Settings** > **Engine**. For Bedrock, also remove any saved access key, secret access key, and session token. Keep the Azure AI Foundry resource name and any Bedrock region setting, then [test the provider](#test-a-provider) again.
 
 ## Use a model gateway
 
-If your organization routes model traffic through its own LLM gateway, Engine can send its Claude and GPT calls through it instead of calling providers directly. The gateway appears under **Settings > Engine > Model providers** as **Model gateway**.
+If your organization routes model traffic through its own LLM gateway, Engine can send its Claude and GPT calls through it instead of calling providers directly. The gateway appears in the **Engine Model Providers** section of **Settings** > **Engine** as **Model gateway**.
 
 <Info>
 Model gateway support requires LangSmith Helm chart `0.17.31` or later.
 </Info>
 
-Whoever installs LangSmith configures the gateway in the Helm values, not in the UI. Gateway URLs are often private addresses, so an organization setting would let any Organization Admin point Engine at internal services. On [BYOC](/langsmith/engine-self-hosted#engine-on-byoc) data planes on AWS, LangChain configures the gateway for you. See [Use a gateway on BYOC](#use-a-gateway-on-byoc).
+Whoever installs LangSmith configures the gateway in the Helm values, not in the UI. Gateway URLs are often private addresses, so an organization setting would let any Organization Admin point Engine at internal services. On [BYOC](/langsmith/engine-byoc) data planes on AWS, LangChain configures the gateway for you. See [Use a gateway on BYOC](#use-a-gateway-on-byoc).
 
 ### Gateway requirements
 
@@ -301,7 +299,7 @@ Engine sends only the model request. With API key authentication, it does not se
     Apply the Helm values and restart both Engine workloads so they pick up the new environment variables.
   </Step>
   <Step title="Test and select the gateway">
-    Under **Settings > Engine > Model providers**, click **Test connection** next to **Model gateway**. Engine sends a small request through the gateway for each API you configured and shows whether each one succeeded. If the gateway rejects a request, the result includes the gateway's error message. Then select **Model gateway** and save.
+    In the **Engine Model Providers** section of **Settings** > **Engine**, click **Test connection** next to **Model gateway**. Engine sends a small request through the gateway for each API you configured and shows whether each one succeeded. If the gateway rejects a request, the result includes the gateway's error message. Then select **Model gateway** and save.
   </Step>
 </Steps>
 
@@ -345,7 +343,7 @@ If Engine reports that the LLM auth proxy is not enabled for the organization, o
 
 ### Use a gateway on BYOC
 
-On [BYOC](/langsmith/engine-self-hosted#engine-on-byoc) data planes on AWS, LangChain configures the gateway, so you don't edit Helm values. Model gateways are not yet available on BYOC data planes on Azure or Google Cloud.
+On [BYOC](/langsmith/engine-byoc) data planes on AWS, LangChain configures the gateway, so you don't edit Helm values. Model gateways are not yet available on BYOC data planes on Azure or Google Cloud.
 
 1. Check that your gateway meets the [gateway requirements](#gateway-requirements) and that your data plane can reach it.
 1. Choose how Engine authenticates to the gateway:
@@ -357,7 +355,7 @@ On [BYOC](/langsmith/engine-self-hosted#engine-on-byoc) data planes on AWS, Lang
    - The APIs your gateway serves: Anthropic, OpenAI, or both.
    - The base URL for each API, as described in [Configure the gateway](#configure-the-gateway). For the LLM auth proxy, give the proxy's URLs instead.
    - The authentication method. For an API key, include the secret's ARN, the JSON field that holds the key if the secret is JSON, and the header name if your gateway doesn't expect `Authorization: Bearer <key>`.
-1. After LangChain confirms the change, [test and select the gateway](#configure-the-gateway) under **Settings > Engine > Model providers**.
+1. After LangChain confirms the change, [test and select the gateway](#configure-the-gateway) in the **Engine Model Providers** section of **Settings** > **Engine**.
 
 If the key can't be read, for example because the secret was deleted or its KMS key doesn't allow LangSmith, **Test connection** fails for the gateway. Engine's other providers and the rest of LangSmith keep working.
 

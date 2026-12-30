@@ -46,6 +46,18 @@ jobs:
           set -euo pipefail
 
           BRANCH_NAME="chore/refresh-langsmith-openapi"
+          # Dismiss approvals before pushing to an open PR: an approval covers the
+          # commit it was given on, and auto-merge would otherwise count it for
+          # this push. Robin re-reviews the new head and approves it again if it
+          # still passes its rule.
+          dismiss_approvals() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$1/reviews" \
+              --jq '.[] | select(.state == "APPROVED") | .id' |
+              while read -r review_id; do
+                gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$1/reviews/$review_id/dismissals" \
+                  -f event=DISMISS -f message="New commits pushed after this approval." >/dev/null
+              done
+          }
           SPEC_PATH="src/langsmith/langsmith-platform-openapi.json"
 
           git config --global user.name "github-actions[bot]"
@@ -58,8 +70,9 @@ jobs:
 
           # Reuse the standing refresh branch when its PR is still open, so
           # daily runs append a commit instead of stacking duplicate PRs.
+          # --head matches the branch name in forks too; only take this repo's own PR.
           PR_NUMBER="$(gh pr list --head "$BRANCH_NAME" --state open \
-            --json number --jq '.[0].number // empty')"
+            --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')"
 
           if [ -n "$PR_NUMBER" ]; then
             echo "Found open PR #$PR_NUMBER on $BRANCH_NAME; appending to it"
@@ -90,6 +103,7 @@ jobs:
           )"
 
           if [ -n "$PR_NUMBER" ]; then
+            dismiss_approvals "$PR_NUMBER"
             git push origin "$BRANCH_NAME"
             echo "Appended a commit to PR #$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -119,5 +133,10 @@ jobs:
           )" \
             --base main \
             --head "$BRANCH_NAME"
+
+          # Robin approves this PR when it passes its auto-approve rule in
+          # .robin/auto-approve-rules/. Auto-merge then merges it once the
+          # required checks pass, with no human click.
+          gh pr merge "$BRANCH_NAME" --auto --squash
 
           echo "Opened a new refresh PR" >> "$GITHUB_STEP_SUMMARY"

@@ -1,11 +1,11 @@
 // :snippet-start: deepagents-sandbox-as-tool-js
 import "dotenv/config";
 import { createDeepAgent, LangSmithSandbox } from "deepagents";
-import { SandboxClient } from "langsmith/sandbox";
+import { Client } from "langsmith";
 
 // Can also do this with Deno, Daytona, E2B, Modal, or Runloop
-const client = new SandboxClient();
-const lsSandbox = await client.createSandbox();
+const { sandboxes } = new Client();
+const lsSandbox = await sandboxes.createSandbox();
 
 const agent = createDeepAgent({
   backend: new LangSmithSandbox({ sandbox: lsSandbox }),
@@ -29,7 +29,7 @@ try {
       : String(lastMessage.content),
   );
 } finally {
-  await client.deleteSandbox(lsSandbox.name);
+  await sandboxes.deleteSandbox(lsSandbox.name);
 }
 // :snippet-end:
 

@@ -44,8 +44,10 @@ const graph = new StateGraph({
   .addEdge("node3", END)
   .compile();
 
-const stream = await graph.streamEvents({ userInput: "My" }, { version: "v3" });
-for await (const snapshot of stream.values) {
+for await (const snapshot of await graph.stream(
+  { userInput: "My" },
+  { streamMode: "values" },
+)) {
   console.log(snapshot);
 }
 // { userInput: 'My' }
@@ -56,12 +58,11 @@ for await (const snapshot of stream.values) {
 
 // :remove-start:
 async function main() {
-  const testStream = await graph.streamEvents(
-    { userInput: "My" },
-    { version: "v3" },
-  );
   const snapshots: Array<Record<string, unknown>> = [];
-  for await (const snapshot of testStream.values) {
+  for await (const snapshot of await graph.stream(
+    { userInput: "My" },
+    { streamMode: "values" },
+  )) {
     snapshots.push(snapshot);
   }
   if ((snapshots[2] as { bar?: string }).bar !== "My name is") {

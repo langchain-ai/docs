@@ -1,12 +1,11 @@
 ---
-title: Enable blob storage
-sidebarTitle: Enable blob storage
+title: Configure blob storage
+sidebarTitle: Configure blob storage
 ---
 
-By default, LangSmith stores run inputs, outputs, errors, manifests, extras, and events in ClickHouse. If you so choose, you can instead store this information in blob storage, which has a couple of notable benefits. For the best results in production deployments, we **strongly** recommend using blob storage, which offers the following benefits:
+LangSmith stores run inputs, outputs, errors, manifests, extras, events, and attachments in blob storage. As of LangSmith v0.18, blob storage is required: the self-hosted API and queue workers do not start without it.
 
-1. In high trace environments, inputs, outputs, errors, manifests, extras, and events may balloon the size of your databases.
-2. If using LangSmith Managed ClickHouse, you may want sensitive information in blob storage that resides in your environment. To alleviate this, LangSmith supports storing run inputs, outputs, errors, manifests, extras, events, and attachments in an external blob storage system.
+When you do not configure your own storage, the LangSmith Helm chart deploys [RustFS](https://rustfs.com), an S3-compatible object store, in your cluster and uses it. RustFS runs as a single pod with one persistent volume, so it has no replication and its capacity is the size of that volume. For production, use your own blob storage, such as Amazon S3, Google Cloud Storage, or Azure Blob Storage. It also keeps sensitive run data in storage you control when you use [LangSmith Managed ClickHouse](/langsmith/langsmith-managed-clickhouse).
 
 <Tip>
 **For cloud-specific setup**, choose your platform:
@@ -18,7 +17,44 @@ By default, LangSmith stores run inputs, outputs, errors, manifests, extras, and
 For complete cloud-specific setup and architecture guides, see [AWS](/langsmith/aws-self-hosted), [GCP](/langsmith/gcp-self-hosted), or [Azure](/langsmith/azure-self-hosted).
 </Tip>
 
+## Upgrade to v0.18
+
+How an upgrade to LangSmith v0.18 behaves depends on your current blob storage configuration:
+
+- **A bucket or container is configured**: If `config.blobStorage.bucketName` (S3 or GCS) or `config.blobStorage.azureStorageContainerName` (Azure) is set, LangSmith keeps using that storage. No values change is needed.
+- **No blob storage is configured**: The chart deploys RustFS and LangSmith stores blobs there. To use your own storage instead, configure it before you upgrade. See [Configuration](#configuration).
+- **`config.blobStorage.enabled` is set**: The chart no longer has this setting. Remove it from your values. The chart fails with `enabled: false`.
+- **`engine` is `GCS` or `Azure` with no bucket or container**: The chart fails instead of deploying RustFS. Set the bucket or container.
+
+If you deploy LangSmith without the Helm chart, configure blob storage before you upgrade. The services read the same `BLOB_STORAGE_ENGINE`, `S3_BUCKET_NAME`, and `AZURE_STORAGE_CONTAINER_NAME` settings the chart sets.
+
+## Use the bundled RustFS
+
+The chart deploys RustFS when `config.blobStorage.external.enabled` is `false` and neither `bucketName` nor `azureStorageContainerName` is set. It creates a `langsmith` bucket and points the LangSmith services at it. Use the bundled RustFS for development and evaluation, not production.
+
+Configure it under `rustfs` in your Helm values:
+
+- **Volume size**: `rustfs.statefulSet.persistence.size` sets the persistent volume, `50Gi` by default. Set `storageClassName` to choose its storage class. Without persistence, stored traces are lost when the RustFS pod restarts.
+- **Credentials**: The access key is `langsmith`. When `rustfs.secretKey` is empty, the chart keeps the secret key from an earlier install, or derives one from `config.apiKeySalt`, so every render of the chart produces the same key. To choose the key, set `rustfs.secretKey`, or set `rustfs.existingSecretName` to a Kubernetes secret with `access_key` and `secret_key` entries.
+- **Security context**: RustFS runs as user and group `10001`, with `fsGroup: 10001` so it can write to its volume. On platforms that assign user IDs, such as OpenShift with the `restricted-v2` security context constraint, set `runAsUser`, `runAsGroup`, and `fsGroup` under `rustfs.statefulSet.podSecurityContext` to `null`.
+
+```yaml Helm
+rustfs:
+  statefulSet:
+    persistence:
+      size: 100Gi
+      storageClassName: "your-storage-class"
+```
+
+<Note>
+If you use `config.existingSecretName` and render the chart without cluster access, as Argo CD does, `config.apiKeySalt` is not in your values. Set `rustfs.secretKey` or `rustfs.existingSecretName` in that case. Otherwise, each render generates a new random secret key.
+</Note>
+
+RustFS supports a read-only root filesystem. Set `readOnlyRootFilesystem: true` in `rustfs.statefulSet.securityContext` and `rustfs.bucketJob.securityContext`.
+
 ## Requirements
+
+To use your own blob storage instead of the bundled RustFS, you need the following.
 
 <Note>
 Azure blob storage is available in Helm chart versions 0.8.9 and greater. [Deleting trace projects](/langsmith/observability-concepts#data-retention) is supported in Azure starting in Helm chart version 0.10.43.
@@ -35,6 +71,7 @@ Native GCS blob storage engine support (using `engine: "GCS"`) is available in H
 
 * A bucket/directory in your blob storage to store the data. We highly recommend creating a separate bucket/directory for LangSmith data.
   * **If you are using TTLs**, you will need to set up a lifecycle policy to delete old data. For more information, see [configuring TTLs](/langsmith/self-host-ttl). These policies should mirror the TTLs you have set in your LangSmith configuration, or you may experience data loss. See [TTL configuration for blob storage](#ttl-configuration) for how to set up the lifecycle rules.
+  * If you use automation rules, configure [automation outcome retention](#automation-outcome-retention) separately, even when trace TTLs are disabled.
 
 * Credentials to permit LangSmith Services to access the bucket/directory
   * You will need to provide your LangSmith instance with the necessary credentials to access the bucket/directory. Read the authentication [section](#authentication) below for more information.
@@ -165,7 +202,8 @@ To set up Neon Object Storage for LangSmith:
     ```yaml
     config:
       blobStorage:
-        enabled: true
+        external:
+          enabled: true
         engine: "S3"
         bucketName: "langsmith"
         apiURL: "https://br-cool-darkness-a1b2c3d4.storage.c-1.us-east-2.aws.neon.tech"
@@ -189,12 +227,13 @@ By default, LangSmith will still store tokens for search in ClickHouse. If you a
 
 ## Configuration
 
-After creating your bucket and obtaining the necessary credentials, you can configure LangSmith to use your blob storage system.
+After creating your bucket and obtaining the necessary credentials, configure LangSmith to use your blob storage system. Set `external.enabled: true` so the chart does not deploy RustFS.
 
 ```yaml Helm
 config:
   blobStorage:
-    enabled: true
+    external:
+      enabled: true # Use your own storage instead of the bundled RustFS
     engine: "S3" # Or "GCS" or "Azure". This is case-sensitive.
     chSearchEnabled: true # Set to false if you want to disable CH search (Recommended for LangSmith Managed Clickhouse)
     bucketName: "your-bucket-name"
@@ -259,11 +298,11 @@ The following TTL prefixes are used:
 * `ttl_s/`: Short term (base) TTL, configured for 14 days.
 * `ttl_l/`: Long term (extended) TTL, configured for 400 days by default.
 
-### Custom workspace-level retention prefixes
+### Custom retention prefixes
 
-If you use [workspace-level extended retention](/langsmith/data-purging-compliance#customize-extended-retention-policy), LangSmith writes blob data to prefixes of the form `ttl_XXd/`, where `XX` is the number of days configured for that workspace. For example, if a workspace is configured with 90-day extended retention, blob data for that workspace is written to the `ttl_90d/` prefix.
+If you use [workspace-level extended retention](/langsmith/data-purging-compliance#customize-extended-retention-policy) or [per-project extended retention](/langsmith/data-purging-compliance#project-level-extended-retention-for-self-hosted), LangSmith writes blob data to prefixes of the form `ttl_XXd/`, where `XX` is the number of days configured for that workspace or project. For example, if a workspace is configured with 90-day extended retention, blob data for that workspace is written to the `ttl_90d/` prefix.
 
-You must create a lifecycle rule for **each** custom retention period configured across your workspaces. Common examples:
+You must create a lifecycle rule for **each** custom retention period configured across your workspaces and projects. If you set [the periods users can pick](/langsmith/self-host-ttl#choose-the-extended-retention-periods-users-can-pick), create a rule for each value in the list before users choose it. Common examples:
 
 * `ttl_90d/` — 90-day retention
 * `ttl_180d/` — 180-day retention
@@ -280,17 +319,21 @@ For example, if you have workspaces configured with 90-day and 180-day extended 
 
 ```hcl
 rule {
-  id      = "ttl-90d"
-  prefix  = "ttl_90d/"
-  enabled = true
+  id     = "ttl-90d"
+  status = "Enabled"
+  filter {
+    prefix = "ttl_90d/"
+  }
   expiration {
     days = 90
   }
 }
 rule {
-  id      = "ttl-180d"
-  prefix  = "ttl_180d/"
-  enabled = true
+  id     = "ttl-180d"
+  status = "Enabled"
+  filter {
+    prefix = "ttl_180d/"
+  }
   expiration {
     days = 180
   }
@@ -375,96 +418,13 @@ Neon Object Storage does not run lifecycle rules. Make sure your [cleanup job](#
   </Tab>
 </Tabs>
 
-### Redaction rules prefix
+### Expire temporary ingestion objects
 
-If you use redaction rules, LangSmith writes the unredacted large fields of runs in those projects to the `ttl_1d/` prefix until the runs are redacted, then deletes them. Add a lifecycle rule that expires the `ttl_1d/` prefix after 1 day, so that any object LangSmith could not delete does not stay in your bucket.
+The `ttl_1d/` prefix holds temporary ingestion objects. A one-day lifecycle rule removes objects that LangSmith could not delete. Expiration runs asynchronously and does not guarantee deletion within 24 hours.
 
-<Warning>
-Without this rule, an unredacted object that LangSmith could not delete is never removed automatically.
-</Warning>
+Apply the rule to your LangSmith blob storage bucket or container, not to the [SmithDB bucket](/langsmith/self-host-smithdb-infrastructure#object-storage). If you manage your own lifecycle policy, add the rule to that policy. For Azure, include the container name in the filter, for example `my-container/ttl_1d/`. If you use versioning, expire noncurrent versions too.
 
-Lifecycle rules work in whole days, so an object can remain for up to about two days. Add the rule to your LangSmith blob storage bucket, not to a [SmithDB](/langsmith/self-host-smithdb-infrastructure#object-storage) bucket.
-
-The LangSmith [Terraform modules](https://github.com/langchain-ai/terraform) create this rule along with the TTL rules. With the AWS or Azure module, setting `s3_ttl_enabled` or `blob_ttl_enabled` to `false` creates no lifecycle rules, so you add this one yourself.
-
-The prefix in these rules assumes the default key layout, `ttl_1d/...`. If you set `S3_SINGLE_REGION_BUCKET_NAME` and `FF_SINGLE_REGION_BUCKET_ENABLED_TENANTS`, LangSmith prepends the bucket name to every key, so use `<bucket-name>/ttl_1d/` as the prefix instead.
-
-<Tabs>
-  <Tab title="AWS">
-
-```hcl
-rule {
-  id      = "redaction-raw"
-  prefix  = "ttl_1d/"
-  enabled = true
-  expiration {
-    days = 1
-  }
-  noncurrent_version_expiration {
-    noncurrent_days = 1
-  }
-}
-```
-
-  </Tab>
-  <Tab title="GCP">
-
-If versioning is enabled on the bucket, deleting an object keeps it as a noncurrent version, so also add the second rule.
-
-```hcl
-lifecycle_rule {
-  condition {
-    age            = 1
-    matches_prefix = ["ttl_1d"]
-  }
-  action {
-    type = "Delete"
-  }
-}
-lifecycle_rule {
-  condition {
-    days_since_noncurrent_time = 1
-    matches_prefix             = ["ttl_1d"]
-  }
-  action {
-    type = "Delete"
-  }
-}
-```
-
-  </Tab>
-  <Tab title="Azure">
-
-```hcl
-rule {
-  name    = "redaction-raw"
-  enabled = true
-  type    = "Lifecycle"
-  filters {
-    prefix_match = ["my-container/ttl_1d"]
-    blob_types   = ["blockBlob"]
-  }
-  actions {
-    base_blob {
-      delete_after_days_since_creation_greater_than = 1
-    }
-    snapshot {
-      delete_after_days_since_creation_greater_than = 1
-    }
-    version {
-      delete_after_days_since_creation_greater_than = 1
-    }
-  }
-}
-```
-
-  </Tab>
-  <Tab title="Neon">
-
-Neon Object Storage does not run lifecycle rules. Make sure your [cleanup job](#neon-object-storage-lifecycle-rules) also deletes objects under `ttl_1d/` once they are older than 1 day.
-
-  </Tab>
-</Tabs>
+The [AWS](https://github.com/langchain-ai/terraform/blob/main/modules/aws/infra/modules/storage/main.tf), [GCP](https://github.com/langchain-ai/terraform/blob/main/modules/gcp/infra/modules/storage/main.tf), and [Azure](https://github.com/langchain-ai/terraform/blob/main/modules/azure/infra/modules/storage/main.tf) Terraform modules add the rule to LangSmith blob storage when they manage its lifecycle policy. If your object store does not run lifecycle rules, use a [scheduled cleanup job](#neon-object-storage-lifecycle-rules).
 
 If you have customized the TTLs in your LangSmith configuration, you will need to adjust the TTLs in your blob storage configuration to match.
 
@@ -479,17 +439,21 @@ As an example, if you are using Terraform to manage your S3 bucket, you would se
 
 ```hcl
 rule {
-  id      = "short-term-ttl"
-  prefix  = "ttl_s/"
-  enabled = true
+  id     = "short-term-ttl"
+  status = "Enabled"
+  filter {
+    prefix = "ttl_s/"
+  }
   expiration {
     days = 14
   }
 }
 rule {
-  id      = "long-term-ttl"
-  prefix  = "ttl_l/"
-  enabled = true
+  id     = "long-term-ttl"
+  status = "Enabled"
+  filter {
+    prefix = "ttl_l/"
+  }
   expiration {
     days = 400
   }
@@ -587,9 +551,111 @@ resource "azurerm_storage_management_policy" "example" {
 ### Neon Object Storage lifecycle rules
 
 <Warning>
-Neon Object Storage accepts and stores lifecycle configurations, but does not run expiration rules. Objects under the `ttl_s/`, `ttl_l/`, `ttl_XXd/`, and `ttl_1d/` prefixes are not deleted automatically, so blob data outlives the TTLs configured in LangSmith. For more information, see [Neon Object Storage troubleshooting](https://neon.com/docs/storage/troubleshooting).
+Neon Object Storage accepts and stores lifecycle configurations, but does not run expiration rules. Objects under `ttl_s/`, `ttl_l/`, `ttl_1d/`, and other `ttl_XXd/` prefixes can outlive their TTLs. For more information, see [Neon Object Storage troubleshooting](https://neon.com/docs/storage/troubleshooting).
 </Warning>
 
 To enforce TTLs, run a scheduled job (for example, a Kubernetes CronJob) that deletes objects older than each prefix's TTL.
   </Tab>
 </Tabs>
+
+## Automation outcome retention
+
+[Automation rules](/langsmith/rules) can store outcome details under `run_rules/outcomes/` in your LangSmith blob-storage bucket or container. Configure a lifecycle rule to expire these objects after 30 days. This policy is independent of trace retention and does not apply to other `run_rules/` objects or SmithDB data.
+
+<Warning>
+Add the rule to your existing lifecycle configuration. Do not replace existing rules for `ttl_s/`, `ttl_l/`, or custom retention prefixes. Keep the same rule on any disaster recovery buckets.
+
+The rule covers both existing and future objects. Existing objects older than 30 days become eligible for deletion after the policy takes effect. Age is based on storage timestamps, not timestamps in object names. Lifecycle processing is asynchronous, so 30 days is not an exact deletion deadline.
+</Warning>
+
+<Tabs>
+  <Tab title="AWS">
+
+Add this rule to your existing `aws_s3_bucket_lifecycle_configuration` resource:
+
+```hcl
+rule {
+  id     = "automation-outcomes"
+  status = "Enabled"
+  filter {
+    prefix = "run_rules/outcomes/"
+  }
+  expiration {
+    days = 30
+  }
+  noncurrent_version_expiration {
+    noncurrent_days = 30
+  }
+}
+```
+
+In versioned buckets, expiration adds a delete marker rather than permanently deleting the current version. The example also deletes noncurrent versions 30 days after they become noncurrent. This can retain data beyond 30 days from upload. Review this additional retention and your expired delete-marker cleanup rules. See [S3 lifecycle actions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html#intro-lifecycle-rules-actions).
+
+  </Tab>
+  <Tab title="GCP">
+
+Add this block to your existing `google_storage_bucket` resource:
+
+```hcl
+lifecycle_rule {
+  condition {
+    age            = 30
+    matches_prefix = ["run_rules/outcomes/"]
+  }
+  action {
+    type = "Delete"
+  }
+}
+```
+
+Do not restrict this rule to live objects. Without an `is_live` condition, it also covers noncurrent versions. Soft-deleted objects remain recoverable for the bucket's soft-delete retention period. See [Cloud Storage lifecycle management](https://cloud.google.com/storage/docs/lifecycle).
+
+  </Tab>
+  <Tab title="Azure">
+
+Add this rule to your existing `azurerm_storage_management_policy` resource. Replace `my-container` with your LangSmith container name:
+
+```hcl
+rule {
+  name    = "automation-outcomes"
+  enabled = true
+  filters {
+    prefix_match = ["my-container/run_rules/outcomes/"]
+    blob_types   = ["blockBlob"]
+  }
+  actions {
+    base_blob {
+      delete_after_days_since_modification_greater_than = 30
+    }
+    snapshot {
+      delete_after_days_since_creation_greater_than = 30
+    }
+    version {
+      delete_after_days_since_creation = 30
+    }
+  }
+}
+```
+
+The base blob expires based on its last modification time. Snapshots and previous versions expire based on their creation time. Soft delete can retain deleted blobs beyond these periods. See [Azure lifecycle deletion policies](https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-policy-delete).
+
+  </Tab>
+  <Tab title="MinIO">
+
+Use the MinIO client to add a prefix-scoped expiration rule. Replace `myminio/my-bucket` with your configured alias and LangSmith bucket:
+
+```bash
+mc ilm rule add --prefix "run_rules/outcomes/" --expire-days 30 --noncurrent-expire-days 30 myminio/my-bucket
+```
+
+As with S3, noncurrent-version retention starts when a version becomes noncurrent, not when it was uploaded. MinIO's scanner processes expiration rules asynchronously. See [MinIO lifecycle rule configuration](https://docs.min.io/aistor/reference/cli/mc-ilm-rule/mc-ilm-rule-add/).
+
+  </Tab>
+  <Tab title="Neon">
+
+Neon does not run lifecycle expiration rules. Extend your [scheduled cleanup job](#neon-object-storage-lifecycle-rules) to delete objects under `run_rules/outcomes/` older than 30 days.
+
+  </Tab>
+</Tabs>
+
+Object locks, legal holds, and storage retention policies can prevent deletion. Review these settings together with versioning, snapshots, and soft delete before relying on lifecycle rules for permanent erasure.

@@ -1,8 +1,8 @@
 import { LangSmithSandbox } from "deepagents";
-import { SandboxClient } from "langsmith/sandbox";
+import { Client } from "langsmith";
 
-const client = new SandboxClient();
-const lsSandbox = await client.createSandbox();
+const { sandboxes } = new Client();
+const lsSandbox = await sandboxes.createSandbox();
 const sandbox = new LangSmithSandbox({ sandbox: lsSandbox });
 
 // :remove-start:
@@ -33,6 +33,6 @@ if (results.length !== 2) {
 try {
   console.log("✓ deepagents-sandbox-download-js validated");
 } finally {
-  await client.deleteSandbox(lsSandbox.name);
+  await sandboxes.deleteSandbox(lsSandbox.name);
 }
 // :remove-end:

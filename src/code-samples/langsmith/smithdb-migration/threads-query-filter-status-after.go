@@ -31,7 +31,7 @@ func main() {
 		ProjectID:    langsmith.F(projectID),
 		MinStartTime: langsmith.F(minStart),
 		MaxStartTime: langsmith.F(maxStart),
-		Filter:       langsmith.F(`eq(status, "error")`),
+		Filter:       langsmith.F(`status:error`),
 	})
 	for iter.Next() {
 		thread := iter.Current()

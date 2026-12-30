@@ -13,6 +13,7 @@ Follow [Google Developer Documentation Style Guide](https://developers.google.co
 - Be concise: cut filler words and wordy phrases ("to" not "in order to", "because" not "due to the fact that", "can" not "has the ability to")
 - Second-person imperative present tense ("Run the following code…")
 - Active voice ("The function returns a list" not "A list is returned by the function")
+- State what is available now. When a feature is unavailable in some context, such as a deployment type, a language SDK, or a plan, say so as a plain fact, without planned releases, dates, or roadmap commitments. Deprecation and removal notices are exempt and can name the version or date of the change.
 - Sentence-case headings starting with active verb, not gerund ("Add a tool" not "Adding a tool")
 - American English spelling
 - Oxford commas in lists ("traces, datasets, and experiments")
@@ -104,11 +105,14 @@ Capitalize a word when it refers to a **product or brand name**, or to a **named
 
 **Capitalize** product and brand names:
 
-- LangChain, LangGraph, LangSmith, Deep Agents, Fleet, Engine
+- LangChain, LangGraph, LangSmith, Deep Agents, Managed Agents, Fleet, Engine
+
+The product is **Engine**. Use "ask" as a verb, not as part of the name. Write "You can ask Engine to analyze a trace" or "Engine analyzes traces", not "Ask Engine analyzes traces". In the guide title, sidebar entry, and button label **Ask Engine**, "Ask" is a verb.
 
 **Capitalize** named features of a product:
 
 - Agent Registry (a named feature of LangSmith)
+- LLM Gateway and Tool Gateway (named features of LangSmith; Vale enforces Tool Gateway)
 
 **Lowercase** common nouns (things you create, instances, or types):
 

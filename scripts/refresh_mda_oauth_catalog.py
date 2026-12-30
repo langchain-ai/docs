@@ -13,7 +13,7 @@ this (`uv tool upgrade --pre managed-deepagents`), because the output only ever 
 version installed locally.
 
 `--write` overwrites `src/snippets/langsmith/mda-oauth-catalog.mdx` with **the markdown table
-only**. Document prose lives in `managed-deep-agents-connections.mdx`, which imports the
+only**. Document prose lives in `managed-agents-connections.mdx`, which imports the
 snippet. Do not edit the snippet by hand.
 
 Columns are the `--oauth` value, the provider's app registration page (linked from its display

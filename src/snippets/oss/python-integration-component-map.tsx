@@ -11,6 +11,7 @@ export const PythonIntegrationComponentMap = ({ active }) => {
   const agentComponents = [
     { id: "tools", label: "Tools", href: "/oss/integrations/tools" },
     { id: "middleware", label: "Middleware", href: "/oss/integrations/middleware" },
+    { id: "decision-models", label: "Decision models", href: "/oss/integrations/decision_models/index" },
   ];
 
   const executionAndStateComponents = [

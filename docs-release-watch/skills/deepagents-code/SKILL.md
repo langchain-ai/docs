@@ -43,12 +43,12 @@ When unsure, open a small clarifying ticket/PR only if a reader of the current d
 The main agent must run **phase 1** through the `release-research` subagent first (diff + source investigation). This skill guides **phase 2** shipping and judgment details the subagent also uses.
 
 1. After research returns features with `needs_docs: true`, read `/memories/agent/deepagents-code-releases.md` and skip any already recorded for that tag.
-2. Call `get_docs_file` on `AGENTS.md` and read it in full. Then call `get_docs_file` for pages under `src/oss/deepagents/code/` named in the research report.
+2. Call `ensure_docs_checkout`, then read `/workspace/docs/AGENTS.md` and pages under `/workspace/docs/src/oss/deepagents/code/` named in the research report.
 3. For each remaining feature:
-   - Edit surgically from the page `get_docs_file` content, following the docs repo `AGENTS.md`.
+   - Edit surgically under `/workspace/docs/` with built-in filesystem tools, following the docs repo `AGENTS.md`.
    - Prefer updating the owning page over creating a new page. If a new page is required, also plan the `src/docs.json` navigation update under Deep Agents Code.
-   - Load the `ship-docs-update` skill and ship that feature alone with the research report's `evidence` as `evidence_json`.
-4. After shipping, append the release tag, feature name, Linear URL, and PR URL to `/memories/agent/deepagents-code-releases.md`.
+   - Load the `ship-docs-update` skill and ship that feature alone with `changed_paths_json` and the research report's `evidence` as `evidence_json`.
+4. After shipping, append the release tag, feature name, Linear URL, and PR URL to `/memories/agent/deepagents-code-releases.md`. Call `ensure_docs_checkout` before the next feature.
 5. Keep `/memories/agent/AGENTS.md` short: last processed Deep Agents Code tag and date, alongside other products.
 
 ## Memory format

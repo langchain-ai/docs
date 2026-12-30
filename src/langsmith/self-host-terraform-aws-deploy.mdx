@@ -282,10 +282,10 @@ The script manages the following SSM parameters:
 | `langsmith-license-key` | Prompt | From [the LangChain sales team](https://www.langchain.com/contact-sales) |
 | `langsmith-admin-password` | Prompt | At least 12 characters, with lowercase, uppercase, and a symbol |
 | `langsmith-admin-email` | Prompt | Initial organization admin |
-| `deployments-encryption-key` | Auto-generated Fernet key | LangSmith Deployment add-on |
+| `deployments-encryption-key` | Auto-generated Fernet key | Agent Server hosting add-on |
 | `agent-builder-encryption-key` | Auto-generated Fernet key | Used by Fleet; the name predates the rename |
 | `insights-encryption-key` | Auto-generated Fernet key | Insights add-on |
-| `polly-encryption-key` | Auto-generated Fernet key | LangSmith Chat (formerly Polly) add-on |
+| `polly-encryption-key` | Auto-generated Fernet key | [Engine chat](/langsmith/ask-engine) (formerly LangSmith Chat and Polly) add-on |
 
 If you turn on `enable_sandboxes` later, source `setup-env.sh` again before `make apply` so it creates the sandbox secrets.
 
@@ -380,17 +380,17 @@ A deployment with `enable_sandboxes = false` and `enable_smithdb = false` only m
    kubectl get daemonset,statefulset -n langsmith | grep juicefs-csi   # expect no output
    ```
 
-For every chart change in v17, see [Upgrade from v16 to v17](/langsmith/self-host-upgrades#upgrade-from-v16-to-v17) and the [`MIGRATION-0.16-to-0.17.md`](https://github.com/langchain-ai/terraform/blob/main/MIGRATION-0.16-to-0.17.md) guide in the Terraform repository.
+For every chart change in v17, see [Upgrade from v16 to v17](/langsmith/self-host-upgrades#upgrade-from-v16-to-v17) and the [`MIGRATION-0.16-to-0.17.md`](https://github.com/langchain-ai/terraform/blob/release/0.17/MIGRATION-0.16-to-0.17.md) guide in the Terraform repository.
 
 ## Enable add-ons
 
-Each add-on is gated by a flag in `infra/terraform.tfvars`. Set the flag, run `make apply`, re-run `make init-values` to copy the matching values file, then re-run `make deploy`. `make apply` is required for add-ons that Terraform provisions: Fleet with external storage (the default), LangSmith Chat or Insights with external storage, sandboxes, and SmithDB. Sandboxes and SmithDB create AWS resources. External storage creates a database on the existing RDS instance and the matching Kubernetes secrets. For the rest, `make apply` makes no changes.
+Each add-on is gated by a flag in `infra/terraform.tfvars`. Set the flag, run `make apply`, re-run `make init-values` to copy the matching values file, then re-run `make deploy`. `make apply` is required for add-ons that Terraform provisions: Fleet with external storage (the default), Engine chat or Insights with external storage, sandboxes, and SmithDB. Sandboxes and SmithDB create AWS resources. External storage creates a database on the existing RDS instance and the matching Kubernetes secrets. For the rest, `make apply` makes no changes.
 
 ```hcl
-enable_deployments     = true            # LangSmith Deployment (listener, operator, host-backend)
+enable_deployments     = true            # Agent Server hosting (listener, operator, host-backend)
 enable_fleet           = true            # Fleet (formerly Agent Builder)
 fleet_storage          = "external"      # default; "in-cluster" uses chart StatefulSets
-enable_polly           = true            # LangSmith Chat (formerly Polly)
+enable_polly           = true            # Engine chat (formerly LangSmith Chat and Polly)
 polly_storage          = "in-cluster"    # default; "external" uses RDS and ElastiCache
 enable_insights        = true            # AI-powered trace analysis
 insights_storage       = "in-cluster"    # default; "external" uses RDS and ElastiCache
@@ -407,7 +407,7 @@ make deploy
 
 `enable_agent_builder` was removed in chart v16. Setting it to `true` fails validation at `terraform plan`, so delete it from existing `tfvars` files and use `enable_fleet`. `enable_standalone_polly` and `enable_standalone_insights` remain as legacy shorthand that enables the add-on with external storage (`enable_polly = true` with `polly_storage = "external"`, and the same for Insights).
 
-For details on agent deployment, see [LangSmith Deployment](/langsmith/enable-self-hosted-deployment).
+For details on agent deployment, see [Agent Server hosting](/langsmith/enable-self-hosted-agent-server).
 
 ### Fleet
 
@@ -421,9 +421,13 @@ With `fleet_storage = "external"` (the default), Fleet requires external Postgre
 
 Fleet reuses the `agent-builder-encryption-key` SSM parameter, so deployments that migrate from Agent Builder keep the same key and data.
 
-### LangSmith Chat and Insights
+<a id="langsmith-chat-and-insights"></a>
 
-`enable_polly` turns on LangSmith Chat (formerly Polly), and `enable_insights` turns on Insights. Neither requires `enable_deployments`. Both default to in-cluster storage. Set `polly_storage = "external"` or `insights_storage = "external"` to use dedicated databases on the shared RDS and ElastiCache instances; this requires `postgres_source = "external"` and `redis_source = "external"`. Each add-on needs its entitlement in your license.
+<a id="ask-engine-and-insights"></a>
+
+### Engine chat and Insights
+
+`enable_polly` turns on Engine chat (formerly LangSmith Chat and Polly), and `enable_insights` turns on Insights. Neither requires `enable_deployments`. Both default to in-cluster storage. Set `polly_storage = "external"` or `insights_storage = "external"` to use dedicated databases on the shared RDS and ElastiCache instances; this requires `postgres_source = "external"` and `redis_source = "external"`. Each add-on needs its entitlement in your license.
 
 ### Sandboxes
 
@@ -536,4 +540,4 @@ The manifest targets the `langsmith-agents` namespace; edit it for a different n
 - Reference the [AWS variables](/langsmith/self-host-terraform-aws-variables) and the [quick reference](/langsmith/self-host-terraform-aws-quick-reference).
 - Review the [AWS architecture](/langsmith/self-host-terraform-aws-architecture) for platform layers, IRSA, and module dependencies.
 - When something breaks, check the [AWS troubleshooting guide](/langsmith/self-host-terraform-aws-troubleshooting).
-- Enable agent deployment in the UI with [LangSmith Deployment](/langsmith/enable-self-hosted-deployment).
+- Enable agent deployment in the UI with [Agent Server hosting](/langsmith/enable-self-hosted-agent-server).

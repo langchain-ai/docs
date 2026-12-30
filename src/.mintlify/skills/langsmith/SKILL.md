@@ -23,7 +23,7 @@ Use LangSmith when you need to:
 
 ## When NOT to use
 
-- To build agent logic or LLM pipelines, use [LangChain](https://docs.langchain.com/oss/langchain/overview), [LangGraph](https://docs.langchain.com/oss/langgraph/overview), or [Deep Agents](https://docs.langchain.com/oss/deepagents/overview) instead
+- To build agent logic or LLM pipelines, use [LangChain](https://docs.langchain.com/oss/langchain/overview), [LangGraph](https://docs.langchain.com/oss/langgraph/overview), or [Deep Agents](https://docs.langchain.com/oss/python/deepagents/overview) instead
 - LangSmith is the **platform layer** that complements these frameworks
 
 ## Quick setup

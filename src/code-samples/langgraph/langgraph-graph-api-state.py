@@ -368,21 +368,26 @@ graph = (
 # :remove-end:
 
 # :snippet-start: langgraph-graph-api-state-stream-output-keys-py
-for snapshot in graph.stream(
+for chunk in graph.stream(
     {"user_input": "My"},
     stream_mode="values",
     output_keys=["graph_output"],  # [!code highlight]
+    version="v2",
 ):
-    print(snapshot)
+    print(chunk["data"])
 # {'graph_output': 'My name is Lance'}
 # :snippet-end:
 
 # :remove-start:
-_snapshots = list(
-    graph.stream(
-        {"user_input": "My"}, stream_mode="values", output_keys=["graph_output"]
+_snapshots = [
+    chunk["data"]
+    for chunk in graph.stream(
+        {"user_input": "My"},
+        stream_mode="values",
+        output_keys=["graph_output"],
+        version="v2",
     )
-)
+]
 assert _snapshots[-1] == {"graph_output": "My name is Lance"}
 assert all(set(s) <= {"graph_output"} for s in _snapshots)
 # :remove-end:
