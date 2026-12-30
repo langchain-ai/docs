@@ -81,7 +81,7 @@ To remove access, click the remove icon on the workspace's row and type the work
 
 ### Access policies
 
-Click **+ Attach policy** to attach an [access policy](/langsmith/abac#access-policy-structure). The user group's access policies apply to its members in every workspace the user group can access.
+Click **+ Attach policy** to attach an [access policy](/langsmith/abac#access-policy-structure). The user group's access policies apply to its members in every workspace the user group can access, and to its [workspace-only members](#add-workspace-only-members-and-policies) in the workspace they were added in.
 
 To limit a user group's policy to one workspace, attach it through the [API](#manage-user-groups-with-the-api) with `workspace_id` set. The user group must have access to that workspace, and you must be a member of that workspace. The user group dialog shows the workspace that such a policy applies in.
 
@@ -89,7 +89,7 @@ To limit a user group's policy to one workspace, attach it through the [API](#ma
 
 In a workspace that a user group can access, a [Workspace Admin](/langsmith/rbac#workspace-admin) can add members and access policies to the user group for that workspace only. This lets a workspace's administrators manage access in their workspace without organization-level permissions.
 
-Workspace-only members do not receive the user group's role. They receive only the workspace-only access policies, and only in that workspace. Workspace-only access policies apply only to workspace-only members.
+Workspace-only members do not receive the user group's role. In that workspace, the user group's access policies and its workspace-only access policies apply to both its organization members and its workspace-only members. Workspace-only access policies do not apply in other workspaces.
 
 For example, the `Support` user group has the [Workspace Editor](/langsmith/rbac#workspace-editor) role in `Production`. A Workspace Admin in `Production` can add more users to `Support` for that workspace only, and attach a policy that lets them read projects tagged `Environment=Development`.
 

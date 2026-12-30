@@ -53,6 +53,16 @@ with sandboxes.sandbox() as sb:
 
 Anyone with the link can access the service, even without a LangSmith account. After the token expires, generate a new link from the UI.
 
+## Keep a service running across starts
+
+On LangSmith Cloud, set `startup_command` in `POST /api/v2/sandboxes/boxes` to run a service in the background. It runs as the user and in the working directory from `run_config`. A string runs through the sandbox shell. An array passes the executable and arguments directly. The Python and TypeScript sandbox helpers do not expose this field. Use the REST API to set it.
+
+Keep the service process in the foreground within the command. LangSmith restarts it with backoff when it exits. The command starts at creation and on starts that discard memory, including a wake after a default idle stop. A start that restores memory resumes an unchanged command. Sandbox readiness does not mean the service is listening. Check that the service is ready before sending traffic.
+
+On create, omit `startup_command` to inherit it from the snapshot. Set it in `POST /api/v2/sandboxes/snapshots` when building a snapshot to give new sandboxes a default. A capture of the running sandbox with `POST /api/v2/sandboxes/boxes/{name}/snapshot` keeps the sandbox's `startup_command` unless you override it. A capture that sets `docker_image` has no `startup_command` unless you set one, and the image's `CMD` does not count as one.
+
+To change the command, set `startup_command` in `PATCH /api/v2/sandboxes/boxes/{name}`. The change takes effect on the next start, including a start that restores memory. To clear it, pass an empty string or array. Do not put secrets on the command line. Anyone who can read the sandbox or snapshot can see its `startup_command`.
+
 ## Open a service from the SDK
 
 ### Get a service URL

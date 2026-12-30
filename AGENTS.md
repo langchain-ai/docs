@@ -162,7 +162,7 @@ Two language dropdowns (Python, TypeScript) with the same 10 tabs each. Most con
 | Tab | Source | Groups |
 |-----|--------|--------|
 | Overview | `src/build-overview.mdx` | Single page |
-| Managed Agents | `src/langsmith/managed-agents*.mdx`, `src/langsmith/build-an-agent.mdx` | Get started (Studio primary, then code), Agent capabilities (Channels), Build and deploy, Templates |
+| Managed Agents | `src/langsmith/managed-agents*.mdx`, `src/langsmith/build-an-agent.mdx` | Get started, No-code (Studio), Agent capabilities (Channels), Build and deploy, Templates |
 | Deep Agents | `src/oss/deepagents/` | Get started, Deployment (Going to production), Execution environment, Context management, Delegation, Steering, Frontend (Patterns), Protocols |
 | LangChain | `src/oss/langchain/` | Get started, Core components, Middleware, Frontend (Patterns → Generative UI, Integrations), Advanced usage (Multi-agent), Agent development (Test), Production |
 | LangGraph | `src/oss/langgraph/` | Get started, Capabilities, Patterns, Build with the Graph API, Deployment, Frontend, Advanced (Build with the Functional API) |
@@ -174,7 +174,7 @@ Two language dropdowns (Python, TypeScript) with the same 10 tabs each. Most con
 
 Two Build tabs are not language-versioned in the usual way:
 
-- **Managed Agents** lives in `src/langsmith/`, not `src/oss/`. Files named `managed-agents*.mdx` emit only language-prefixed routes (`/langsmith/python/...` and `/langsmith/javascript/...`). The unversioned `/langsmith/managed-agents*` URLs redirect to the Python routes via `docs.json`. The Studio entry page (`build-an-agent.mdx`) is unversioned at `/langsmith/build-an-agent` and is listed in both language Get started groups. Present Studio as the primary build path unless a capability is code-only.
+- **Managed Agents** lives in `src/langsmith/`, not `src/oss/`. Files named `managed-agents*.mdx` emit only language-prefixed routes (`/langsmith/python/...` and `/langsmith/javascript/...`). The unversioned `/langsmith/managed-agents*` URLs redirect to the Python routes via `docs.json`. The Studio entry page (`build-an-agent.mdx`) is unversioned at `/langsmith/build-an-agent` and is listed in both language No-code groups with Export from Studio.
 - **OpenWiki** ships one set of pages at `/oss/openwiki/...` with no language split. Conditional fences resolve against the Python branch.
 
 #### Deploy
@@ -228,7 +228,7 @@ Five tabs, all files flat in `src/langsmith/`:
 |-----|--------|
 | Overview | Single page |
 | Trace | Tracing setup (Integrations → LLM providers, Agent frameworks, Voice AI frameworks, Developer tools, Productivity; Manual instrumentation), Configuration & troubleshooting (Project & environment settings, Advanced tracing techniques, Data & privacy, Troubleshooting guides) |
-| Debug | Viewing & managing traces, Bulk export trace data, Trajectory view, Data type reference |
+| Debug | Viewing & managing traces, Agent and CLI access, Bulk export trace data, Trajectory view, Data type reference |
 | Observe | Monitoring & alerting, Online evaluators, Automations |
 | Reference | SmithDB API migration, LangSmith REST API |
 
@@ -248,12 +248,12 @@ Six tabs, all files flat in `src/langsmith/`:
 
 | Tab | Groups |
 |-----|--------|
-| Overview | Hosting, Agent Registry |
+| Overview | Hosting, Agent Registry, Policies, Additional resources |
 | Account | Billing & usage |
 | Cloud | Network, Reference |
 | BYOC | No groups |
-| Self-hosted | Get started by cloud provider, Deploy with Terraform (AWS, GCP, Azure), Install an instance (Additional features → Enable Sandboxes), Configure an instance, Connect external services, Platform auth & access control, SmithDB, Manage an instance, Self-hosted observability, Hybrid, Scripts, Reference |
-| Govern | Organization (Workspace setup), Users & access control, Tools, Auditing, Data & compliance, Additional resources (FAQ) |
+| Self-hosted | Get started by cloud provider, Deploy with Terraform (AWS, GCP, Azure), Install an instance (Additional features → Enable Sandboxes), Configure an instance, Connect external services, Platform auth & access control, SmithDB, Manage an instance, Monitor an instance, Scripts, Reference |
+| Govern | Organization (Workspace setup), Users & access control, Auditing, Data & compliance |
 
 #### LLM Gateway
 
@@ -281,7 +281,7 @@ Because nav names and directories diverge, use this to go from a file to its pla
 | `src/langsmith/managed-agents*.mdx` | Build → Managed Agents |
 | `src/langsmith/tool-gateway*.mdx` | Agent Governance → Tool Gateway |
 | `src/langsmith/fleet/` | Agent Runtime → No-code agents → Fleet |
-| `src/langsmith/build-an-agent.mdx` | Build → Managed Agents (Get started) |
+| `src/langsmith/build-an-agent.mdx` | Build → Managed Agents (No-code) |
 | `src/langsmith/agent-registry.mdx`, `agent-environments.mdx`, `navigate-agents.mdx`, `create-an-agent.mdx`, `build-an-agent-link.mdx` (stub for `build-an-agent.mdx`), `deploy-to-agent-environment.mdx` | Agent Governance → LangSmith setup → Overview → Agent Registry |
 | `src/langsmith/*.mdx` (everything else) | Test, Deploy, Monitor, or LangSmith setup, depending on subject |
 
@@ -298,7 +298,11 @@ Four OpenAPI-generated sections. Mintlify generates the endpoint pages at deploy
 
 `src/langsmith/langsmith-platform-openapi.json` is refreshed daily by `.github/workflows/refresh-langsmith-openapi.yml`, which runs `scripts/process_langsmith_openapi.py` and opens or appends to a standing `chore/refresh-langsmith-openapi` PR. Do not edit it by hand.
 
-`src/langsmith/agent-server-openapi.json` is updated by PRs that the `langgraph-api-sync-openapi.yml` workflow in the private `langchainplus` monorepo opens, titled `Update Agent ServerOpenAPI spec for API version X.Y.Z`. The workflow copies `langgraph-api/api/openapi.json` from that repository. The standalone `langgraph-api` repository is archived. Do not edit the spec by hand. To change it, change the source in `langchainplus`. Validate either spec with `make check-openapi`.
+`src/langsmith/agent-server-openapi.json` is updated by PRs that the `langgraph-api-sync-openapi.yml` workflow in the private `langchainplus` monorepo opens, titled `Update Agent ServerOpenAPI spec for API version X.Y.Z`. The workflow copies `langgraph-api/api/openapi.json` from that repository. The standalone `langgraph-api` repository is archived. Do not edit the spec by hand. To change it, change the source in `langchainplus`.
+
+`src/langsmith/tool-gateway-openapi.json` is updated by PRs that the `tool-gateway-sync-openapi.yml` workflow in `langchainplus` opens from the `update-tool-gateway-openapi` branch, titled `chore: refresh the Tool Gateway OpenAPI spec`. The workflow runs on weekdays and converts the Swagger contract from the latest production release. The `servers` list is the exception: the workflow keeps the values already in this repository. Do not edit the rest of the spec by hand.
+
+`make check-openapi` validates the Agent Server and Tool Gateway specs.
 
 ## Local development
 
@@ -441,6 +445,7 @@ Follow [Google Developer Documentation Style Guide](https://developers.google.co
 - Be concise: cut filler words and wordy phrases ("to" not "in order to", "because" not "due to the fact that", "can" not "has the ability to")
 - Second-person imperative present tense ("Run the following code…")
 - Active voice ("The function returns a list" not "A list is returned by the function")
+- State what is available now. When a feature is unavailable in some context, such as a deployment type, a language SDK, or a plan, say so as a plain fact, without planned releases, dates, or roadmap commitments. Deprecation and removal notices are exempt and can name the version or date of the change.
 - Sentence-case headings starting with active verb, not gerund ("Add a tool" not "Adding a tool")
 - American English spelling
 - Oxford commas in lists ("traces, datasets, and experiments")

@@ -121,6 +121,35 @@ Explicit context caching stores context in Gemini so later requests can reuse it
 
 Cache creation runs through gateway policies and appears in traces. If an applicable [data protection policy](/langsmith/llm-gateway-data-policy) enables detection, cache creation returns `501` because the gateway cannot redact stored content consistently. List, get, update, and delete requests for caches pass through to Google with your workspace key. The gateway does not enforce policies or create LangSmith traces for these operations.
 
+## Call OpenAI models on Gemini Enterprise Agent Platform
+
+Gemini Enterprise Agent Platform serves [OpenAI partner models](https://docs.cloud.google.com/gemini/platform/models/partner-models/openai), such as GPT 6.3 Astra and GPT 6.2 Sol, only through the OpenAI Responses API. Send these requests to `POST /vertex/v1/responses`. The gateway forwards them to the `openai` publisher in your Google Cloud project, using the same [Gemini Enterprise Agent Platform credentials](/langsmith/llm-gateway-provider-authentication#configure-gemini-enterprise-agent-platform) as other `/vertex` requests.
+
+Before you send a request:
+
+- Apply for access through your Google Cloud account team. OpenAI reviews each application. Then purchase the model through Google Cloud Marketplace and enable it in [Model Garden](https://docs.cloud.google.com/gemini/platform/models/partner-models/enable-partner-models) for the project the gateway calls. Google's [prerequisites](https://docs.cloud.google.com/gemini/platform/models/partner-models/openai/responses#before-you-begin) also list the required API, IAM role, and organization policy.
+- Keep the location at its default, `global`, or set it to `us`. The location is `VERTEX_WIF_LOCATION` with [workload identity](/langsmith/llm-gateway-provider-authentication#use-workload-identity-federation), and `VERTEX_LOCATION` otherwise. Google serves the Responses API for OpenAI models only on these endpoints, so a request with any other location returns `400`.
+- If the workspace has both workload identity and a service account key, a failed token exchange [falls back to the key](/langsmith/llm-gateway-provider-authentication#understand-which-credential-the-gateway-uses), which calls `VERTEX_PROJECT` in `VERTEX_LOCATION`. Enable the model in both projects, and set both locations to `global` or `us`.
+
+Use the model ID without a prefix, such as `gpt-6.2-sol`. The gateway does not translate the request or rewrite the model ID. An applicable [data protection policy](/langsmith/llm-gateway-data-policy#how-redaction-works) can still redact content before the request reaches Google.
+
+```bash
+curl https://gateway.smith.langchain.com/vertex/v1/responses \
+  --header "Authorization: Bearer $LANGSMITH_API_KEY" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "model": "gpt-6.2-sol",
+    "input": "ping",
+    "store": false
+  }'
+```
+
+Setting `"store": false` makes the request stateless. It does not enable Google's [zero data retention](https://docs.cloud.google.com/gemini/platform/models/partner-models/openai#zero-data-retention), and it does not change what LangSmith stores in traces, which [data policies](/langsmith/llm-gateway-data-policy#store-trace-content) control.
+
+Set `"stream": true` to receive server-sent events. Google does not support background mode, stream resume, input token counting, or hosted tools, such as web search and code interpreter, for these models. For the full list, see Google's [feature availability for OpenAI models](https://docs.cloud.google.com/gemini/platform/models/partner-models/openai#feature-availability).
+
+These requests run through gateway policies and appear in traces.
+
 ## Create embeddings
 
 The gateway routes embeddings requests to OpenAI, Azure Foundry, and Gemini Enterprise Agent Platform through their direct paths. Use these paths to generate vectors with the same workspace credentials, policies, and tracing as other gateway requests. The [standard endpoint](/langsmith/llm-gateway-api-formats) does not accept embeddings requests.

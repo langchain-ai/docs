@@ -17,7 +17,8 @@ This page covers:
 - Required bucket [permissions](#permissions-required) for AWS S3 and GCS.
 - How to [create a destination](#create-a-destination) via the API, including provider-specific examples and credential options.
 - How to [rotate destination credentials](#rotate-destination-credentials) without recreating the destination.
-- How to [switch authentication mode](#switch-authentication-mode) between static credentials and AWS IAM role assumption.
+- How to [authenticate to GCS with workload identity](#authenticate-to-gcs-with-workload-identity) instead of HMAC keys.
+- How to [switch authentication mode](#switch-authentication-mode) between static credentials, AWS IAM role assumption, and GCS workload identity.
 - How to [delete a destination](#delete-a-destination) that no bulk export uses.
 - How to [debug destination errors](#debug-destination-errors).
 
@@ -203,6 +204,8 @@ curl --request POST \
 ```
 
 See [Google documentation](https://cloud.google.com/storage/docs/interoperability#xml_api) for more info
+
+To export to GCS without HMAC keys, use [workload identity](#authenticate-to-gcs-with-workload-identity) instead of `credentials`.
 
 ### S3-compatible bucket with virtual-hosted style addressing
 
@@ -531,18 +534,71 @@ The data plane's app service account assumes your role through web identity fede
 
 The role's maximum session duration must be 12 hours.
 
+## Authenticate to GCS with workload identity
+
+<Note>
+GCS workload identity is not available on BYOC deployments.
+</Note>
+
+Workload identity lets LangSmith export to a GCS bucket without HMAC keys. The destination names an [outbound identity](/langsmith/outbound-identities), and Google Cloud Workload Identity Federation exchanges the identity's short-lived token for a Google access token. LangSmith stores no Google credentials for the destination.
+
+1. [Create an outbound identity](/langsmith/outbound-identities#create-an-outbound-identity). Use one per destination, include `https://sts.googleapis.com` if you set `allowed_urls`, and do not limit it to agents.
+1. [Trust the identity from Google Cloud](/langsmith/outbound-identities#trust-an-identity-from-google-cloud).
+1. Grant write access to the bucket, either to the identity's subject or to the service account it impersonates:
+
+    ```bash
+    gcloud storage buckets add-iam-policy-binding gs://<bucket> \
+      --role roles/storage.objectCreator \
+      --member "principal://iam.googleapis.com/projects/<project_number>/locations/global/workloadIdentityPools/langsmith/subject/ws:<workspace_id>:identity:<identity_id>"
+    ```
+
+    Add `roles/storage.objectViewer` so LangSmith can read back each exported file's size, as described in [GCS permissions](#google-cloud-storage-gcs-permissions).
+
+1. Create the destination, as described below.
+
+### Create the destination
+
+Pass `gcp_workload_identity_provider` and `outbound_identity_id` in `config` instead of `credentials`. The provider value is its resource name, which starts with `//iam.googleapis.com/`. Set `endpoint_url` to `https://storage.googleapis.com`. Add `gcp_service_account_email` only if you configured impersonation:
+
+```bash
+curl --request POST \
+  --url 'https://api.smith.langchain.com/api/v1/bulk-exports/destinations' \
+  --header 'Content-Type: application/json' \
+  --header 'X-API-Key: YOUR_API_KEY' \
+  --header 'X-Tenant-Id: YOUR_WORKSPACE_ID' \
+  --data '{
+    "destination_type": "s3",
+    "display_name": "My GCS Destination",
+    "config": {
+      "bucket_name": "my_bucket",
+      "prefix": "data_exports",
+      "endpoint_url": "https://storage.googleapis.com",
+      "gcp_workload_identity_provider": "//iam.googleapis.com/projects/<project_number>/locations/global/workloadIdentityPools/langsmith/providers/langsmith",
+      "outbound_identity_id": "<identity_id>",
+      "gcp_service_account_email": "langsmith-export@my-project.iam.gserviceaccount.com"
+    }
+  }'
+```
+
+`gcp_workload_identity_provider` and `outbound_identity_id` are set together and cannot be combined with `credentials` or `aws_role_arn`. Because the GCS endpoint does not name the bucket, the destination must set `bucket_name` and keep `include_bucket_in_prefix` at `true`, the default. As with other destinations, LangSmith writes a test file before saving the destination.
+
+### Self-hosted deployments
+
+Self-hosted deployments need the setup in [Outbound identities: self-hosted deployments](/langsmith/outbound-identities#self-hosted-deployments), and must also be able to reach `https://storage.googleapis.com`.
+
 ## Switch authentication mode
 
-Switch an existing destination between static credentials and [AWS IAM role assumption](#authenticate-with-an-aws-iam-role) without recreating it. Use `PATCH /api/v1/bulk-exports/destinations/{destination_id}`.
+Switch an existing destination between static credentials, [AWS IAM role assumption](#authenticate-with-an-aws-iam-role), and [GCS workload identity](#authenticate-to-gcs-with-workload-identity) without recreating it. Use `PATCH /api/v1/bulk-exports/destinations/{destination_id}`.
 
 [**Required permission**](/langsmith/organization-workspace-operations#bulk-exports): `bulk-exports:manage`.
 
-LangSmith supports two mutually exclusive modes:
+LangSmith supports three mutually exclusive modes:
 
 - **Static credentials** (`credentials`): An `access_key_id` and `secret_access_key` (with an optional `session_token` for temporary credentials).
 - **IAM role assumption** (`aws_role_arn`): LangSmith assumes the specified AWS IAM role, so no static credentials are stored.
+- **GCS workload identity** (`gcp_workload_identity_provider` and `outbound_identity_id`, with an optional `gcp_service_account_email`): LangSmith authenticates to GCS as an outbound identity, so no static credentials are stored.
 
-To switch to AWS IAM role assumption, provide `aws_role_arn` in the PATCH body. To switch to static credentials, provide `credentials`. When either field is present and nonempty, LangSmith clears the other.
+Provide exactly one mode in the PATCH body. LangSmith clears the others.
 
 Before switching, ensure the new authentication configuration has write access to the destination bucket. LangSmith validates the configuration with a test write before saving it.
 
@@ -576,6 +632,22 @@ curl --request PATCH \
       "access_key_id": "YOUR_NEW_ACCESS_KEY_ID",
       "secret_access_key": "YOUR_NEW_SECRET_ACCESS_KEY"
     }
+  }'
+```
+
+### Switch from HMAC keys to GCS workload identity
+
+[Set up workload identity](#authenticate-to-gcs-with-workload-identity) first, then provide the provider and identity in the PATCH body. This clears the stored HMAC keys. The destination must already set `bucket_name` with `include_bucket_in_prefix` at `true`. PATCH cannot change those fields, so if the bucket name is in `prefix`, create a new destination instead.
+
+```bash
+curl --request PATCH \
+  --url 'https://api.smith.langchain.com/api/v1/bulk-exports/destinations/{destination_id}' \
+  --header 'Content-Type: application/json' \
+  --header 'X-API-Key: YOUR_API_KEY' \
+  --header 'X-Tenant-Id: YOUR_WORKSPACE_ID' \
+  --data '{
+    "gcp_workload_identity_provider": "//iam.googleapis.com/projects/<project_number>/locations/global/workloadIdentityPools/langsmith/providers/langsmith",
+    "outbound_identity_id": "<identity_id>"
   }'
 ```
 
@@ -667,4 +739,6 @@ Here are some common errors:
 | Bucket is not valid                | The specified blob store bucket is not valid. This error is thrown when the bucket doesn't exist or there is not enough access to perform writes on the bucket.                                                                                                                                        |
 | Key ID you provided does not exist | The blob store credentials provided are not valid. This error occurs when the access key ID used for authentication is not a valid key.                                                                                                                                                                |
 | Invalid endpoint                   | The endpoint_url provided is invalid. This error is raised when the specified endpoint is an invalid endpoint. Only S3 compatible endpoints are supported, for example `https://storage.googleapis.com` for GCS, `https://play.min.io` for minio, etc. If using AWS, you should omit the endpoint_url. |
+| GCP workload identity denied       | Google Cloud or LangSmith refused the destination's workload identity. Check that the outbound identity exists, is enabled, is not limited to agents, and allows `https://sts.googleapis.com` if it limits URLs. Then check that the provider allows the identity's audience, that its attribute condition matches `ws:<workspace_id>:identity:<identity_id>`, and that the bucket roles (or the service account's `roles/iam.workloadIdentityUser`) are granted to that exact subject. The error includes the reason, for example `The given credential is rejected by the attribute condition.` |
+| Workload identity is not configured on this deployment | The LangSmith deployment cannot sign workload identity tokens. On self-hosted, see [Self-hosted deployments](#self-hosted-deployments). |
 | InvalidBucketName                  | The S3-compatible service rejected the request due to addressing style mismatch. Some services require virtual-hosted style addressing. Set `config_kwargs_s3: {"addressing_style": "virtual"}` in your destination config to resolve this. |

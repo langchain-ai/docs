@@ -8,7 +8,7 @@ for await (const thread of client.threads.query({
   project_id: project.id,
   min_start_time: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
   max_start_time: new Date().toISOString(),
-  tree_filter: 'eq(status, "error")',
+  tree_filter: 'status:error',
 })) {
   console.log(thread.thread_id, thread.count);
   // :remove-start:

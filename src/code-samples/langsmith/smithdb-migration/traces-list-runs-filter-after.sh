@@ -21,7 +21,7 @@ TRACE_ID=$(curl -s -X POST "https://api.smith.langchain.com/api/v2/traces/query"
 curl -G "https://api.smith.langchain.com/api/v2/traces/$TRACE_ID/runs" \
   -H "x-api-key: $LANGSMITH_API_KEY" \
   --data-urlencode "project_id=$PROJECT_ID" \
-  --data-urlencode "filter=eq(run_type, \"llm\")" \
+  --data-urlencode "filter=run_type:llm" \
   --data-urlencode "selects=NAME" \
   --data-urlencode "selects=STATUS"
 # :snippet-end:

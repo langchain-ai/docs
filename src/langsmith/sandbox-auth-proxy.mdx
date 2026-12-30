@@ -218,6 +218,14 @@ Each header has a required `type` that controls how its value is stored and disp
 | `plaintext` | Value is stored and returned as-is. Use for non-sensitive headers. |
 | `opaque` | Write-only. Value is encrypted at rest and never returned via the API. |
 
+### Restrict where workspace secrets are sent
+
+On LangSmith Cloud, an enabled header rule that references a [workspace secret](/langsmith/workspace-secrets) injects it only into HTTPS requests. Plain HTTP requests do not receive the secret. Every `match_hosts` entry must be covered by the secret's allowed hosts. This check does not replace the sandbox's network access controls.
+
+Known provider secrets such as `OPENAI_API_KEY` have built-in allowed hosts. For a custom secret, ask a workspace admin to [edit the secret](/langsmith/workspace-secrets#edit-or-delete-a-secret) and add the destination to **Allowed hosts**. Existing rules may already have their hosts recorded. Prefer exact hostnames over wildcards.
+
+LangSmith checks enabled rules when it applies their configuration, including when the sandbox starts. It can return `422` if an enabled rule has no allowed hosts for its secret or names a host outside the allowed list. The error message contains the rule and secret names, for example `rule "<rule-name>": workspace secret '<secret-name>' has no allowed hosts`, and does not include the secret value. Correct `match_hosts` or ask a workspace admin to update the secret's allowed hosts, then retry.
+
 ### Match rules by path or header
 
 `match_hosts` alone sends every request to a host through one rule. Add `match_paths` or `match_headers` to give different requests to the same host different credentials. The proxy checks enabled header rules in list order and applies the first rule whose host, path, and headers all match, so put the more specific rule first.
@@ -233,7 +241,7 @@ Each header has a required `type` that controls how its value is stored and disp
 
 A pattern cannot put a wildcard in the middle of a path, such as `/v1/*/runs`.
 
-The same host can use a different credential per route. This example sends one secret for requests under `/ingest` and another for requests under `/query`:
+The same host can use a different credential per route. This example sends one secret for requests under `/ingest` and another for requests under `/query`. Add `api.example.com` to **Allowed hosts** for `INGEST_API_KEY` and `QUERY_API_KEY` before applying these rules:
 
 ```json
 {
@@ -258,7 +266,7 @@ The same host can use a different credential per route. This example sends one s
 }
 ```
 
-When routes share a path, or the credential depends on which account the code is acting for, switch on a request header instead. Each `match_headers` entry is `"name: value"` with a lowercase name and an exact value, and the rule matches only when the request carries every listed header. Have the sandbox send a placeholder, and the rule replaces it with the real credential:
+When routes share a path, or the credential depends on which account the code is acting for, switch on a request header instead. Each `match_headers` entry is `"name: value"` with a lowercase name and an exact value, and the rule matches only when the request carries every listed header. Have the sandbox send a placeholder, and the rule replaces it with the real credential. Add `api.example.com` to **Allowed hosts** for `ACCOUNT_A_TOKEN` and `ACCOUNT_B_TOKEN`:
 
 ```json
 {
@@ -763,7 +771,7 @@ Requests to `api.openai.com` are now authenticated by the proxy; no real key is 
 
 ## Multiple API example
 
-Add multiple rules to authenticate with several services at once:
+Add multiple rules to authenticate with several services at once. Before applying these rules, add `api.github.com` to **Allowed hosts** for `GITHUB_TOKEN`:
 
 ```bash
 curl -X POST "$LANGSMITH_ENDPOINT/v2/sandboxes/boxes" \
