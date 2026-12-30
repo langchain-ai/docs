@@ -1,0 +1,238 @@
+---
+title: Use raven-1 on Vercel AI Gateway
+sidebarTitle: raven-1 on Vercel
+tag: Beta
+description: Call raven-1, LangChain's trajectory model, through Vercel AI Gateway with a Vercel API key and no LangSmith account.
+---
+
+import Raven1TrajectoryFormats from '/snippets/python/langsmith/raven-1-trajectory-formats.mdx';
+
+**raven-1** is LangChain's trajectory model. Given an agent [trajectory](/langsmith/observability-concepts#trajectories) and typed questions, it returns an answer to each question, with evidence quoted from the trajectory. You can call raven-1 on [Vercel AI Gateway](https://vercel.com/ai-gateway/models/langchain/raven-1) with a Vercel API key, without a LangSmith account. raven-1 accepts the [LangSmith trajectory format](#langsmith-trajectory-format) and four other formats: OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and ATIF.
+
+To call raven-1 with your LangSmith account instead, see [Use raven-1 on LLM Gateway](/langsmith/trajectory-model-llm-gateway). To evaluate threads stored in LangSmith without writing code, see [trajectory model evaluators](/langsmith/online-evaluations-trajectory-model).
+
+<Note>
+raven-1 is in **[beta](/langsmith/release-stages)**. raven-1 is free until January 1, 2027, 00:00 UTC.
+</Note>
+
+## Before you begin
+
+You need a [Vercel](https://vercel.com) account and a [Vercel AI Gateway API key](https://vercel.com/docs/ai-gateway/authentication-and-byok/api-keys#create-a-key), set as `AI_GATEWAY_API_KEY` to run the examples. On Vercel deployments, you can use [OIDC authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok/oidc) instead. Vercel bills raven-1 usage through AI Gateway to your Vercel team, not to LangSmith.
+
+## Send a request
+
+Vercel AI Gateway serves raven-1 through its [OpenAI-compatible Decisions API](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions). Send `model`, `input`, and `questions` to the `https://ai-gateway.vercel.sh/v1/decisions` endpoint, with `langchain/raven-1` as the model, the trajectory in `input`, and your questions in `questions`. To send a trajectory as JSON, put it in the `data` field of a single `input_json` part in a user message, as shown below.
+
+Vercel passes the trajectory in `input_json.data` to raven-1 unchanged. The trajectory format is independent of the endpoint. For details on each format, see [Supported trajectory formats](#supported-trajectory-formats).
+
+The following request asks raven-1 a question about a trajectory in the LangSmith trajectory format. Set `AI_GATEWAY_API_KEY` to your Vercel AI Gateway API key. The Python example uses the `requests` package, and the TypeScript example uses the built-in `fetch`:
+
+<CodeGroup>
+
+```bash cURL
+curl https://ai-gateway.vercel.sh/v1/decisions \
+  -H "Authorization: Bearer $AI_GATEWAY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "langchain/raven-1",
+    "input": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "input_json",
+            "data": [
+              {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+              {"role": "ai", "content": [{"type": "tool_call", "id": "call_1", "name": "search_flights", "args": {"destination": "LIS"}}]},
+              {"role": "tool", "name": "search_flights", "tool_call_id": "call_1", "content": "No seats available on Friday."},
+              {"role": "ai", "content": "There are no seats available on that flight."}
+            ]
+          }
+        ]
+      }
+    ],
+    "questions": [
+      {"type": "predicate", "name": "flight_found", "instructions": "Did the agent find an available flight?"}
+    ]
+  }'
+```
+
+```python Python
+import os
+
+import requests
+
+response = requests.post(
+    "https://ai-gateway.vercel.sh/v1/decisions",
+    headers={
+        "Authorization": f"Bearer {os.environ['AI_GATEWAY_API_KEY']}",
+    },
+    json={
+        "model": "langchain/raven-1",
+        "input": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_json",
+                        "data": [
+                            {"role": "human", "content": "Book a flight to Lisbon on Friday."},
+                            {
+                                "role": "ai",
+                                "content": [
+                                    {
+                                        "type": "tool_call",
+                                        "id": "call_1",
+                                        "name": "search_flights",
+                                        "args": {"destination": "LIS"},
+                                    }
+                                ],
+                            },
+                            {
+                                "role": "tool",
+                                "name": "search_flights",
+                                "tool_call_id": "call_1",
+                                "content": "No seats available on Friday.",
+                            },
+                            {"role": "ai", "content": "There are no seats available on that flight."},
+                        ],
+                    }
+                ],
+            }
+        ],
+        "questions": [
+            {
+                "type": "predicate",
+                "name": "flight_found",
+                "instructions": "Did the agent find an available flight?",
+            },
+        ],
+    },
+)
+response.raise_for_status()
+print(response.json()["answers"])
+```
+
+```typescript TypeScript
+const response = await fetch("https://ai-gateway.vercel.sh/v1/decisions", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.AI_GATEWAY_API_KEY}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "langchain/raven-1",
+    input: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "input_json",
+            data: [
+              { role: "human", content: "Book a flight to Lisbon on Friday." },
+              {
+                role: "ai",
+                content: [
+                  {
+                    type: "tool_call",
+                    id: "call_1",
+                    name: "search_flights",
+                    args: { destination: "LIS" },
+                  },
+                ],
+              },
+              {
+                role: "tool",
+                name: "search_flights",
+                tool_call_id: "call_1",
+                content: "No seats available on Friday.",
+              },
+              { role: "ai", content: "There are no seats available on that flight." },
+            ],
+          },
+        ],
+      },
+    ],
+    questions: [
+      {
+        type: "predicate",
+        name: "flight_found",
+        instructions: "Did the agent find an available flight?",
+      },
+    ],
+  }),
+});
+if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+const result = await response.json();
+console.log(JSON.stringify(result.answers, null, 2));
+```
+
+</CodeGroup>
+
+## Write questions
+
+Each question requires a `type` and `instructions` that tell the model what to check. Use the optional `name` to identify the answer.
+
+| Type | Use it to | Additional request fields |
+|------|-----------|---------------------------|
+| `predicate` | Ask a yes/no question. | None. |
+| `choice` | Select one option. | `choices`: A list of options, each with a `value` and an optional `description`. |
+| `score` | Rate the input on an ordered scale. | `levels`: A list from lowest to highest, each with a `label` and an optional `description`. |
+
+For examples of each type, see [Vercel's question types](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions#questions).
+
+## Read the response
+
+The response holds an `answers` array in question order. Each answer carries its question's `type` and `name`:
+
+- **`predicate`**: `probability`, the likelihood that the answer is yes.
+- **`choice`**: `choice`, the most probable option, with `confidence` and the `probabilities` of each option.
+- **`score`**: `score`, the probability-weighted average of the level indexes, with `confidence` and the `probabilities` of each level.
+
+When raven-1 returns evidence, Vercel passes it through unchanged in `provider_metadata.langchain.evidence`, keyed by question name. For example, look up evidence for `flight_found` at `provider_metadata.langchain.evidence.flight_found`. Each passage quotes the trajectory and has the following fields:
+
+- **`text`**: The quoted excerpt.
+- **`score`**: The passage's evidence score. Higher scores mean stronger evidence.
+- **`start`** and **`end`**: Offsets into the text raven-1 read, not into the original trajectory. To find the passage in your input, use `sources`.
+- **`sources`**: The locations of the excerpt in the trajectory you sent in `input_json.data`. For every format except the LangSmith trajectory format, each source has a `path` into the trajectory as you sent it. Sources for the [LangSmith trajectory format](#langsmith-trajectory-format) use `message` and `block` instead.
+
+The response also reports the answering model, token `usage`, and AI Gateway routing and cost metadata under `provider_metadata.gateway`. For the full schema, see Vercel's [response format reference](https://vercel.com/docs/ai-gateway/sdks-and-apis/openai-decisions#response-format).
+
+In the format reference below, `state` is the value you send in `input_json.data`.
+
+<Raven1TrajectoryFormats />
+
+## Limits
+
+- **Questions**: 1 to 10 per request, and at most 500 tokens per question, including its instructions and criteria. Requests past either limit are rejected.
+- **Choice options**: raven-1 accepts up to 16 options per `choice` question.
+- **Trajectory length**: Up to 5 million tokens, within the request size limit. raven-1 answers from the passages most relevant to your questions.
+- **Request size**: 40 MB. Vercel AI Gateway may enforce a lower limit.
+- **Model**: An unknown `model` value is rejected.
+
+## Pricing
+
+Check the [raven-1 model listing on Vercel AI Gateway](https://vercel.com/ai-gateway/models/langchain/raven-1) for current pricing and availability. For how Vercel AI Gateway bills usage, see [Vercel AI Gateway pricing](https://vercel.com/docs/ai-gateway/pricing).
+
+## Data handling
+
+raven-1 is zero data retention (ZDR) compliant. The infrastructure that runs raven-1 does not store the trajectories, questions, or answers it processes. raven-1 is hosted in the United States by LangChain and its [subprocessors](https://trust.langchain.com/subprocessors), so data you send to raven-1 is processed in the US. Vercel AI Gateway's [data policies](https://vercel.com/docs/ai-gateway/faq#what-does-ai-gateway-log-about-my-requests) also apply.
+
+For what raven-1 stores, training, and compliance, see [raven-1 security](/langsmith/online-evaluations-trajectory-model-security).
+
+## See also
+
+- [Use raven-1 on LLM Gateway](/langsmith/trajectory-model-llm-gateway): Call raven-1 with your LangSmith API key.
+- [Set up trajectory model online evaluators](/langsmith/online-evaluations-trajectory-model): Evaluate LangSmith threads with raven-1 without writing code.
+- [Vercel AI Gateway Decision](https://vercel.com/docs/ai-gateway/modalities/decision): Vercel's guide to decision models.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/trajectory-model-vercel.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
