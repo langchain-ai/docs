@@ -199,6 +199,33 @@ agent.invoke({"messages": [("human", "What are the latest breakthroughs in quant
     Use the Parallel search and extract tools with a tool-calling model. For synthesized research answers, see the [Parallel Responses API](/oss/integrations/chat/parallel).
 </Note>
 
+For a custom LangGraph workflow, bind the same tools to `llm` and pass them to @[`ToolNode`].
+Route tool results back to the model so it can select a search result and read it with @[`ParallelExtractTool`].
+
+```python
+from langchain_parallel import ParallelExtractTool
+from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
+
+tools = [tool, ParallelExtractTool()]
+model = llm.bind_tools(tools)
+
+
+def call_model(state: MessagesState):
+    return {"messages": [model.invoke(state["messages"])]}
+
+
+builder = StateGraph(MessagesState)
+builder.add_node("model", call_model)
+builder.add_node("tools", ToolNode(tools))
+builder.add_edge(START, "model")
+builder.add_conditional_edges("model", tools_condition)
+builder.add_edge("tools", "model")
+graph = builder.compile()
+
+graph.invoke({"messages": [("user", "Find and read PEP 723. Quote the block delimiters.")]})
+```
+
 ## Use Parallel Search over MCP
 
 For agent loops that should call Parallel without the `langchain-parallel` package, connect to Parallel's hosted [MCP server](https://docs.parallel.ai/integrations/mcp/quickstart) with @[`MCPAdapter`]. The server exposes `web_search` and `web_fetch` (plus other tools). Without a Parallel API key, those tools are available at lower rate limits in `fast` mode. You still need credentials for your chat model.
