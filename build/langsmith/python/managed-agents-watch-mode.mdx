@@ -1,0 +1,188 @@
+---
+title: Build a Slack watch agent
+sidebarTitle: Watch mode
+description: Build a Slack agent that follows threads or channels, stays quiet by default, and manages thread-scoped check-ins.
+---
+
+import ManagedDeepAgentsPublicBetaNote from '/snippets/python/langsmith/managed-agents-public-beta-note.mdx';
+
+In team Slack channels, requiring an `@mention` on every reply forces people to keep pulling the agent back into an ongoing discussion, while replying to every message creates noise. Watch mode lets a [Slack-connected agent](/langsmith/python/managed-agents-channels-slack) listen to every message in a thread or channel and reply only when it has something useful to add, staying silent otherwise.
+
+Pair watch mode with thread-scoped check-ins so the agent can follow up later (for example, checking a deploy 15 minutes after rollout) and let anyone in the thread list or cancel pending checks.
+
+<ManagedDeepAgentsPublicBetaNote />
+
+<img
+  className="block dark:hidden"
+  src="/langsmith/images/managed-agents-watch-mode-light.png"
+  alt="Mock Slack channel #ops-deploys showing Watch Agent staying silent on casual chatter, silently scheduling a 15-minute check-in after a deploy message, and posting a latency check reply in the thread."
+/>
+
+<img
+  className="hidden dark:block"
+  src="/langsmith/images/managed-agents-watch-mode-dark.png"
+  alt="Mock Slack channel #ops-deploys showing Watch Agent staying silent on casual chatter, silently scheduling a 15-minute check-in after a deploy message, and posting a latency check reply in the thread."
+/>
+
+## Configure the Slack channel
+
+Start with a project that has a [Slack channel](/langsmith/python/managed-agents-channels-slack#add-a-slack-channel) and update its declaration:
+
+```python channels/slack.py
+from managed_deepagents import channels
+
+channel = channels.slack(
+    name="Watch Agent",
+    trigger_mode="thread",
+    reactions=False,
+    status=False,
+)
+```
+
+
+
+
+In `"thread"` mode, one mention joins a channel thread and every later reply in that thread starts a run. Use `"all"` instead when the agent should read every unmentioned top-level message in the channel, keeping in mind that every message starts a run and incurs usage. Turning off reactions and working status keeps the agent invisible when it chooses not to reply.
+
+## Write the instructions
+
+Add to `instructions.md`:
+
+```markdown instructions.md
+# Slack watch agent
+
+In a channel, join a thread when mentioned and read every later reply. Answer
+direct questions and mentions. For other replies, respond only when you can add
+something useful. Otherwise, respond with exactly [quiet].
+```
+
+An exact `[quiet]` response posts nothing.
+
+[Deploy the agent](/langsmith/python/managed-agents-deploy) and invite it to a channel. Mention the agent in a thread, send a follow-up that needs no reply, and confirm it stays silent until asked or able to help.
+
+## Manage thread check-ins
+
+<Note>
+Thread-filtered schedule listing requires `managed-deepagents` version 0.11 or later and the matching `mda` CLI.
+</Note>
+
+Add [custom tools](/langsmith/python/managed-agents-tools) to schedule, list, and cancel one-time [check-ins](/langsmith/python/managed-agents-schedules#create-schedules-at-runtime) in the current thread. Shared-channel check-ins are owned by the agent (`{"type": "agent"}`), so any participant in that thread can inspect or cancel them. Pass `thread_id` to `list` to filter server-side to the current thread, and verify the thread ID before cancelling:
+
+
+
+
+
+
+```python tools/watch.py expandable
+from datetime import datetime, timedelta, timezone
+
+from langchain.tools import tool
+from managed_deepagents import ManagedDeepAgentRuntime, ScheduleNotFoundError
+
+AGENT = {"type": "agent"}
+
+
+@tool
+async def schedule_check_in(
+    prompt: str, minutes: int, runtime: ManagedDeepAgentRuntime
+) -> str:
+    """Schedule one check-in in the current conversation, 2 to 1440 minutes from now."""
+    origin = runtime.thread.origin
+    if origin is None or origin.channel.provider != "slack":
+        return "A Slack conversation is required to schedule a check-in."
+    if not 2 <= minutes <= 1440:
+        return "Choose a delay between 2 and 1440 minutes."
+    item = await runtime.schedules.create(
+        owner=AGENT,
+        at=datetime.now(timezone.utc) + timedelta(minutes=minutes),
+        new_thread=False,
+        prompt=prompt,
+    )
+    return f"Scheduled check-in {item['id']}."
+
+
+@tool
+async def list_check_ins(runtime: ManagedDeepAgentRuntime) -> str:
+    """List pending check-ins for the current thread."""
+    page = await runtime.schedules.list(
+        owner=AGENT,
+        thread_id=runtime.thread.id,
+        limit=100,
+    )
+    lines = [
+        f"{item['id']} at {item.get('at')}: {item.get('prompt', '')}"
+        for item in page["items"]
+    ]
+    return "\n".join(lines) or "No pending check-ins in this thread."
+
+
+@tool
+async def cancel_check_in(
+    schedule_id: str, runtime: ManagedDeepAgentRuntime
+) -> str:
+    """Cancel a pending check-in in the current thread."""
+    try:
+        found = await runtime.schedules.get(schedule_id, owner=AGENT)
+    except ScheduleNotFoundError:
+        return f"No check-in {schedule_id} in this thread."
+    if found["thread"].get("id") != runtime.thread.id:
+        return f"No check-in {schedule_id} in this thread."
+    await runtime.schedules.delete(schedule_id, owner=AGENT)
+    return f"Cancelled check-in {schedule_id}."
+```
+
+
+
+
+Register the tools:
+
+```python agent.py
+from managed_deepagents import define_deep_agent
+
+from tools.watch import cancel_check_in, list_check_ins, schedule_check_in
+
+agent = define_deep_agent(
+    name="watch-agent",
+    model="openai:gpt-6.1-sol",
+    tools=[schedule_check_in, list_check_ins, cancel_check_in],
+)
+```
+
+
+
+
+Add to `instructions.md`:
+
+```markdown instructions.md
+When work is ongoing and a later check could help, call schedule_check_in.
+Use list_check_ins and cancel_check_in when someone asks what is pending or
+when the issue resolves early. When a check-in runs, reply only if there is
+something new; otherwise respond with exactly [quiet].
+```
+
+For example, if someone says a fix is rolling out, the agent can schedule a check-in for 15 minutes later. Check-ins run as the agent and see messages already delivered to that thread.
+
+## Extend the pattern
+
+- Pass a callback to `reactions` on `channels.slack(...)` to pick a contextual emoji without adding latency. See [React to the message that starts a run](/langsmith/python/managed-agents-channels-slack#react-to-the-message-that-starts-a-run).
+- Filter messages before a run starts in `"all"` mode by returning `None` from an `on_event` `"message"` handler on `channels.slack(...)`.
+- Pass `owner={"type": "user"}` in one-on-one direct messages (checking `SlackChannelAddress` from [channel runtime](/langsmith/python/managed-agents-runtime#channel)) so personal follow-ups stay private.
+
+
+
+## See also
+
+- [Slack](/langsmith/python/managed-agents-channels-slack): configure Slack trigger modes, reactions, and appearance.
+- [Schedules](/langsmith/python/managed-agents-schedules): create and filter runtime schedules.
+- [Instructions](/langsmith/python/managed-agents-instructions): configure the agent's behavior.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/managed-agents-watch-mode.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
