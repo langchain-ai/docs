@@ -7,7 +7,7 @@ import LLMGatewayBetaNote from '/snippets/langsmith/llm-gateway-beta-note.mdx';
 
 <LLMGatewayBetaNote />
 
-A spend policy caps costs for an organization, user group, workspace, user, or API key. The cap applies over a recurring window or a [custom period](#custom-periods). The [LLM Gateway](/langsmith/llm-gateway) can return a `402` response that names the blocking spend policies:
+A spend policy caps costs for an organization, user group, workspace, agent, user, or API key. The cap applies over a recurring window or a [custom period](#custom-periods). The [LLM Gateway](/langsmith/llm-gateway) can return a `402` response that names the blocking spend policies:
 
 ```json
 {"type":"error","error":{"message":"request blocked by gateway policies: <POLICY_NAME>"}}
@@ -23,19 +23,20 @@ Requests billed to a [Claude subscription](/langsmith/llm-gateway-coding-agents#
 
 ## Policy dimensions
 
-Spend policies are evaluated from broadest to most specific. All matching policies are checked, and if any one returns a block, the request is rejected. You can set a policy as a default (applying a blanket spend cap to all user groups, workspaces, users, or API keys) or as a granular policy (individual limits or limits on a group of entities).
+The gateway evaluates all matching spend caps and blocks the request if any of them blocks it. You can set a policy as a default (applying a blanket spend cap to all user groups, workspaces, users, or API keys) or as a granular policy (individual limits or limits on a group of entities).
 
 | Scope | What it caps | Example |
 | --- | --- | --- |
 | **Organization** | Total spend across all workspaces in the org | "The entire org cannot spend more than $10,000/month on LLM calls" |
 | **User group** | Combined spend by members of a user group, shared across members rather than a separate budget per member | Members share the group's spend cap |
 | **Workspace** | Total spend within a single workspace or group of workspaces | "The workspaces related to R&D cannot spend more than $2,000/month" |
+| **Agent** | Combined spend from the selected agents, environments, or both | One budget for an agent’s production and staging traffic |
 | **User** | Spend by a single user or group of users (resolved from the API key's identity) | "No individual developer can spend more than $50/day" |
 | **API key** | Spend by a single API key or group of API keys (maps to a service or agent) | "The customer support agent keys cannot spend more than $500/month cumulatively" |
 
 ### Conflict resolution
 
-The gateway assesses the broadest scope first. A narrower scope can only tighten a limit set at a broader scope, never loosen it. For example, if an org-level policy caps spend at \$10,000/month and a workspace-level policy caps at \$15,000/month, the \$10,000 org cap still applies. If a caller belongs to multiple user groups, every matching group cap applies alongside organization and other applicable caps.
+A spend cap does not override caps at other scopes. For example, when both an agent cap and an API key cap match, the request must satisfy both. If an org-level policy caps spend at \$10,000/month and a workspace-level policy caps at \$15,000/month, the \$10,000 org cap still applies. If a caller belongs to multiple user groups, every matching group cap applies alongside organization and other applicable caps.
 
 ### Defaults vs. granular policies
 
@@ -43,6 +44,20 @@ Spend policies have two aspects:
 
 1. **Sums across a dimension:** the total cap for that scope. Example: "This workspace's total spend cannot exceed $5,000/month."
 2. **Defaults for each member of a dimension:** a base limit that applies to every user group, workspace, API key, or user within a scope unless overridden. A user group default gives each group its own shared budget. Example: "Each API key in this workspace gets a $200/month default cap." The gateway creates a child policy for each member the first time that member sends a request, and the child tracks that member's spend against the default. To give one member a different limit, create a policy for that member. It replaces the default for that member and can set a higher or lower limit, but it does not lift a cap set at a broader scope.
+
+## Target agents and environments
+
+Agent scope matches gateway requests authenticated as a [registered agent deployment](/langsmith/deploy-to-agent-environment). Registering an agent or [addressing traces to it](/langsmith/log-traces-to-agent) does not give a gateway request the agent’s identity.
+
+In the policy form, set **Scope** to **Agent**, then select **Agents**, [**Environments**](/langsmith/agent-environments), or both:
+
+- **Agents only**: Match the selected agents in all environments.
+- **Environments only**: Match every agent in the selected environments across the organization.
+- **Agents and environments**: Match a request only if its agent and environment are both selected.
+
+All selected targets share one spend cap in that policy. Create separate policies if each agent or environment needs its own cap.
+
+To verify the scope, send a gateway model call from the agent in a matching environment. Compare it with a call from a nonmatching environment when the policy targets specific environments. Check the applied policies on each [gateway trace](/langsmith/llm-gateway-traces). An ordinary Simulator request does not carry the deployment’s identity.
 
 ## Provider-specific limits
 
@@ -91,7 +106,7 @@ To create a spend policy:
 1. Go to **LLM Gateway** > **Policies**.
 1. Click **+ Policy**.
 1. Under **Policy type**, select **Spend limit**.
-1. Define a **Scope** and the subjects the policy applies to.
+1. Define a **Scope** and the subjects the policy applies to. To match agent traffic, see [Target agents and environments](#target-agents-and-environments).
 1. (Optional) For a default limit, select **Separate limits by custom header** and enter a header name, such as `Customer-Id`, to give each subject and header-value pair its own limit. Requests send the header as `X-Gateway-Customer-Id`. For more information, see [Separate a default limit by header](/langsmith/llm-gateway-header-policies#separate-a-default-limit-by-header).
 1. Set the **Spend limit** in USD and select a **Period**. For a fixed date range, select **Custom period…**, choose the start and end dates, and click **Apply**.
 1. Set **Model provider**. Keep **All** (the default) to count requests to every provider, or select a provider to count only BYOK requests to that provider. For more information, see [Provider-specific limits](#provider-specific-limits).

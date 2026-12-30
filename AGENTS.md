@@ -298,7 +298,11 @@ Four OpenAPI-generated sections. Mintlify generates the endpoint pages at deploy
 
 `src/langsmith/langsmith-platform-openapi.json` is refreshed daily by `.github/workflows/refresh-langsmith-openapi.yml`, which runs `scripts/process_langsmith_openapi.py` and opens or appends to a standing `chore/refresh-langsmith-openapi` PR. Do not edit it by hand.
 
-`src/langsmith/agent-server-openapi.json` is updated by PRs that the `langgraph-api-sync-openapi.yml` workflow in the private `langchainplus` monorepo opens, titled `Update Agent ServerOpenAPI spec for API version X.Y.Z`. The workflow copies `langgraph-api/api/openapi.json` from that repository. The standalone `langgraph-api` repository is archived. Do not edit the spec by hand. To change it, change the source in `langchainplus`. Validate either spec with `make check-openapi`.
+`src/langsmith/agent-server-openapi.json` is updated by PRs that the `langgraph-api-sync-openapi.yml` workflow in the private `langchainplus` monorepo opens, titled `Update Agent ServerOpenAPI spec for API version X.Y.Z`. The workflow copies `langgraph-api/api/openapi.json` from that repository. The standalone `langgraph-api` repository is archived. Do not edit the spec by hand. To change it, change the source in `langchainplus`.
+
+`src/langsmith/tool-gateway-openapi.json` is updated by PRs that the `tool-gateway-sync-openapi.yml` workflow in `langchainplus` opens from the `update-tool-gateway-openapi` branch, titled `chore: refresh the Tool Gateway OpenAPI spec`. The workflow runs on weekdays and converts the Swagger contract from the latest production release. The `servers` list is the exception: the workflow keeps the values already in this repository. Do not edit the rest of the spec by hand.
+
+`make check-openapi` validates the Agent Server and Tool Gateway specs.
 
 ## Local development
 
