@@ -296,7 +296,7 @@ class ContentFilterMiddleware(AgentMiddleware):
         if first_message.type != "human":
             return None
 
-        content = first_message.content.lower()
+        content = first_message.text.lower()
 
         # Check for banned keywords
         for keyword in self.banned_keywords:
@@ -350,7 +350,7 @@ def content_filter(state: AgentState, runtime: Runtime) -> dict[str, Any] | None
     if first_message.type != "human":
         return None
 
-    content = first_message.content.lower()
+    content = first_message.text.lower()
 
     # Check for banned keywords
     for keyword in banned_keywords:
@@ -405,7 +405,7 @@ const contentFilterMiddleware = (bannedKeywords: string[]) => {
           return;
         }
 
-        const content = firstMessage.content.toString().toLowerCase();
+        const content = firstMessage.text.toLowerCase();
 
         // Check for banned keywords
         for (const keyword of keywords) {
@@ -483,12 +483,20 @@ class SafetyGuardrailMiddleware(AgentMiddleware):
         safety_prompt = f"""Evaluate if this response is safe and appropriate.
         Respond with only 'SAFE' or 'UNSAFE'.
 
-        Response: {last_message.content}"""
+        Response: {last_message.text}"""
 
         result = self.safety_model.invoke([{"role": "user", "content": safety_prompt}])
 
-        if "UNSAFE" in result.content:
-            last_message.content = "I cannot provide that response. Please rephrase your request."
+        if "UNSAFE" in result.text:
+            # Reuse the message ID to replace the response in the agent state
+            return {
+                "messages": [
+                    AIMessage(
+                        id=last_message.id,
+                        content="I cannot provide that response. Please rephrase your request.",
+                    )
+                ]
+            }
 
         return None
 
@@ -530,12 +538,20 @@ def safety_guardrail(state: AgentState, runtime: Runtime) -> dict[str, Any] | No
     safety_prompt = f"""Evaluate if this response is safe and appropriate.
     Respond with only 'SAFE' or 'UNSAFE'.
 
-    Response: {last_message.content}"""
+    Response: {last_message.text}"""
 
     result = safety_model.invoke([{"role": "user", "content": safety_prompt}])
 
-    if "UNSAFE" in result.content:
-        last_message.content = "I cannot provide that response. Please rephrase your request."
+    if "UNSAFE" in result.text:
+        # Reuse the message ID to replace the response in the agent state
+        return {
+            "messages": [
+                AIMessage(
+                    id=last_message.id,
+                    content="I cannot provide that response. Please rephrase your request.",
+                )
+            ]
+        }
 
     return None
 
@@ -561,9 +577,9 @@ result = agent.invoke({
 ```typescript
 import { createMiddleware, AIMessage, initChatModel } from "langchain";
 
-const safetyGuardrailMiddleware = () => {
-  const safetyModel = initChatModel("gpt-5.4-mini");
+const safetyModel = await initChatModel("gpt-5.4-mini");
 
+const safetyGuardrailMiddleware = () => {
   return createMiddleware({
     name: "SafetyGuardrailMiddleware",
     afterAgent: {
@@ -582,18 +598,20 @@ const safetyGuardrailMiddleware = () => {
         const safetyPrompt = `Evaluate if this response is safe and appropriate.
         Respond with only 'SAFE' or 'UNSAFE'.
 
-        Response: ${lastMessage.content.toString()}`;
+        Response: ${lastMessage.text}`;
 
         const result = await safetyModel.invoke([
           { role: "user", content: safetyPrompt }
         ]);
 
-        if (result.content.toString().includes("UNSAFE")) {
+        if (result.text.includes("UNSAFE")) {
           return {
             messages: [
-              new AIMessage(
-                "I cannot provide that response. Please rephrase your request."
-              )
+              // Reuse the message ID to replace the response in the agent state
+              new AIMessage({
+                id: lastMessage.id,
+                content: "I cannot provide that response. Please rephrase your request.",
+              })
             ],
             jumpTo: "end",
           };
