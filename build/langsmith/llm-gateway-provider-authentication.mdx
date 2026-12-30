@@ -1,0 +1,269 @@
+---
+title: Provider authentication
+description: Choose how the LLM Gateway authenticates to each model provider, add provider keys as workspace secrets, and fix provider credential errors.
+---
+
+import LLMGatewayBetaNote from '/snippets/python/langsmith/llm-gateway-beta-note.mdx';
+
+<LLMGatewayBetaNote />
+
+Provider authentication is the credential the [LLM Gateway](/langsmith/llm-gateway) uses to call a model provider on your behalf. Because LangSmith holds that credential, developers and agents never need a copy of a provider key.
+
+Each gateway request passes through two layers of authentication:
+
+- The caller [authenticates to the gateway](/langsmith/llm-gateway-authentication) with a LangSmith API key.
+- The gateway then authenticates to the provider with one of the credential sources discussed on this page.
+
+## Choose a credential source
+
+Each request uses one of these credential sources. Each source has a different billing owner:
+
+| Source | Who holds the credential | Who bills the call | Set up |
+| --- | --- | --- | --- |
+| Your provider key | LangSmith, as a workspace secret | The provider, on your account | [Add a provider key](#add-a-provider-key) |
+| Workload identity federation | No one. The provider trusts tokens that LangSmith signs | The provider, on your account | [Use workload identity federation](#use-workload-identity-federation) |
+| [Model configuration](/langsmith/llm-gateway-model-configurations) (`custom/<name>`) | LangSmith, as the secret the configuration names | The provider, on your account | Create the configuration |
+| [Gateway Credits](/langsmith/llm-gateway-credits) | LangChain | LangSmith, on your LangSmith account | No provider credential |
+| [Claude subscription](/langsmith/llm-gateway-coding-agents#use-claude-subscription-oauth) | The user's Claude Code login, sent with each request | Anthropic, on the user's subscription | Claude Code only |
+
+The gateway picks the source from the request:
+
+- **Model ID**: a `<provider>/<model>` ID, such as `anthropic/claude-opus-5`, uses your workload identity or provider key for that provider. A `custom/<name>` ID uses the configuration's secret. A hosted model ID listed on [Gateway Credits](/langsmith/llm-gateway-credits#available-models), such as `moonshotai/kimi-k3`, uses Gateway Credits.
+- **Claude subscription**: when a request carries an Anthropic OAuth token, the gateway forwards it to Anthropic and does not load the workspace's `ANTHROPIC_API_KEY`.
+
+## Add a provider key
+
+The gateway reads provider keys from the secrets of the workspace that the caller's API key belongs to. Each workspace that calls a provider needs its own copy of that provider's key. For `<provider>/<model>` calls, the gateway does not fall back to organization provider keys. Organization secrets apply only to [organization-scoped model configurations](/langsmith/llm-gateway-model-configurations) and to [workload identity set up for the organization](#use-workload-identity-federation).
+
+Adding a provider key requires [permission to manage secrets](/langsmith/workspace-secrets#required-permission) in that workspace. [Add a workspace secret](/langsmith/workspace-secrets#add-a-secret) and select the provider under **Provider** to fill in the secret name.
+
+The gateway reads these secret names:
+
+| Provider | Secret name |
+| --- | --- |
+| Anthropic | `ANTHROPIC_API_KEY`, or [workload identity](#use-workload-identity-federation) |
+| AWS Bedrock | `AWS_IAM_ROLE_ARN`, access keys, `AWS_BEARER_TOKEN_BEDROCK`, or workload identity. See [Configure Amazon Bedrock](#configure-amazon-bedrock). |
+| Azure Foundry | `AZURE_FOUNDRY_API_KEY` and `AZURE_FOUNDRY_RESOURCE_NAME`. For Entra ID or workload identity, see [Configure Azure Foundry](#configure-azure-foundry). |
+| Baseten | `BASETEN_API_KEY` |
+| DeepSeek | `DEEPSEEK_API_KEY` |
+| Fireworks | `FIREWORKS_API_KEY` |
+| Gemini Enterprise Agent Platform | `GOOGLE_VERTEX_AI_WEB_CREDENTIALS`, or workload identity. See [Configure Gemini Enterprise Agent Platform](#configure-gemini-enterprise-agent-platform). |
+| Google Gemini | `GOOGLE_API_KEY` |
+| Groq | `GROQ_API_KEY` |
+| Mistral | `MISTRAL_API_KEY` |
+| OpenAI | `OPENAI_API_KEY`, or [workload identity](#use-workload-identity-federation) |
+| ScaleDown | `SCALEDOWN_API_KEY` |
+| TypeSafe | `TYPESAFE_API_KEY` |
+| xAI | `XAI_API_KEY` |
+
+If a workspace has no provider key or workload identity for a provider, either its own or the organization's, the Simulator marks that provider's models as **Needs key** and asks for a key before it runs a request. It saves the key as a workspace secret in the current workspace.
+
+## Use workload identity federation
+
+With workload identity federation, LangSmith stores no provider credential. For each call, the gateway signs a short-lived token that names your workspace or organization and exchanges it at the provider for a short-lived access token. You set up trust for LangSmith's tokens at the provider, then save the IDs the provider gives you as secrets. These IDs are not credentials.
+
+The gateway supports workload identity for OpenAI, Anthropic, Azure Foundry, Amazon Bedrock, and Gemini Enterprise Agent Platform. Only the gateway reads the workload identity secrets, so the [Playground](/langsmith/playground-model-providers) and evaluators keep using provider keys.
+
+### Set up the trust
+
+1. In LangSmith, open the [secrets page](/langsmith/workspace-secrets#open-the-secrets-page) of the workspace that calls the provider and click **+ Secret**. To cover every workspace in the organization, use the organization's secrets page instead.
+1. Under **Provider**, select the provider, then select the **Workload identity** method. The form shows the values the provider needs to trust LangSmith:
+    - **Issuer**: the LangSmith URL that signs the tokens.
+    - **Audience**: the provider's default audience. Gemini Enterprise Agent Platform uses the audience of the workload identity provider you create.
+    - **Subject**: `ws:<workspace-id>:gateway` for a workspace, or `org:<organization-id>:gateway` for an organization.
+1. At the provider, create the trust with these values, as described for each provider in the table below. Restrict the trust to the subject, so that it accepts no other LangSmith workspace or organization.
+1. Enter the IDs the provider gives you, and click **Verify**. The gateway runs the token exchange with these IDs and reports whether the provider accepted it. A passing check confirms the exchange, not access to the models. For Azure Foundry, it does not check the resource name. For Gemini Enterprise Agent Platform, it does not check the project or location.
+1. Click **Save**.
+
+Each provider needs its own trust and returns its own IDs. The following table lists what to create at each provider and the secrets that hold the IDs:
+
+| Provider | Trust to create at the provider | Secrets |
+| --- | --- | --- |
+| OpenAI | In the OpenAI dashboard, an identity provider for the issuer and a service account that trusts it. | `OPENAI_WIF_IDENTITY_PROVIDER_ID`, `OPENAI_WIF_SERVICE_ACCOUNT_ID` |
+| Anthropic | In the Anthropic Console, a federation rule that trusts the issuer. The rule decides the service account the gateway acts as. | `ANTHROPIC_WIF_ORGANIZATION_ID` (a UUID), `ANTHROPIC_WIF_FEDERATION_RULE_ID` (`fdrl_...`). Optionally `ANTHROPIC_WIF_SERVICE_ACCOUNT_ID` (`svac_...`), and `ANTHROPIC_WIF_WORKSPACE_ID` (`wrkspc_...`), which is required when the rule covers more than one Anthropic workspace. |
+| Azure Foundry | In Microsoft Entra ID, a federated credential with the **Other issuer** scenario, on an app registration or a user-assigned managed identity. Assign it the role described in [Use an Entra ID service principal](#use-an-entra-id-service-principal). | `AZURE_WIF_TENANT_ID`, `AZURE_WIF_CLIENT_ID`, `AZURE_WIF_RESOURCE_NAME` (defaults to `AZURE_FOUNDRY_RESOURCE_NAME`) |
+| Amazon Bedrock | In AWS IAM, an OpenID Connect provider for the issuer and audience, and a role that trusts it, with conditions on the audience and on the subject (`<issuer-host>:sub`). Give the role the permissions in [Use an IAM role](#use-an-iam-role). | `AWS_WIF_ROLE_ARN`. Optionally `AWS_WIF_REGION`. |
+| Gemini Enterprise Agent Platform | In Google Cloud, an OIDC workload identity pool provider for the issuer, with the default audience and `google.subject` mapped to `assertion.sub`. Grant only the subject the Workload Identity User role on a service account that can call Gemini Enterprise Agent Platform. | `VERTEX_WIF_PROVIDER`, `VERTEX_WIF_SERVICE_ACCOUNT`, `VERTEX_WIF_PROJECT`. Optionally `VERTEX_WIF_LOCATION`. |
+
+### Understand which credential the gateway uses
+
+When a workspace has both workload identity and a provider key for the same provider, the gateway uses workload identity. If the token exchange fails, for example because the trust does not exist yet or the setup is incomplete, the gateway uses the key for that call instead. If the exchange succeeds and the provider then rejects the request, the gateway returns the provider's error and does not use the key. You can therefore save the IDs before the trust exists at the provider.
+
+Because of this fallback, a successful request does not show that workload identity works: the key may have served it. Before you remove the key:
+
+- Click **Verify** on the workload identity secret and confirm that the exchange passes.
+- Keep the key if the Playground or evaluators in the workspace call that provider. They do not read workload identity.
+
+Workload identity saved for the organization applies to each workspace that has no credential of its own for that provider. A workspace's own workload identity or provider key takes precedence, even when it is incomplete: a workspace that holds only some of a provider's secrets, such as `AZURE_WIF_TENANT_ID` alone, does not use the organization's workload identity for that provider. Organization workload identity does not apply to workspaces on a [BYOC](/langsmith/byoc) data plane.
+
+On self-hosted LangSmith, the provider fetches LangSmith's signing keys from the issuer URL, so the provider must be able to reach that URL. If the form shows no issuer, your instance does not sign workload identity tokens, and workload identity is unavailable.
+
+For Azure Foundry and Amazon Bedrock, the gateway uses a stored key in place of workload identity only when the key reaches the same Foundry resource or AWS Region.
+
+## Configure Amazon Bedrock
+
+Amazon Bedrock supports [workload identity federation](#use-workload-identity-federation) and three other credential methods, all set in the provider form:
+
+| Method | Secrets | Notes |
+| --- | --- | --- |
+| IAM role (recommended) | `AWS_IAM_ROLE_ARN` | The gateway assumes the role and uses short-lived credentials, so LangSmith stores no long-lived AWS secret. Available on LangSmith Cloud and on BYOC AWS data planes. |
+| AWS credentials | `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, plus `AWS_SESSION_TOKEN` for temporary credentials | Both keys are required. Temporary credentials stop working when they expire. |
+| Bearer token | `AWS_BEARER_TOKEN_BEDROCK` | An [Amazon Bedrock API key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html). |
+
+On self-hosted LangSmith, the gateway can also use the AWS credentials of its own pod, such as an IAM role for the `agent-gateway` service account, when the workspace has no Bedrock secrets. Set the role annotation in `agentGateway.serviceAccount.annotations` in your Helm values.
+
+If a workspace has secrets for more than one method, the gateway uses the first it finds in this order: workload identity, bearer token, IAM role, AWS credentials, then, on self-hosted, the pod's credentials. When the workload identity exchange fails, the gateway uses the next stored method only if it calls the same AWS Region. It does not fall back to the pod's credentials: on a self-hosted instance that relies on them, a failed exchange fails the call. To return to the pod's credentials, delete the `AWS_WIF_ROLE_ARN` secret.
+
+Every method also reads an optional `AWS_BEDROCK_REGION`, which defaults to `us-east-1`. Set it to a bare Region name, not a URL. When it is unset and the model ID is a [cross-Region inference profile](https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html), such as one starting with `eu.`, the gateway uses a Region in that profile's geography.
+
+### Use an IAM role
+
+<Note>
+The IAM role method is not available on [self-hosted LangSmith](/langsmith/self-hosted) or on BYOC GCP and Azure data planes. On self-hosted, give the gateway pod its own AWS credentials instead, as described in [Configure Amazon Bedrock](#configure-amazon-bedrock). On BYOC GCP and Azure data planes, use AWS credentials or a bearer token. On [BYOC](/langsmith/byoc) AWS data planes, the role needs the `LangSmithBedrock=true` tag and a different trust policy. See [IAM trusted entity on BYOC](/langsmith/playground-model-providers#iam-trusted-entity-on-byoc).
+</Note>
+
+On LangSmith Cloud, the `AWS_IAM_ROLE_ARN` secret set here is shared with the [Playground and LLM-as-a-judge evaluators](/langsmith/playground-model-providers#iam-trusted-entity-recommended). One role covers all three. The permissions below also cover the Playground and evaluators.
+
+To let the gateway assume an IAM role:
+
+1. In AWS, create an IAM role with permission to invoke the Bedrock models you use. The gateway calls Bedrock with short-term API keys. The role therefore also needs `bedrock:CallWithBearerToken` and `bedrock-mantle:*`:
+
+    ```json
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Action": [
+            "bedrock:InvokeModel",
+            "bedrock:InvokeModelWithResponseStream",
+            "bedrock:CallWithBearerToken",
+            "bedrock-mantle:*"
+          ],
+          "Resource": "*"
+        }
+      ]
+    }
+    ```
+
+1. In LangSmith, open the [secrets page](/langsmith/workspace-secrets#open-the-secrets-page) of the workspace that calls Bedrock and click **+ Secret**.
+1. Under **Provider**, select **Amazon Bedrock**, then select the **IAM role** method. Enter the role ARN and, optionally, the AWS Region.
+1. Copy the example trust policy that the form shows, and add it to the role in AWS. On LangSmith Cloud, the policy lets LangSmith's AWS account assume the role. On BYOC AWS data planes, it lets your data plane's roles assume the role instead. In both cases, the policy requires your workspace ID as the external ID.
+1. Click **Save**.
+
+The gateway limits each session to Bedrock actions, even if the role allows more. Sessions last one hour, and the gateway renews them automatically. In AWS CloudTrail, the session name is `langsmith-gw-` followed by the workspace ID.
+
+### Verify the Bedrock setup
+
+Send a test request with a `bedrock/<model-id>` model ID, using a model ID from your Bedrock console. These errors point to the credential:
+
+- **`400` with `bedrock credentials not found`**: the workspace has no Bedrock secrets. Bedrock returns a `400` here, not the `424` other providers return for a missing key.
+- **`400` with `incomplete AWS access-key credentials`**: one of `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` is missing.
+- **`403` with `STS denied AssumeRole for the configured Bedrock role`**: the role's trust policy does not allow LangSmith, or its external ID is not the workspace ID. On self-hosted LangSmith, the trust policy must allow the pod's own identity instead.
+
+## Configure Azure Foundry
+
+Azure Foundry supports an API key, a Microsoft Entra ID service principal, or [workload identity federation](#use-workload-identity-federation). Service principal authentication and workload identity let you use resources that [disable local authentication](https://learn.microsoft.com/en-us/azure/ai-services/disable-local-auth).
+
+The API key and service principal methods require `AZURE_FOUNDRY_RESOURCE_NAME`. Workload identity reads `AZURE_WIF_RESOURCE_NAME`, and uses `AZURE_FOUNDRY_RESOURCE_NAME` when it is unset. Set either to the Azure resource name, not a URL or deployment name. The gateway sends requests to `<resource-name>.openai.azure.com` in the Azure public cloud.
+
+For API key authentication, add `AZURE_FOUNDRY_API_KEY` and `AZURE_FOUNDRY_RESOURCE_NAME` through the Azure Foundry provider form, as described in [Add a provider key](#add-a-provider-key).
+
+### Use an Entra ID service principal
+
+To use an Entra ID service principal instead of an API key:
+
+1. Deploy a model on a Foundry resource, or use an existing deployment. Record the resource name and the deployment name. Use the deployment name as the `model` value in requests.
+1. [Register an application](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app) in Microsoft Entra ID, or use an existing app registration. Record its directory (tenant) ID and application (client) ID.
+1. [Add a client secret](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-credentials) to the app registration. Record the secret's value, not its ID.
+1. On the Foundry resource, not a project inside it, [assign the app's service principal](https://learn.microsoft.com/en-us/azure/foundry/concepts/rbac-foundry) the `Foundry User` role (formerly `Azure AI User`). The generic `Owner`, `Contributor`, and `Reader` roles do not [grant permission to call models](https://learn.microsoft.com/en-us/azure/foundry/concepts/rbac-foundry#permissions-for-each-built-in-role).
+1. In LangSmith, open the [secrets page](/langsmith/workspace-secrets#open-the-secrets-page) of the workspace that routes Azure requests and add each of the following as a custom secret:
+
+   | Secret name | Value |
+   | --- | --- |
+   | `AZURE_FOUNDRY_RESOURCE_NAME` | Azure resource name. |
+   | `AZURE_TENANT_ID` | Directory (tenant) ID. |
+   | `AZURE_CLIENT_ID` | Application (client) ID. |
+   | `AZURE_CLIENT_SECRET` | Client secret value. |
+
+   Select **Custom** in the provider selector to enter each secret's name and value. The Azure Foundry provider form offers the API key and workload identity methods, not a client secret.
+
+1. Remove `AZURE_FOUNDRY_API_KEY` from the workspace if it is set. An API key takes precedence over service principal credentials, even when the resource disables API key authentication.
+
+All three Entra ID secrets are required. The gateway obtains and refreshes Azure access tokens automatically. Users continue to authenticate to the gateway with their LangSmith API key, not the Azure credentials.
+
+This method uses a client secret. Client secrets expire, so update `AZURE_CLIENT_SECRET` when you rotate the secret in Entra ID. To avoid storing a secret, use [workload identity federation](#use-workload-identity-federation) instead.
+
+### Verify the setup
+
+After you [grant gateway access](/langsmith/llm-gateway-authentication#grant-permission-to-call-the-gateway), send a test request through the gateway with your LangSmith API key:
+
+```bash
+curl https://gateway.smith.langchain.com/azure/v1/chat/completions \
+  --header "Authorization: Bearer $LANGSMITH_API_KEY" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "model": "<deployment-name>",
+    "messages": [{"role": "user", "content": "Say hello"}]
+  }'
+```
+
+A `chat.completion` response confirms the setup. For other Cloud regions, replace the hostname with your [regional gateway](/langsmith/llm-gateway-how-it-works#use-a-regional-gateway).
+
+If Azure returns `PermissionDenied`, confirm that the `Foundry User` role is assigned on the Foundry resource, not a project. A new role assignment can take [up to 10 minutes](https://learn.microsoft.com/en-us/azure/role-based-access-control/troubleshooting#symptom---role-assignment-changes-are-not-being-detected) to take effect.
+
+## Configure Gemini Enterprise Agent Platform
+
+Gemini Enterprise Agent Platform, listed as **Google Vertex AI** in the provider form, authenticates with a Google Cloud service account key in JSON format, or with [workload identity federation](#use-workload-identity-federation). With a key, the gateway exchanges the key for short-lived access tokens. The gateway does not accept Application Default Credentials or other external account credential files. A credential file whose `type` is not `service_account` returns a `400`.
+
+To add the service account key:
+
+1. In Google Cloud, [create a service account key](https://cloud.google.com/iam/docs/keys-create-delete) for a service account that can call the models you use.
+1. In LangSmith, open the [secrets page](/langsmith/workspace-secrets#open-the-secrets-page) of the workspace that calls the provider and click **+ Secret**.
+1. Under **Provider**, select **Google Vertex AI**. Paste the key's JSON contents as the value, and click **Save**.
+
+The form saves the key as `GOOGLE_VERTEX_AI_WEB_CREDENTIALS`, the same secret the [Playground](/langsmith/managing-model-configurations) uses. The gateway also reads `VERTEX_SERVICE_ACCOUNT_JSON`, and uses it first when both are set.
+
+The gateway reads two optional custom secrets:
+
+- **`VERTEX_PROJECT`**: the Google Cloud project to call. Defaults to the `project_id` in the key.
+- **`VERTEX_LOCATION`**: `global` or a Google Cloud region, such as `us-central1`. Defaults to `global`.
+
+With workload identity, the gateway calls the project in `VERTEX_WIF_PROJECT`, using the project ID rather than the project number, and the location in `VERTEX_WIF_LOCATION`, which defaults to `global`.
+
+On self-hosted LangSmith, [GKE workload identity](/langsmith/self-host-gke-vertex-ai-workload-identity) does not cover the gateway.
+
+## Fix provider credential errors
+
+The gateway passes provider errors through to the caller, so most credential problems show up as the provider's own status code and error body. The [`X-LangSmith-Gateway-Metadata`](/langsmith/llm-gateway-api-formats#read-response-metadata) response header tells the two apart: for a provider error, it includes `"outcome":"upstream_error"` and `"upstream_error_source":"provider_response"`, with the provider's status in `upstream_status_code`.
+
+To see which providers the caller's workspace can reach, call [`GET /v1/models`](/langsmith/llm-gateway-api-formats#list-models). It lists `<provider>/<model>` IDs only for providers that the workspace can reach with a provider key or workload identity.
+
+| Status and response | Cause | Fix |
+| --- | --- | --- |
+| `424` with `Required workspace secret "<SECRET_NAME>" is missing.` | The workspace that the caller's API key belongs to has no key for the provider in the model ID. | [Add the provider key](#add-a-provider-key) to that workspace, or use an API key from a workspace that has one. |
+| `424` with `incomplete <provider> workload identity configuration` | The workspace or organization has some of the provider's workload identity secrets, but not all the required ones. | Add the missing secrets the error names, as listed in [Set up the trust](#set-up-the-trust), or add a provider key. |
+| An API key error from the provider, such as OpenAI's `Incorrect API key provided: sk-...`, or a `400` from xAI with `Incorrect API key provided.` | The provider key stored in LangSmith is invalid or revoked. | Replace the stored provider key. |
+| Anthropic's `invalid x-api-key`, with the client's base URL set to the gateway | The stored Anthropic key is invalid or revoked. | Replace the stored `ANTHROPIC_API_KEY`. |
+
+Amazon Bedrock and Gemini Enterprise Agent Platform return a `400` naming the missing credentials instead of a `424`. See [Verify the Bedrock setup](#verify-the-bedrock-setup).
+
+For errors from the caller's LangSmith API key, such as `401` and `403`, or an `invalid x-api-key` from a client that bypasses the gateway, see [Fix authentication errors](/langsmith/llm-gateway-authentication#fix-authentication-errors).
+
+## See also
+
+- [Authenticate to the LLM Gateway](/langsmith/llm-gateway-authentication): choose and send the LangSmith API key that callers use.
+- [Set up the LLM Gateway](/langsmith/llm-gateway-admin-setup): set up provider keys, permissions, and policies for your organization.
+- [Direct model access](/langsmith/llm-gateway-direct-model-access): call provider APIs through provider-specific gateway paths.
+- [Self-hosted LLM Gateway](/langsmith/llm-gateway-self-hosted): enable the gateway on self-hosted LangSmith.
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/llm-gateway-provider-authentication.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
