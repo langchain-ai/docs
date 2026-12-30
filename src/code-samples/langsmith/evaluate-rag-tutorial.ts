@@ -11,23 +11,20 @@ if (!process.env.OPENAI_API_KEY || !process.env.LANGSMITH_API_KEY) {
 
 // :snippet-start: evaluate-rag-indexing-js
 // :codegroup-tab: TypeScript
-import * as cheerio from "cheerio";
 import { Document } from "@langchain/core/documents";
 import { MemoryVectorStore } from "@langchain/classic/vectorstores/memory";
 import { OpenAIEmbeddings } from "@langchain/openai";
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
+import { DomUtils, parseDocument } from "htmlparser2";
 
 // Below is a minimal helper for demonstration purposes.
-async function loadWebPage(
-  url: string,
-  selector: string = "body",
-): Promise<Document[]> {
+async function loadWebPage(url: string): Promise<Document[]> {
   const response = await fetch(url);
-  const html = await response.text();
-  const $ = cheerio.load(html);
+  const html = parseDocument(await response.text());
+  const paragraphs = DomUtils.findAll((element) => element.name === "p", html);
   return [
     new Document({
-      pageContent: $(selector).text(),
+      pageContent: DomUtils.textContent(paragraphs),
       metadata: { source: url },
     }),
   ];
@@ -40,9 +37,7 @@ const urls = [
   "https://lilianweng.github.io/posts/2023-10-25-adv-attack-llm/",
 ];
 
-const docs = (
-  await Promise.all(urls.map((url) => loadWebPage(url, "p")))
-).flat();
+const docs = (await Promise.all(urls.map((url) => loadWebPage(url)))).flat();
 
 const splitter = new RecursiveCharacterTextSplitter({
   chunkSize: 1000,
