@@ -1,0 +1,416 @@
+---
+title: Granular billable usage
+sidebarTitle: Granular usage
+description: View and retrieve LangSmith billable usage broken down by workspace, user, and other dimensions, in the UI or through the API.
+---
+
+Granular usage breaks down your [organization's](/langsmith/administration-overview) billable usage over a time range you choose, grouped by dimensions such as workspace or user. Use it to charge usage back to teams, find the users or [API keys](/langsmith/create-account-api-key#api-keys) that consume the most, and export usage for internal reporting. For organization-wide summaries such as the usage graph and contract usage, see [View usage](/langsmith/view-usage).
+
+Granular usage covers two billable domains, and you can view either one in the LangSmith UI or retrieve it through the API:
+
+- **Trace usage**: Number of traces ingested.
+- **Agent Server usage**: Nodes executed, agent runs, and agent uptime for [LangSmith Agent Server](/langsmith/billing).
+
+The UI also shows sandbox usage when [sandboxes](/langsmith/sandboxes) are enabled for your organization.
+
+## Prerequisites
+
+- You must have the [`organization:read` permission](/langsmith/organization-workspace-operations) to access granular usage data.
+- You can only view usage for workspaces you have read access to.
+- Viewing the **Sandboxes** sub-tab also requires the `organization:billing:read` permission.
+
+## Availability
+
+Granular usage starts when collection is enabled, and LangSmith does not backfill usage from earlier dates.
+
+### Cloud
+
+On LangSmith [Cloud](/langsmith/cloud), granular trace data collection started on January 5, 2026. Data is not available for traces ingested before this date. Agent Server usage is available for the full retention window of your Agent Server usage.
+
+### Self-hosted
+
+On [Self-hosted](/langsmith/self-hosted) instances, availability depends on your Helm chart version:
+
+- **Trace usage**: Requires Helm chart version 0.12.35 or later. Helm chart version 0.12.36 and later enable collection by default. On chart version 0.12.35, or if your Helm values override the default, set these environment variables in `commonEnv` to enable collection and the **Granular Usage** tab:
+
+  ```env
+  DEFAULT_ORG_FEATURE_ENABLE_GRANULAR_USAGE_REPORTING=true
+  GRANULAR_USAGE_TABLE_ENABLED=true
+  ```
+
+- **Long-lived trace usage**: Not tracked on self-hosted version 0.16.0 and later. The **Long-lived only** retention filter always shows zero results on these versions.
+- **Agent Server usage**: Requires [Helm chart version 0.16.0](/langsmith/self-hosted-changelog#langsmith-0-16-0) or later, which enables the usage rollup by default. Helm chart version 0.16.0-rc.2 is the first release candidate with the same support. If your Helm values override the default, set `REMOTE_METRICS_ROLLUP_ENABLED=true` in `commonEnv` to enable the rollup.
+
+If the **Granular Usage** tab is missing or shows no data, see [Troubleshoot missing usage on Self-hosted](#troubleshoot-missing-usage-on-self-hosted).
+
+## View granular usage in the UI
+
+To view granular usage in the [LangSmith UI](https://smith.langchain.com?utm_source=docs&utm_medium=cta&utm_campaign=langsmith-signup&utm_content=langsmith-granular-usage):
+
+1. Navigate to **Settings** > **Organization** > **Usage Dashboard**, and select the **Granular Usage** tab.
+2. Switch between the **LangSmith Traces**, **Agent Server**, and **Sandboxes** sub-tabs to view each domain. The URL records the active sub-tab, for example `?tab=agent_server`, so you can bookmark the page to return to the same view.
+3. Use the controls to:
+   - Select a time range.
+   - On the **LangSmith Traces** and **Agent Server** sub-tabs, group by workspace, project, user, or API key. The UI can label **Group by Project** as **Group by Agent environment**. Both labels use `group_by=project` in the API. If your organization uses anonymity mode, user grouping may be unavailable.
+   - Filter to specific workspaces.
+   - On the **LangSmith Traces** sub-tab, filter by retention tier (`All Retention` / `Long-lived only` / `Short-lived only`).
+   - On the **Sandboxes** sub-tab, filter by resource type and group by workspace or resource.
+4. Click **Export CSV** to download the data for the active tab.
+
+Switching sub-tabs preserves your time range and workspace filters. The **Agent Server** sub-tab shows three stat cards (Total Nodes Executed / Total Agent Runs / Total Agent Uptime (seconds)) and one chart per metric stacked vertically, since the three metrics use different units.
+
+## Query parameters
+
+The granular usage endpoint accepts the following query parameters:
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `start_time` | datetime | Yes | Start of the time range (ISO 8601 format). |
+| `end_time` | datetime | Yes | End of the time range. Must be after `start_time`. |
+| `workspace_ids` | array of UUIDs | No | Filter results to specific workspaces. Defaults to all workspaces you can read. |
+| `kind` | string | No | `traces` (default) or `langsmith_deployments`. Selects the billable domain. |
+| `group_by` | string | No | [Dimension to group by](#grouping-options): `workspace` (default), `project`, `user`, `api_key`, or `trace_tier` (traces only). |
+| `trace_tier` | string | No | Trace-only retention filter: `longlived` or `shortlived`. Omit for all retention. Ignored when `kind=langsmith_deployments`. |
+
+### Day-granular contract
+
+Usage data is aggregated at day granularity. The endpoint normalizes the window to whole days at the API layer:
+
+- `start_time` is rounded down to its day's UTC midnight.
+- `end_time` is rounded up to the next UTC midnight (no-op when already at midnight).
+- Any day overlapping the requested window is included in full.
+
+A 24-hour window from `2026-01-01T12:00:00Z` to `2026-01-02T12:00:00Z` therefore returns usage for the full Jan 1 and Jan 2 buckets.
+
+### Stride
+
+The `stride` field in each response indicates the time bucket size used for aggregation, calculated from the requested time range. Daily is the minimum. Sub-day windows still bucket at one day.
+
+| Time range | Aggregation | Stride |
+|------------|-------------|--------|
+| Up to 31 days | Daily | `days: 1` |
+| 32–93 days (~3 months) | Weekly | `days: 7` |
+| 94–366 days (~1 year) | Monthly | `days: 30` |
+| More than 366 days | Yearly | `days: 365` |
+
+### Compatibility
+
+`kind=langsmith_deployments` combined with `group_by=trace_tier` returns `400 Bad Request`. Retention tiers only apply to traces.
+
+When anonymity mode restricts access to member identities, `group_by=user` returns `403 Forbidden`.
+
+## API endpoint
+
+```
+GET /api/v1/orgs/current/billing/granular-usage
+```
+
+The `kind` query parameter selects the billable domain: `traces` (default) or `langsmith_deployments`. Both kinds share the same query parameters and return the same time-bucketed shape. The data sources are separate, so a record returned by one kind does not appear in the other. Callers that omit `kind` get trace usage.
+
+### Trace usage
+
+To retrieve trace usage, set `kind=traces` or omit `kind`.
+
+A trace consists of one root run and all its child spans. LangSmith counts them as one unit for [billing](/langsmith/usage-and-billing). It does not count individual spans, tokens, or model calls separately.
+
+LangSmith records initial trace usage by insertion time, not by when the trace ran. Late uploads can appear in a later time bucket. A [retention upgrade](/langsmith/usage-and-billing#billing-model) can also appear in a later bucket than the initial trace.
+
+<Note>
+Trace usage attributes trace counts, not model spend. For requests routed through LLM Gateway, see [Attribute spend for chargebacks](/langsmith/llm-gateway-monitoring#attribute-spend-for-chargebacks). For model costs recorded on other traces, see [Cost tracking](/langsmith/cost-tracking).
+</Note>
+
+#### Response
+
+```json
+{
+  "stride": {
+    "days": 1,
+    "hours": 0
+  },
+  "usage": [
+    {
+      "time_bucket": "2026-01-15T00:00:00Z",
+      "dimensions": {
+        "workspace_id": "uuid",
+        "workspace_name": "My Workspace"
+      },
+      "traces": 1500
+    }
+  ]
+}
+```
+
+#### Example: Get trace usage by workspace
+
+<CodeGroup>
+```python Python
+import httpx
+from datetime import datetime, timedelta, timezone
+
+client = httpx.Client(
+    base_url="https://api.smith.langchain.com",
+    headers={"x-api-key": "<your-api-key>"}
+)
+
+end_time = datetime.now(timezone.utc)
+start_time = end_time - timedelta(days=30)
+
+response = client.get(
+    "/api/v1/orgs/current/billing/granular-usage",
+    params={
+        "start_time": start_time.isoformat(),
+        "end_time": end_time.isoformat(),
+        "workspace_ids": ["<workspace-id>"],
+        "group_by": "workspace",
+    },
+)
+
+data = response.json()
+for record in data["usage"]:
+    print(f"{record['time_bucket']}: {record['traces']} traces")
+```
+
+```typescript TypeScript
+const response = await fetch(
+  `https://api.smith.langchain.com/api/v1/orgs/current/billing/granular-usage?` +
+  new URLSearchParams({
+    start_time: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+    end_time: new Date().toISOString(),
+    workspace_ids: "<workspace-id>",
+    group_by: "workspace",
+  }),
+  {
+    headers: {
+      "x-api-key": "<your-api-key>",
+    },
+  }
+);
+
+const data = await response.json();
+for (const record of data.usage) {
+  console.log(`${record.time_bucket}: ${record.traces} traces`);
+}
+```
+
+```bash cURL
+curl -X GET "https://api.smith.langchain.com/api/v1/orgs/current/billing/granular-usage?\
+start_time=2026-01-01T00:00:00Z&\
+end_time=2026-01-15T00:00:00Z&\
+workspace_ids=<workspace-id>&\
+group_by=workspace" \
+  -H "x-api-key: <your-api-key>"
+```
+</CodeGroup>
+
+#### Example: Get trace usage by user, filtered to long-lived retention only
+
+<CodeGroup>
+```python Python
+response = client.get(
+    "/api/v1/orgs/current/billing/granular-usage",
+    params={
+        "start_time": start_time.isoformat(),
+        "end_time": end_time.isoformat(),
+        "workspace_ids": ["<workspace-id>"],
+        "group_by": "user",
+        "trace_tier": "longlived",
+    },
+)
+
+data = response.json()
+for record in data["usage"]:
+    user_email = record["dimensions"].get("user_email", "Unknown")
+    print(f"{user_email}: {record['traces']} long-lived traces")
+```
+</CodeGroup>
+
+### Agent Server usage
+
+To retrieve Agent Server usage, set `kind=langsmith_deployments`. Each record carries three metrics together, so a single request returns everything the **Agent Server** sub-tab shows. For self-hosted version requirements, see [Availability](#self-hosted).
+
+#### Response
+
+```json
+{
+  "stride": {
+    "days": 1,
+    "hours": 0
+  },
+  "usage": [
+    {
+      "time_bucket": "2026-01-15T00:00:00Z",
+      "dimensions": {
+        "workspace_id": "uuid",
+        "workspace_name": "My Workspace"
+      },
+      "nodes_executed": 12500,
+      "agent_runs": 320,
+      "agent_uptime_seconds": 86400
+    }
+  ]
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `nodes_executed` | Total LangGraph nodes executed in the time bucket. |
+| `agent_runs` | Total agent runs (graph invocations) in the time bucket. |
+| `agent_uptime_seconds` | Total replica uptime, in seconds, summed across Agent Server replicas. The deduplicated standby minutes used for invoicing is computed separately by the billing pipeline; this field is the raw sum surfaced for breakdown and analysis. |
+
+#### Example: Get Agent Server usage by workspace
+
+<CodeGroup>
+```python Python
+response = client.get(
+    "/api/v1/orgs/current/billing/granular-usage",
+    params={
+        "kind": "langsmith_deployments",
+        "start_time": start_time.isoformat(),
+        "end_time": end_time.isoformat(),
+        "workspace_ids": ["<workspace-id>"],
+        "group_by": "workspace",
+    },
+)
+
+data = response.json()
+for record in data["usage"]:
+    print(
+        f"{record['time_bucket']}: "
+        f"{record['nodes_executed']} nodes, "
+        f"{record['agent_runs']} runs, "
+        f"{record['agent_uptime_seconds']}s uptime"
+    )
+```
+
+```typescript TypeScript
+const response = await fetch(
+  `https://api.smith.langchain.com/api/v1/orgs/current/billing/granular-usage?` +
+  new URLSearchParams({
+    kind: "langsmith_deployments",
+    start_time: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+    end_time: new Date().toISOString(),
+    workspace_ids: "<workspace-id>",
+    group_by: "workspace",
+  }),
+  {
+    headers: {
+      "x-api-key": "<your-api-key>",
+    },
+  }
+);
+
+const data = await response.json();
+for (const record of data.usage) {
+  console.log(
+    `${record.time_bucket}: ${record.nodes_executed} nodes, ` +
+    `${record.agent_runs} runs, ${record.agent_uptime_seconds}s uptime`
+  );
+}
+```
+
+```bash cURL
+curl -X GET "https://api.smith.langchain.com/api/v1/orgs/current/billing/granular-usage?\
+kind=langsmith_deployments&\
+start_time=2026-01-01T00:00:00Z&\
+end_time=2026-01-15T00:00:00Z&\
+workspace_ids=<workspace-id>&\
+group_by=workspace" \
+  -H "x-api-key: <your-api-key>"
+```
+</CodeGroup>
+
+## CSV export
+
+```
+GET /api/v1/orgs/current/billing/granular-usage/export
+```
+
+Same query parameters as the data endpoint, including `kind`. Returns a CSV file with one row per (time bucket, dimension) tuple. Only the dimension columns matching the selected `group_by` are populated.
+
+For `kind=traces`, the value column is `Traces`. For `kind=langsmith_deployments`, the value columns are `Nodes Executed`, `Agent Runs`, and `Agent Uptime (seconds)`.
+
+| Column | Present when |
+|--------|--------------|
+| Time Bucket Start | Always |
+| Time Bucket End | Always |
+| Workspace ID / Name | Always (populated when `group_by=workspace`) |
+| Project ID / Name | Always (populated when `group_by=project`) |
+| User ID / Email | Always (populated when `group_by=user`) |
+| API Short Key | Always (populated when `group_by=api_key`) |
+| Data Retention | `kind=traces` (populated when `group_by=trace_tier`) |
+| Traces | `kind=traces` |
+| Nodes Executed / Agent Runs / Agent Uptime (seconds) | `kind=langsmith_deployments` |
+
+Cells whose value would start with `=`, `+`, `-`, `@`, tab, or carriage-return are tab-prefixed to neutralize spreadsheet formula evaluation in Excel / Google Sheets / LibreOffice.
+
+<CodeGroup>
+```python Python
+response = client.get(
+    "/api/v1/orgs/current/billing/granular-usage/export",
+    params={
+        "kind": "langsmith_deployments",
+        "start_time": start_time.isoformat(),
+        "end_time": end_time.isoformat(),
+        "workspace_ids": ["<workspace-id>"],
+        "group_by": "workspace",
+    },
+)
+
+with open("deployment_usage_report.csv", "wb") as f:
+    f.write(response.content)
+```
+
+```bash cURL
+curl -X GET "https://api.smith.langchain.com/api/v1/orgs/current/billing/granular-usage/export?\
+kind=langsmith_deployments&\
+start_time=2026-01-01T00:00:00Z&\
+end_time=2026-01-15T00:00:00Z&\
+workspace_ids=<workspace-id>&\
+group_by=workspace" \
+  -H "x-api-key: <your-api-key>" \
+  -o deployment_usage_report.csv
+```
+</CodeGroup>
+
+## Grouping options
+
+The `group_by` parameter determines how usage data is aggregated:
+
+| Value | Description | Dimensions returned | Available for |
+|-------|-------------|---------------------|---------------|
+| `workspace` | Group by workspace | `workspace_id`, `workspace_name` | Both kinds |
+| `project` | Group by project | `project_id`, `project_name` | Both kinds |
+| `user` | Group by user | `user_id`, `user_email` | Both kinds |
+| `api_key` | Group by API key | `api_key_id`, `api_key_short_key` | Both kinds |
+| `trace_tier` | Group by retention tier | `trace_tier` | Traces only |
+
+For trace usage, "project" refers to the [LangSmith tracer session](/langsmith/observability-concepts). For Agent Server usage, "project" refers to the Agent Server (a deployed agent).
+
+To total trace usage for an agent, group by `project` and sum the rows for its [environments](/langsmith/agent-environments). LangSmith names the tracing project it creates for an environment `<agent>-<environment>`, for example `support-triage-production`. A project that predates the agent keeps its existing name.
+
+## Troubleshoot missing usage on Self-hosted
+
+If the **Granular Usage** tab is missing or shows less usage than you expect on a self-hosted instance, check the following:
+
+- **The tab is missing**: The tab appears when granular usage reporting or sandboxes are enabled for your organization. Confirm your Helm chart version and environment variables against [Availability](#self-hosted).
+- **Earlier dates are empty**: Collection starts when you enable it. LangSmith does not backfill usage from before that point.
+- **Recent usage is missing on an online instance**: With an online license, the page shows only usage that your instance has reported through [billing telemetry](/langsmith/self-host-egress#billing-telemetry). Usage that is recorded but not yet reported, or that failed to report, does not appear. Check that your instance can reach `beacon.langchain.com`.
+
+Instances with an offline (air-gapped) license show all recorded usage, because they cannot report usage.
+
+## See also
+
+- [Compare the usage graph, contract usage, and other usage views](/langsmith/view-usage)
+- [Manage billing in your account](/langsmith/billing)
+- [Organization and workspace operations](/langsmith/organization-workspace-operations)
+
+---
+
+<div className="source-links">
+<Callout icon="terminal-2">
+    [Connect these docs](/use-these-docs) to your agent of choice via MCP for real-time answers.
+</Callout>
+<Callout icon="edit">
+    [Edit this page on GitHub](https://github.com/langchain-ai/docs/edit/main/src/langsmith/granular-usage.mdx) or [file an issue](https://github.com/langchain-ai/docs/issues/new/choose).
+</Callout>
+</div>
