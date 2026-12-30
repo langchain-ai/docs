@@ -107,10 +107,15 @@ Over long conversations, checkpoints accumulate. This can increase latency and s
 ```python
 from langgraph.checkpoint.postgres import PostgresSaver
 
-checkpointer = PostgresSaver.from_conn_string("postgresql://...")
-checkpointer.setup()  # Creates tables with indexes
-# Consider adding a cron job to delete checkpoints older than N days
+thread_ids = ["thread-1", "thread-2"]  # Threads to prune
+
+with PostgresSaver.from_conn_string("postgresql://...") as checkpointer:
+    checkpointer.setup()  # Creates tables with indexes
+    # Keep only the latest checkpoint. Use strategy="delete" to remove them all.
+    checkpointer.prune(thread_ids, strategy="keep_latest")
 ```
+
+`prune` requires `langgraph-checkpoint-postgres>=3.2.0`. You cannot replay or fork from checkpoints that `prune` deletes. With `keep_latest`, the latest checkpoint of each namespace remains. For threads that use a [`DeltaChannel`](/oss/langgraph/pregel#deltachannel), such as [Deep Agents](/oss/deepagents/overview) message state, `keep_latest` requires `langgraph-checkpoint-postgres>=3.3.1`. Before you prune these threads, upgrade every process that runs them to `langgraph-checkpoint-postgres` 3.3.1 or later.
 :::
 
 ### State access from parent graph to subgraph
