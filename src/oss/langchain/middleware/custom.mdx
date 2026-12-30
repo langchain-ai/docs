@@ -95,7 +95,7 @@ def check_message_limit(state: AgentState, runtime: Runtime) -> dict[str, Any] |
 
 @after_model
 def log_response(state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
-    print(f"Model returned: {state['messages'][-1].content}")
+    print(f"Model returned: {state['messages'][-1].text}")
     return None
 ```
 
@@ -124,7 +124,7 @@ class MessageLimitMiddleware(AgentMiddleware):
         return None
 
     def after_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
-        print(f"Model returned: {state['messages'][-1].content}")
+        print(f"Model returned: {state['messages'][-1].text}")
         return None
 ```
 
@@ -155,7 +155,7 @@ const createMessageLimitMiddleware = (maxMessages: number = 50) => {
     },
     afterModel: (state) => {
       const lastMessage = state.messages[state.messages.length - 1];
-      console.log(`Model returned: ${lastMessage.content}`);
+      console.log(`Model returned: ${lastMessage.text}`);
       return;
     },
   });
@@ -643,7 +643,7 @@ class LoggingMiddleware(AgentMiddleware):
         return None
 
     def after_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
-        print(f"Model returned: {state['messages'][-1].content}")
+        print(f"Model returned: {state['messages'][-1].text}")
         return None
 
     async def abefore_model(
@@ -656,7 +656,7 @@ class LoggingMiddleware(AgentMiddleware):
         self, state: AgentState, runtime: Runtime
     ) -> dict[str, Any] | None:
         # Async version of after_model
-        print(f"Model returned: {state['messages'][-1].content}")
+        print(f"Model returned: {state['messages'][-1].text}")
         return None
 
 
@@ -690,7 +690,7 @@ const loggingMiddleware = createMiddleware({
   },
   afterModel: (state) => {
     const lastMessage = state.messages[state.messages.length - 1];
-    console.log(`Model returned: ${lastMessage.content}`);
+    console.log(`Model returned: ${lastMessage.text}`);
     return;
   },
 });
@@ -1044,9 +1044,15 @@ from typing import Any
 @hook_config(can_jump_to=["end"])
 def check_for_blocked(state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
     last_message = state["messages"][-1]
-    if "BLOCKED" in last_message.content:
+    if "BLOCKED" in last_message.text:
+        # Reuse the message ID to replace the response in the agent state
         return {
-            "messages": [AIMessage("I cannot respond to that request.")],
+            "messages": [
+                AIMessage(
+                    id=last_message.id,
+                    content="I cannot respond to that request.",
+                )
+            ],
             "jump_to": "end"
         }
     return None
@@ -1066,9 +1072,15 @@ class BlockedContentMiddleware(AgentMiddleware):
     @hook_config(can_jump_to=["end"])
     def after_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
         last_message = state["messages"][-1]
-        if "BLOCKED" in last_message.content:
+        if "BLOCKED" in last_message.text:
+            # Reuse the message ID to replace the response in the agent state
             return {
-                "messages": [AIMessage("I cannot respond to that request.")],
+                "messages": [
+                    AIMessage(
+                        id=last_message.id,
+                        content="I cannot respond to that request.",
+                    )
+                ],
                 "jump_to": "end"
             }
         return None
@@ -1092,9 +1104,16 @@ const agent = createAgent({
       beforeModel: {
         canJumpTo: ["end"],
         hook: (state) => {
-          if (state.messages.at(-1)?.content.includes("BLOCKED")) {
+          const lastMessage = state.messages.at(-1);
+          if (lastMessage?.text.includes("BLOCKED")) {
             return {
-              messages: [new AIMessage("I cannot respond to that request.")],
+              messages: [
+                // Reuse the message ID to replace the blocked message in the agent state
+                new AIMessage({
+                  id: lastMessage.id,
+                  content: "I cannot respond to that request.",
+                }),
+              ],
               jumpTo: "end" as const,
             };
           }
