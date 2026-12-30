@@ -543,7 +543,9 @@ Implement @[`BackendProtocol`] (`BackendProtocolV2`) and provide the following m
 | `write` | `(filePath: string, content: string) => Promise<WriteResult>` | Create or overwrite a file. |
 | `edit` | `(filePath: string, oldString: string, newString: string, replaceAll?: boolean) => Promise<EditResult>` | Find-and-replace within an existing file. |
 | `glob` | `(pattern: string, path?: string) => Promise<GlobResult>` | Return paths matching a glob pattern. |
-| `grep` | `(pattern: string, path?, glob?) => Promise<GrepResult>` | Search file contents for a literal string. |
+| `grep` | `(pattern: string, path?, glob?, maxCount?, options?) => Promise<GrepResult>` | Search file contents for a literal string. Pass `{ ignoreCase: true }` in `options` for case-insensitive matching. Set `supportsGrepIgnoreCase` to `true` when your `grep` honors that option. |
+
+<Note>The `ignore_case` tool option and `options.ignoreCase` on `grep` require `deepagents>=1.17.3`. The tool offers `ignore_case` only when the backend sets `supportsGrepIgnoreCase` to `true`. `CompositeBackend` always offers it, but searches routed to a backend without the flag remain case-sensitive.</Note>
 
 To also support the `execute` tool (running shell commands), implement @[`SandboxBackendProtocol`] instead, which extends `BackendProtocolV2` with an `execute` method.
 
@@ -608,6 +610,8 @@ import {
 } from "deepagents";
 
 class S3Backend implements BackendProtocolV2 {
+  readonly supportsGrepIgnoreCase = true;
+
   constructor(private bucket: string, private prefix: string = "") {
     this.prefix = prefix.replace(/\/$/, "");
   }
@@ -628,7 +632,13 @@ class S3Backend implements BackendProtocolV2 {
     ...
   }
 
-  async grep(pattern: string, path?: string | null, glob?: string | null): Promise<GrepResult> {
+  async grep(
+    pattern: string,
+    path?: string | null,
+    glob?: string | null,
+    maxCount?: number | null,
+    options?: { ignoreCase?: boolean },
+  ): Promise<GrepResult> {
     ...
   }
 
@@ -801,10 +811,22 @@ class PolicyWrapper implements BackendProtocolV2 {
     return this.denyPrefixes.some(p => path.startsWith(p));
   }
 
+  get supportsGrepIgnoreCase(): boolean {
+    return this.inner.supportsGrepIgnoreCase === true;
+  }
+
   ls(path: string): Promise<LsResult> { return this.inner.ls(path); }
   read(filePath: string, offset?: number, limit?: number): Promise<ReadResult> { return this.inner.read(filePath, offset, limit); }
   readRaw(filePath: string): Promise<ReadRawResult> { return this.inner.readRaw(filePath); }
-  grep(pattern: string, path?: string | null, glob?: string | null): Promise<GrepResult> { return this.inner.grep(pattern, path, glob); }
+  grep(
+    pattern: string,
+    path?: string | null,
+    glob?: string | null,
+    maxCount?: number | null,
+    options?: { ignoreCase?: boolean },
+  ): Promise<GrepResult> {
+    return this.inner.grep(pattern, path, glob, maxCount, options);
+  }
   glob(pattern: string, path?: string): Promise<GlobResult> { return this.inner.glob(pattern, path); }
 
   async write(filePath: string, content: string): Promise<WriteResult> {
@@ -1038,8 +1060,11 @@ Backends implement `BackendProtocolV2`. All query methods return structured Resu
 - **`readRaw(filePath: string) → ReadRawResult`**
     - Read file content as raw `FileData`. Returns the full file data including timestamps.
 
-- **`grep(pattern: string, path?: string | null, glob?: string | null) → GrepResult`**
-    - Search file contents for a literal text pattern. Binary files (determined by MIME type) are skipped. On failure, return `{ error: "..." }`.
+- **`grep(pattern: string, path?: string | null, glob?: string | null, maxCount?: number | null, options?: { ignoreCase?: boolean }) → GrepResult`**
+    - Search file contents for a literal text pattern. Binary files (determined by MIME type) are skipped. When `maxCount` is set and the result exceeds it, slice matches to the cap and set `truncated: true`. When `options.ignoreCase` is `true` and `supportsGrepIgnoreCase` is `true`, match without regard to case. On failure, return `{ error: "..." }`.
+
+- **`supportsGrepIgnoreCase?: boolean`**
+    - Set to `true` when `grep` honors `options.ignoreCase`. The `grep` tool offers `ignore_case` only when this flag is `true`. Requires `deepagents>=1.17.3`.
 
 - **`glob(pattern: string, path?: string) → GlobResult`**
     - Return files matching a glob pattern as `FileInfo` entries.
@@ -1063,7 +1088,7 @@ Backends implement `BackendProtocolV2`. All query methods return structured Resu
 | `ReadRawResult` | `data?: FileData` | `error` |
 | `LsResult` | `files?: FileInfo[]` | `error` |
 | `GlobResult` | `files?: FileInfo[]` | `error` |
-| `GrepResult` | `matches?: GrepMatch[]` | `error` |
+| `GrepResult` | `matches?: GrepMatch[]`, `truncated?: boolean` | `error` |
 | `WriteResult` | `path?: string` | `error` |
 | `EditResult` | `path?: string`, `occurrences?: number` | `error` |
 
@@ -1093,7 +1118,7 @@ Backends implement `BackendProtocolV2`. All query methods return structured Resu
 | `lsInfo(path)` | `ls(path)` | `FileInfo[]` → `LsResult` |
 | `read(filePath, offset, limit)` | `read(filePath, offset, limit)` | `string` → `ReadResult` |
 | `readRaw(filePath)` | `readRaw(filePath)` | `FileData` → `ReadRawResult` |
-| `grepRaw(pattern, path, glob)` | `grep(pattern, path, glob)` | `GrepMatch[] \| string` → `GrepResult` |
+| `grepRaw(pattern, path, glob)` | `grep(pattern, path, glob, maxCount?, options?)` | `GrepMatch[] \| string` → `GrepResult` |
 | `globInfo(pattern, path)` | `glob(pattern, path)` | `FileInfo[]` → `GlobResult` |
 | `write(...)` | `write(...)` | Unchanged (`WriteResult`) |
 | `edit(...)` | `edit(...)` | Unchanged (`EditResult`) |
