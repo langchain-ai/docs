@@ -21,7 +21,7 @@ def approval_node(state: ApprovalState) -> Command[Literal["proceed", "cancel"]]
     )
 
     # Route to the appropriate node after resume
-    return Command(goto="proceed" if decision else "cancel")
+    return Command(goto="proceed" if decision is True else "cancel")
 
 
 def proceed_node(state: ApprovalState):
@@ -60,5 +60,15 @@ print(resumed.value["status"])
 # :remove-start:
 if __name__ == "__main__":
     assert resumed.value["status"] == "approved"
+
+    # A truthy value other than True must not approve the action
+    text_config = {"configurable": {"thread_id": "approval-456"}}
+    graph.invoke(
+        {"action_details": "Transfer $500", "status": "pending"},
+        config=text_config,
+        version="v2",
+    )
+    rejected = graph.invoke(Command(resume="no"), config=text_config, version="v2")
+    assert rejected.value["status"] == "rejected"
     print("✓ langgraph-interrupts-approval")
 # :remove-end:

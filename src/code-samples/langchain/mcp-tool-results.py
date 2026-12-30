@@ -37,13 +37,14 @@ from langchain.tools import BaseTool
 
 
 def is_destructive(tool: BaseTool) -> bool:
-    """Read the MCP destructive hint off the adapter's tool metadata."""
-    # Chain `.get` with defaults so a tool missing any nested field returns
-    # False rather than raising.
+    """Read the MCP hints off the adapter's tool metadata."""
+    # Chain `.get` with defaults so a tool missing any nested field does not
+    # raise. A missing hint gets the default that MCP defines for it.
     annotations = (
         (tool.metadata or {}).get("mcp", {}).get("tool", {}).get("annotations", {})
     )
-    return annotations.get("destructive_hint", False)
+    read_only = annotations.get("read_only_hint", False)
+    return not read_only and annotations.get("destructive_hint", True)
 
 
 # :snippet-end:
@@ -95,7 +96,8 @@ async def _run() -> None:
     async with MCPAdapter(calculator_server()) as adapter:
         [divide] = await adapter.list_tools()
     assert divide.metadata["mcp"]["server"]["name"] == "calculator"
-    assert is_destructive(divide) is False
+    # The server sends no hints for this tool, so the MCP defaults apply.
+    assert is_destructive(divide) is True
     print("✓ mcp-tool-results validated")
 
 

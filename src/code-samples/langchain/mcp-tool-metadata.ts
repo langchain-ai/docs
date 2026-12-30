@@ -2,12 +2,13 @@
 import type { DynamicStructuredTool } from "@langchain/core/tools";
 import type { ToolAnnotations } from "@modelcontextprotocol/client";
 
-/** Read the MCP destructive hint from the adapter's tool metadata. */
+/** Read the MCP hints from the adapter's tool metadata. */
 function isDestructive(tool: DynamicStructuredTool): boolean {
-  // Use optional chaining and a default so a tool missing any field returns
-  // false rather than raising.
+  // Use optional chaining and defaults so a tool missing any field does not
+  // raise. A missing hint gets the default that MCP defines for it.
   const annotations = tool.metadata?.annotations as ToolAnnotations | undefined;
-  return annotations?.destructiveHint ?? false;
+  const readOnly = annotations?.readOnlyHint ?? false;
+  return !readOnly && (annotations?.destructiveHint ?? true);
 }
 // :snippet-end:
 
@@ -23,9 +24,13 @@ const makeTool = (metadata?: Record<string, unknown>) =>
     schema: z.object({}),
     metadata,
   });
-assert.equal(isDestructive(makeTool()), false);
-assert.equal(isDestructive(makeTool({})), false);
-assert.equal(isDestructive(makeTool({ annotations: {} })), false);
+assert.equal(isDestructive(makeTool()), true);
+assert.equal(isDestructive(makeTool({})), true);
+assert.equal(isDestructive(makeTool({ annotations: {} })), true);
+assert.equal(
+  isDestructive(makeTool({ annotations: { readOnlyHint: true } })),
+  false,
+);
 assert.equal(
   isDestructive(makeTool({ annotations: { destructiveHint: false } })),
   false,

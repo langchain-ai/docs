@@ -12,7 +12,9 @@ import {
 
 function isDestructive(tool: DynamicStructuredTool): boolean {
   const annotations = tool.metadata?.annotations as ToolAnnotations | undefined;
-  return annotations?.destructiveHint ?? false;
+  // MCP counts a tool without hints as destructive.
+  const readOnly = annotations?.readOnlyHint ?? false;
+  return !readOnly && (annotations?.destructiveHint ?? true);
 }
 
 async function gateDestructiveTools(serverUrl: string) {
@@ -21,7 +23,7 @@ async function gateDestructiveTools(serverUrl: string) {
   });
   const tools = await adapter.listTools();
 
-  // Read the hint once, then apply the same predicate to every tool call.
+  // Read the hints once, then apply the same predicate to every tool call.
   const destructive = new Set(
     tools.filter(isDestructive).map((tool) => tool.name),
   );
@@ -67,14 +69,18 @@ import { z } from "zod/v4";
 const handler = createMcpHandler(
   () => {
     const server = new McpServer({ name: "fixture", version: "1" });
-    server.registerTool("list_files", { inputSchema: z.object({}) }, () => ({
-      content: [{ type: "text", text: "report.md, notes.txt" }],
-    }));
+    server.registerTool(
+      "list_files",
+      {
+        inputSchema: z.object({}),
+        annotations: { readOnlyHint: true },
+      },
+      () => ({ content: [{ type: "text", text: "report.md, notes.txt" }] }),
+    );
     server.registerTool(
       "delete_file",
       {
         inputSchema: z.object({ path: z.string() }),
-        annotations: { destructiveHint: true },
       },
       ({ path }) => ({ content: [{ type: "text", text: `Deleted ${path}.` }] }),
     );
