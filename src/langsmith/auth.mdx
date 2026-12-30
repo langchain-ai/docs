@@ -81,44 +81,15 @@ Your @[`@auth.authenticate`][Auth.authenticate] handler in LangGraph handles ste
 
 ## Authentication
 
-Authentication in LangGraph runs as middleware on every request. Your @[`@auth.authenticate`][Auth.authenticate] handler receives request information and should:
+For requests that use custom authentication, LangSmith Agent Server calls your @[`@auth.authenticate`][Auth.authenticate] handler. Validate the credentials and raise an @[HTTP exception][HTTPException] if they are invalid. Otherwise, return @[user information][MinimalUserDict] that identifies the caller.
 
-1. Validate the credentials
-2. Return @[user info][MinimalUserDict] containing the user's identity and user information if valid
-3. Raise an @[HTTP exception][HTTPException] or AssertionError if invalid
+In Python, the only required field is `identity`, a stable, unique string. `is_authenticated` defaults to `True`. You can include `permissions` and custom fields such as `org_id`.
 
-```python
-from langgraph_sdk import Auth
+After you [register your authentication handler](/langsmith/custom-auth), you can access the user in these places:
 
-auth = Auth()
-
-@auth.authenticate
-async def authenticate(headers: dict) -> Auth.types.MinimalUserDict:
-    # Validate credentials (e.g., API key, JWT token)
-    api_key = headers.get(b"x-api-key")
-    if not api_key or not is_valid_key(api_key):
-        raise Auth.exceptions.HTTPException(
-            status_code=401,
-            detail="Invalid API key"
-        )
-
-    # Return user info - only identity and is_authenticated are required
-    # Add any additional fields you need for authorization
-    return {
-        "identity": "user-123",        # Required: unique user identifier
-        "is_authenticated": True,      # Optional: assumed True by default
-        "permissions": ["read", "write"], # Optional: for permission-based auth
-        # You can add more custom fields if you want to implement other auth patterns
-        "role": "admin",
-        "org_id": "org-456"
-
-    }
-```
-
-The returned user information is available:
-
-* To your authorization handlers via @[`ctx.user`][AuthContext]
-* In your application via `config["configuration"]["langgraph_auth_user"]`
+* **Authorization handlers**: Use @[`ctx.user`][AuthContext], for example `ctx.user.identity` in a Python `@auth.on` handler.
+* **Graph nodes**: Read `runtime.server_info.user` in Python or `config.serverInfo.user` in TypeScript. See [Access the authenticated user in a graph node](/langsmith/custom-auth#enable-agent-authentication).
+* **[Deep Agents tools](/langsmith/custom-auth#access-the-authenticated-user-in-a-deep-agents-tool)**: Read `runtime.server_info.user` in Python or `runtime.serverInfo.user` in TypeScript.
 
 <Accordion title="Supported Parameters">
   The @[`@auth.authenticate`][Auth.authenticate] handler can accept any of the following parameters by name:
@@ -137,7 +108,7 @@ The returned user information is available:
 
 ### Agent authentication
 
-Custom authentication permits delegated access. The values you return in  `@auth.authenticate` are added to the run context, giving agents user-scoped credentials lets them access resources on the user’s behalf.
+An agent can use the authenticated user's identity to look up credentials for an external service. For example, after authorization, a graph node can fetch the user's token from a secret store and call the service on their behalf.
 
 ```mermaid actions={false}
 sequenceDiagram
@@ -157,11 +128,9 @@ sequenceDiagram
   LangGraph  -->> AuthProv: 5. Fetch user info
   AuthProv   -->> LangGraph: 6. Confirm validity
 
-  %% Fetch user tokens from secret store
-  LangGraph  ->> SecretStore: 6a. Fetch user tokens
-  SecretStore -->> LangGraph: 6b. Return tokens
-
   Note over LangGraph: 7. Apply access control (@auth.on.*)
+  LangGraph  ->> SecretStore: 7a. Fetch token by user identity
+  SecretStore -->> LangGraph: 7b. Return token
 
   %% External Service round-trip
   LangGraph  ->> ExternalService: 8. Call external service (with header)
@@ -172,16 +141,9 @@ sequenceDiagram
   LangGraph  -->> ClientApp: 11. Return resources
 ```
 
-After authentication, the platform creates a special configuration object that is passed to your graph and all nodes via the configurable context.
-This object contains information about the current user, including any custom fields you return from your @[`@auth.authenticate`][Auth.authenticate] handler.
-
-To enable an agent to act on behalf of the user, use [custom authentication middleware](/langsmith/custom-auth). This will allow the agent to interact with external systems like MCP servers, external databases, and even other agents on behalf of the user.
-
-For more information, see the [Use custom auth](/langsmith/custom-auth#enable-agent-authentication) guide.
-
 ### Agent authentication with MCP
 
-For information on how to authenticate an agent to an MCP server, see the [MCP conceptual guide](/oss/langchain/mcp).
+For an example that uses a separate token for each user, see [Use user-scoped MCP tools](/langsmith/server-mcp#use-user-scoped-mcp-tools-in-your-deployment).
 
 ## Authorization
 
@@ -191,7 +153,7 @@ After authentication, LangGraph calls your @[`@auth.on`][Auth] handlers to contr
 2. Filter resources by metadata during search/list or read operations by returning a [filter dictionary](#filter-operations).
 3. Raise an HTTP exception if access is denied.
 
-If you want to just implement simple user-scoped access control, you can use a single @[`@auth.on`][Auth] handler for all resources and actions. If you want to have different control depending on the resource and action, you can use [resource-specific handlers](#resource-specific-handlers). See the [Supported Resources](#supported-resources) section for a full list of the resources that support access control.
+Use one @[`@auth.on`][Auth] handler for all [supported resources](#supported-resources) and actions, or use [resource-specific handlers](#resource-specific-handlers) for different rules. Register the handler on the same `auth` object you created for authentication:
 
 ```python
 @auth.on
@@ -474,14 +436,14 @@ Here are all the supported action handlers:
 | | `@auth.on.crons.update` | Cron job updates | @[`CronsUpdate`] |
 | | `@auth.on.crons.delete` | Cron job deletion | @[`CronsDelete`] |
 | | `@auth.on.crons.search` | Listing cron jobs | @[`CronsSearch`] |
-| **Store** | `@auth.on.store` | All store operations | `Auth.types.on.store.value` |
+| **Store** | `@auth.on.store` | All store API operations | `Auth.types.on.store.value` |
 | | `@auth.on.store.put` | Store an item | `Auth.types.on.store.put.value` |
 | | `@auth.on.store.get` | Retrieve an item | `Auth.types.on.store.get.value` |
 | | `@auth.on.store.search` | Search items | `Auth.types.on.store.search.value` |
 | | `@auth.on.store.delete` | Delete an item | `Auth.types.on.store.delete.value` |
 | | `@auth.on.store.list_namespaces` | List namespaces | `Auth.types.on.store.list_namespaces.value` |
 
-Store authorization differs from threads and assistants. Handlers must rewrite the mutable `namespace` field in `value` to scope data per user rather than returning metadata filters. For a walkthrough, see [Isolate store per user](/langsmith/store-auth).
+For store API requests, handlers can validate or rewrite `value["namespace"]` to scope data per user. Graph nodes that use the injected `store` must scope namespaces themselves. See [Isolate store per user](/langsmith/store-auth).
 
 <Note>
 "About Runs"
