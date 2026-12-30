@@ -1,27 +1,22 @@
 // :remove-start:
 if (!process.env.OPENAI_API_KEY) {
-  console.log(
-    "[agentic-rag-tutorial.ts] Skipping (OPENAI_API_KEY required).",
-  );
+  console.log("[agentic-rag-tutorial.ts] Skipping (OPENAI_API_KEY required).");
   process.exit(0);
 }
 // :remove-end:
 
 // :snippet-start: agentic-rag-preprocess-js
-import * as cheerio from "cheerio";
 import { Document } from "@langchain/core/documents";
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters";
+import { DomUtils, parseDocument } from "htmlparser2";
 
-async function loadWebPage(
-  url: string,
-  selector: string = "body",
-): Promise<Document[]> {
+async function loadWebPage(url: string): Promise<Document[]> {
   const response = await fetch(url);
-  const html = await response.text();
-  const $ = cheerio.load(html);
+  const html = parseDocument(await response.text());
+  const body = DomUtils.findAll((element) => element.name === "body", html);
   return [
     new Document({
-      pageContent: $(selector).text(),
+      pageContent: DomUtils.textContent(body),
       metadata: { source: url },
     }),
   ];
