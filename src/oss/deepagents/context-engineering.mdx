@@ -300,7 +300,7 @@ The following techniques are the built-in mechanisms to ensure the context passe
 
 <CardGroup cols={2}>
   <Card title="Offloading" icon="file-export" href="#offloading">
-    Large tool inputs and results are stored in the filesystem and replaced with references.
+    Large tool results are stored in the filesystem and replaced with references. Argument shortening for file writes is opt-in.
   </Card>
   <Card title="Summarization" icon="article" href="#summarization">
     Old messages are compressed into an LLM-generated summary when limits are approached.
@@ -312,13 +312,24 @@ To shrink the tool schemas sent on every turn before compression ever runs, excl
 ### Offloading
 
 Deep Agents use the [built-in filesystem tools](/oss/deepagents/overview#virtual-filesystem-access) to automatically offload content and to search and retrieve that offloaded content as needed.
-Content offloading happens when tool call inputs or results exceed a token threshold (default 20,000):
 
-1. **Tool call inputs exceed 20,000 tokens**: File write and edit operations leave behind tool calls containing the complete file content in the agent's conversation history.
-    Since this content is already persisted to the filesystem, it's often redundant.
-    As the session context crosses 85% of the model's available window, deep agents truncate older tool calls, replacing them with a pointer to the file on disk and reducing the size of the active context.
+1. **Large `write_file` and `edit_file` arguments**: File write and edit operations leave tool calls that contain the full file content in conversation history.
+    That content is already on the filesystem, so it is often redundant.
+    By default, Deep Agents leave those arguments intact so later model calls can reuse the provider prompt cache.
 
-    ![An example of offloading showing a large input which is saved to disk and the truncated version is used for the tool call](/oss/images/deepagents/offloading-inputs.png)
+    :::python
+    From `deepagents>=0.7.54`, argument shortening is opt-in.
+    Pass `truncate_args_settings` with a `trigger` when you [override SummarizationMiddleware](/oss/deepagents/customization#override-a-default-middleware-instance).
+    :::
+
+    :::js
+    From `deepagents>=1.18.0`, argument shortening is opt-in.
+    Pass `truncateArgsSettings` with a `trigger` when you [override SummarizationMiddleware](/oss/deepagents/customization#override-a-default-middleware-instance).
+    :::
+
+    When enabled, summarization middleware replaces older `write_file` and `edit_file` arguments with a pointer to the file on disk.
+
+    ![An example of opt-in argument shortening: a large write_file input is saved to disk and later replaced with a truncated placeholder in the conversation history](/oss/images/deepagents/offloading-inputs.png)
 
 2. **Tool call results exceed 20,000 tokens**: When this occurs, the deep agent offloads the response to the configured backend and substitutes it with a file path reference and a preview of the first 10 lines. Agents can then re-read or search the content as needed.
 
