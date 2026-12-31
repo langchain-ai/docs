@@ -44,18 +44,20 @@ from langchain.tools.tool_node import ToolCallRequest
 
 
 def is_destructive(tool: BaseTool) -> bool:
-    """Read the MCP destructive hint off the adapter's tool metadata."""
+    """Read the MCP hints off the adapter's tool metadata."""
     annotations = (
         (tool.metadata or {}).get("mcp", {}).get("tool", {}).get("annotations", {})
     )
-    return annotations.get("destructive_hint", False)
+    # MCP counts a tool without hints as destructive.
+    read_only = annotations.get("read_only_hint", False)
+    return not read_only and annotations.get("destructive_hint", True)
 
 
 async def gate_destructive_tools(server):
     async with MCPAdapter(server) as adapter:
         tools = await adapter.list_tools()
 
-        # Read the destructive hint from metadata once, then let a callable
+        # Read the hints from metadata once, then let a callable
         # decide per call. One config covers whatever destructive tools a
         # server exposes, without hardcoding tool names.
         destructive = {tool.name for tool in tools if is_destructive(tool)}
@@ -145,12 +147,12 @@ def booking_server() -> FastMCP:
 def files_server() -> FastMCP:
     mcp: FastMCP = FastMCP("files")
 
-    @mcp.tool
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
     def list_files() -> list[str]:
         """List the files in the workspace."""
         return ["report.md", "notes.txt"]
 
-    @mcp.tool(annotations=ToolAnnotations(destructiveHint=True))
+    @mcp.tool
     def delete_file(path: str) -> str:
         """Delete a file from the workspace."""
         return f"Deleted {path}."

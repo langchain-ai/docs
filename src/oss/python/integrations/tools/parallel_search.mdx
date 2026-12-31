@@ -196,8 +196,103 @@ agent.invoke({"messages": [("human", "What are the latest breakthroughs in quant
 ```
 
 <Note>
-    `ChatParallel` itself does not support tool calling. Use it as a research assistant inside a chain, or use the Parallel search/extract tools alongside another tool-calling model.
+    Use the Parallel search and extract tools with a tool-calling model. For synthesized research answers, see the [Parallel Responses API](/oss/integrations/chat/parallel).
 </Note>
+
+For a custom LangGraph workflow, bind the same tools to `llm` and pass them to @[`ToolNode`].
+Route tool results back to the model so it can select a search result and read it with @[`ParallelExtractTool`].
+
+```python
+from langchain_parallel import ParallelExtractTool
+from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
+
+tools = [tool, ParallelExtractTool()]
+model = llm.bind_tools(tools)
+
+
+def call_model(state: MessagesState):
+    return {"messages": [model.invoke(state["messages"])]}
+
+
+builder = StateGraph(MessagesState)
+builder.add_node("model", call_model)
+builder.add_node("tools", ToolNode(tools))
+builder.add_edge(START, "model")
+builder.add_conditional_edges("model", tools_condition)
+builder.add_edge("tools", "model")
+graph = builder.compile()
+
+graph.invoke({"messages": [("user", "Find and read PEP 723. Quote the block delimiters.")]})
+```
+
+## Use Parallel Search over MCP
+
+For agent loops that should call Parallel without the `langchain-parallel` package, connect to Parallel's hosted [MCP server](https://docs.parallel.ai/integrations/mcp/quickstart) with @[`MCPAdapter`]. The server exposes `web_search` and `web_fetch` (plus other tools). Without a Parallel API key, those tools are available at lower rate limits in `fast` mode. You still need credentials for your chat model.
+
+<Note>
+    This path requires `langchain[mcp]>=1.4.0`.
+</Note>
+
+```python
+from langchain.agents import create_agent
+from langchain.mcp import MCPAdapter
+
+
+async def main():
+    # No Parallel API key: free-tier rate limits. The model still needs its own key.
+    async with MCPAdapter("https://mcp.parallel.ai/mcp") as adapter:
+        tools = await adapter.list_tools()
+        agent = create_agent("claude-opus-4-8", tools)
+        return await agent.ainvoke(
+            {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": (
+                            "Search for recent breakthroughs in quantum computing, "
+                            "open one strong source, and summarize it with links."
+                        ),
+                    }
+                ]
+            }
+        )
+```
+
+The agent can call `web_search`, then `web_fetch` on a result URL, and use the returned excerpts and links in its answer.
+
+To raise rate limits or unlock `web_research`, authenticate with a Parallel API key. Pass a FastMCP `Client` with a bearer token into @[`MCPAdapter`]:
+
+```python
+import os
+
+from fastmcp.client import Client
+from langchain.agents import create_agent
+from langchain.mcp import MCPAdapter
+
+client = Client(
+    "https://mcp.parallel.ai/mcp",
+    auth=os.environ["PARALLEL_API_KEY"],
+)
+
+
+async def main():
+    async with MCPAdapter(client) as adapter:
+        tools = await adapter.list_tools()
+        agent = create_agent("claude-opus-4-8", tools)
+        return await agent.ainvoke(
+            {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": "What are the latest breakthroughs in quantum computing?",
+                    }
+                ]
+            }
+        )
+```
+
+For connection details, tool arguments, and override headers, see [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) and [LangChain MCP](/oss/langchain/mcp). Prefer @[`ParallelSearchTool`] above when you want typed Search API parameters in process.
 
 ## Response format
 

@@ -21,7 +21,7 @@ def approval_node(state: ApprovalState) -> Command[Literal["proceed", "cancel"]]
     )
 
     # Route to the appropriate node after resume
-    return Command(goto="proceed" if decision else "cancel")
+    return Command(goto="proceed" if decision is True else "cancel")
 
 
 def proceed_node(state: ApprovalState):
@@ -45,21 +45,30 @@ checkpointer = InMemorySaver()
 graph = builder.compile(checkpointer=checkpointer)
 
 config = {"configurable": {"thread_id": "approval-123"}}
-initial = graph.stream_events(
+initial = graph.invoke(
     {"action_details": "Transfer $500", "status": "pending"},
     config=config,
-    version="v3",
+    version="v2",
 )
-_ = initial.output  # drive the stream to completion
 print(initial.interrupts)  # -> (Interrupt(value={'question': ..., 'details': ...}),)
 
 # Resume with the decision; True routes to proceed, False to cancel
-resumed = graph.stream_events(Command(resume=True), config=config, version="v3")
-print(resumed.output["status"])
+resumed = graph.invoke(Command(resume=True), config=config, version="v2")
+print(resumed.value["status"])
 # :snippet-end:
 
 # :remove-start:
 if __name__ == "__main__":
-    assert resumed.output["status"] == "approved"
+    assert resumed.value["status"] == "approved"
+
+    # A truthy value other than True must not approve the action
+    text_config = {"configurable": {"thread_id": "approval-456"}}
+    graph.invoke(
+        {"action_details": "Transfer $500", "status": "pending"},
+        config=text_config,
+        version="v2",
+    )
+    rejected = graph.invoke(Command(resume="no"), config=text_config, version="v2")
+    assert rejected.value["status"] == "rejected"
     print("✓ langgraph-interrupts-approval")
 # :remove-end:

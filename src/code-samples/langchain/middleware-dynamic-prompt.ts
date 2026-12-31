@@ -12,13 +12,18 @@ const addContextMiddleware = createMiddleware({
 });
 
 const agent = createAgent({
-  model: "gpt-5.5",
+  model: "gpt-6.1-sol",
   systemPrompt: "You are a helpful assistant.",
   middleware: [addContextMiddleware],
 });
 // :snippet-end:
 
 // :remove-start:
+// Fake model harness: disable tracing so LangSmith serialization does not
+// interfere with canned FakeListChatModel responses.
+process.env.LANGSMITH_TRACING = "false";
+process.env.LANGCHAIN_TRACING_V2 = "false";
+
 import { FakeListChatModel } from "@langchain/core/utils/testing";
 import type { BaseMessage } from "langchain";
 

@@ -23,9 +23,7 @@ val client: LangsmithClient = LangsmithOkHttpClient.fromEnv()
 val project = client.sessions().list(
     SessionListParams.builder().name("default").limit(1L).build()
 ).items().first()
-val filterStr = "and(gt(start_time, \"2023-07-15T12:34:56Z\")," +
-    " or(neq(status, \"error\")," +
-    "    and(eq(feedback_key, \"Correctness\"), eq(feedback_score, 0.0))))"
+val filterStr = "start_time:>\"2023-07-15T12:34:56Z\" AND (status:error OR run_type:llm)"
 val runs = client.runs().queryV2(
     RunQueryV2Params.builder().addProjectId(project.id()).filter(filterStr).build()
 ).items()

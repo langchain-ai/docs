@@ -1,14 +1,14 @@
 # :snippet-start: deepagents-sandbox-as-tool-py
 from deepagents import create_deep_agent
 from deepagents.backends.langsmith import LangSmithSandbox
-from langsmith.sandbox import SandboxClient
+from langsmith.sandbox import Sandboxes
 
-client = SandboxClient()
-ls_sandbox = client.create_sandbox()
+sandboxes = Sandboxes()
+ls_sandbox = sandboxes.create_sandbox()
 backend = LangSmithSandbox(sandbox=ls_sandbox)
 
 agent = create_deep_agent(
-    model="google_genai:gemini-3.6-flash",
+    model="google_genai:gemini-4-hydrogen",
     backend=backend,
     system_prompt="You are a coding assistant with sandbox access. You can create and run code in the sandbox.",
 )
@@ -26,7 +26,7 @@ try:
     )
     print(result["messages"][-1].content)
 finally:
-    client.delete_sandbox(ls_sandbox.name)
+    sandboxes.delete_sandbox(ls_sandbox.name)
 # :snippet-end:
 
 # :remove-start:

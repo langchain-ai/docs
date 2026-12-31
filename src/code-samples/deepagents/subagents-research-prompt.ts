@@ -30,7 +30,7 @@ const researchSubagent = {
 import { createDeepAgent } from "deepagents";
 
 const agent = createDeepAgent({
-  model: "google_genai:gemini-3.6-flash",
+  model: "google:gemini-4-hydrogen",
   subagents: [researchSubagent],
 });
 if (!agent) throw new Error("agent not created");

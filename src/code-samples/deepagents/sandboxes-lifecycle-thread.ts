@@ -1,24 +1,24 @@
 // :snippet-start: deepagents-sandbox-lifecycle-factory-thread-js
 import { createDeepAgent, LangSmithSandbox } from "deepagents";
-import { SandboxClient } from "langsmith/sandbox";
+import { Client } from "langsmith";
 import type { LangGraphRunnableConfig } from "@langchain/langgraph";
 
-const client = new SandboxClient();
+const { sandboxes } = new Client();
 
 export async function agent(config: LangGraphRunnableConfig) {
   const threadId = config.configurable?.thread_id as string; // [!code highlight]
   const sandboxName = `thread-${threadId}`;
-  const existing = (await client.listSandboxes()).filter(
+  const existing = (await sandboxes.listSandboxes()).filter(
     (sb) => sb.name === sandboxName,
   );
   const lsSandbox =
     existing[0] ??
-    (await client.createSandbox({
+    (await sandboxes.createSandbox({
       name: sandboxName,
       idleTtlSeconds: 3600, // TTL: clean up when idle
     }));
   return createDeepAgent({
-    model: "google_genai:gemini-3.6-flash",
+    model: "google:gemini-4-hydrogen",
     backend: new LangSmithSandbox({ sandbox: lsSandbox }),
   });
 }

@@ -111,10 +111,10 @@ Query runs from a project with optional filtering and field projection. Returns 
   <Tab title="Python">
     | Before | After |
     |--------|-------|
-    | `client.list_runs()` | `client.runs.query()` |
+    | `client.list_runs()` | `client.runs.query()` (alias to `client.runs.query_v2()`) |
 
     <Note>
-    `client.runs.query()` is now async. Call it with `await`.
+    `client.runs.query()` is now async and returns a paginator. Iterate it with `async for` to get individual runs across all pages, or `await` it to get the first page.
     </Note>
 
     See the [reference](https://reference.langchain.com/python/langsmith/_openapi_client/resources/runs/RunsResource/query_v2) for the full parameter and field list.
@@ -122,7 +122,7 @@ Query runs from a project with optional filtering and field projection. Returns 
   <Tab title="TypeScript">
     | Before | After |
     |--------|-------|
-    | `client.listRuns()` | `client.runs.query()` |
+    | `client.listRuns()` | `client.runs.query()` (alias to `client.runs.queryV2()`) |
 
     See the [reference](https://reference.langchain.com/javascript/langsmith/_openapi_client/Langsmith/Runs/queryV2) for the full parameter and field list.
   </Tab>
@@ -159,27 +159,29 @@ Query runs from a project with optional filtering and field projection. Returns 
 
     <Warning>
     `min_start_time` defaults to **1 day ago** when omitted. `list_runs` with no `start_time` returned all historical runs; `runs.query` without `min_start_time` silently scopes the query to the last 24 hours. Pass an explicit `min_start_time` if you need a wider window.
+
+    One query can span at most 401 days (`max_start_time` minus `min_start_time`); wider ranges return HTTP 400. `min_start_time` is inclusive and `max_start_time` is exclusive. For longer histories, split the range into adjacent windows and pass each window's `max_start_time` as the next window's `min_start_time`.
     </Warning>
 
     | Before (`list_runs`) | After (`runs.query`) | Notes |
     |---|---|---|
     | `project_name` | *(removed)* | Use `project_ids` with UUID(s)—see warning above |
     | `project_id` | `project_ids` | Now takes a list; mutually exclusive with `reference_dataset_id` |
-    | `run_type` | `run_type` | Values must now be uppercase: `"LLM"`, `"CHAIN"`, `"TOOL"`, `"RETRIEVER"`, `"EMBEDDING"`, `"PROMPT"`, `"PARSER"` |
+    | `run_type` | `run_type` | Use uppercase SDK values: `"LLM"`, `"CHAIN"`, `"TOOL"`, `"RETRIEVER"`, `"EMBEDDING"`, `"PROMPT"`, `"PARSER"` |
     | `trace_id` | `trace_id` | Unchanged |
     | `reference_example_id` | `reference_examples` | Now takes a list of UUIDs |
     | `query` | *(removed)* | No equivalent |
-    | `filter` | `filter` | Syntax unchanged |
+    | `filter` | `filter` | V2 syntax supported on SmithDB-backed deployments |
     | `trace_filter` | `trace_filter` | Unchanged |
     | `tree_filter` | `tree_filter` | Unchanged |
     | `is_root` | `is_root` | Unchanged |
     | `parent_run_id` | *(removed)* | No equivalent |
-    | `start_time` | `min_start_time` | Renamed; defaults to 1 day ago—see warning above |
+    | `start_time` | `min_start_time` | Renamed; inclusive lower bound, defaults to 1 day ago—see warning above |
     | `error` | `has_error` | Renamed |
     | `run_ids` | `ids` | Renamed |
     | `select` | `selects` | Field names are now uppercase (`"NAME"`, `"STATUS"`, etc.) |
-    | `limit` | *(removed)* | Use `page_size` for per-request batch size |
-    | *(not available)* | `max_start_time` | Upper bound for `start_time`; defaults to now |
+    | `limit` | *(removed)* | Use `page_size` for per-request batch size. Results come newest first (by start time), so a page size of N plus a `break` after N runs keeps "latest N" code working |
+    | *(not available)* | `max_start_time` | Exclusive upper bound for `start_time`; defaults to now (max 401-day span from `min_start_time`) |
     | *(not available)* | `page_size` | Per-request result count (default 100, max 1000) |
     | *(not available)* | `reference_dataset_id` | Alternative to `project_ids`; mutually exclusive |
     | *(not available)* | `cursor` | Pass `next_cursor` from previous response to fetch next page |
@@ -191,29 +193,31 @@ Query runs from a project with optional filtering and field projection. Returns 
 
     <Warning>
     `min_start_time` defaults to **1 day ago** when omitted. `listRuns` with no `startTime` returned all historical runs; `client.runs.query` without `min_start_time` silently scopes the query to the last 24 hours. Pass an explicit `min_start_time` if you need a wider window.
+
+    One query can span at most 401 days (`max_start_time` minus `min_start_time`); wider ranges return HTTP 400. `min_start_time` is inclusive and `max_start_time` is exclusive. For longer histories, split the range into adjacent windows and pass each window's `max_start_time` as the next window's `min_start_time`.
     </Warning>
 
     | Before (`listRuns`) | After (`client.runs.query`) | Notes |
     |---|---|---|
     | `projectName` | *(removed)* | Use `project_ids` with UUID(s)—see warning above |
     | `projectId` | `project_ids` | Renamed to `snake_case`; now takes a list; mutually exclusive with `reference_dataset_id` |
-    | `runType` | `run_type` | Renamed to `snake_case`; values must now be uppercase: `"LLM"`, `"CHAIN"`, `"TOOL"`, `"RETRIEVER"`, `"EMBEDDING"`, `"PROMPT"`, `"PARSER"` |
+    | `runType` | `run_type` | Renamed to `snake_case`. Use uppercase SDK values: `"LLM"`, `"CHAIN"`, `"TOOL"`, `"RETRIEVER"`, `"EMBEDDING"`, `"PROMPT"`, `"PARSER"` |
     | `traceId` | `trace_id` | Renamed to `snake_case` |
     | `referenceExampleId` | `reference_examples` | Renamed to `snake_case`; now takes a list of UUIDs |
     | `query` | *(removed)* | No equivalent |
-    | `filter` | `filter` | Syntax unchanged |
+    | `filter` | `filter` | V2 syntax supported on SmithDB-backed deployments |
     | `traceFilter` | `trace_filter` | Renamed to `snake_case` |
     | `treeFilter` | `tree_filter` | Renamed to `snake_case` |
     | `isRoot` | `is_root` | Renamed to `snake_case` |
     | `parentRunId` | *(removed)* | No equivalent |
-    | `startTime` | `min_start_time` | Renamed to `snake_case`; defaults to 1 day ago—see warning above |
+    | `startTime` | `min_start_time` | Renamed to `snake_case`; inclusive lower bound, defaults to 1 day ago—see warning above |
     | `error` | `has_error` | Renamed |
     | `id` | `ids` | Renamed |
     | `select` | `selects` | Field names are now uppercase (`"NAME"`, `"STATUS"`, etc.) |
-    | `limit` | *(removed)* | Use `page_size` for per-request batch size |
+    | `limit` | *(removed)* | Use `page_size` for per-request batch size. Results come newest first (by start time), so a page size of N plus a `break` after N runs keeps "latest N" code working |
     | `order` | *(removed)* | No equivalent |
     | `executionOrder` | *(removed)* | No equivalent |
-    | *(not available)* | `max_start_time` | Upper bound for `start_time`; defaults to now |
+    | *(not available)* | `max_start_time` | Exclusive upper bound for `start_time`; defaults to now (max 401-day span from `min_start_time`) |
     | *(not available)* | `page_size` | Per-request result count (default 100, max 1000) |
     | *(not available)* | `reference_dataset_id` | Alternative to `project_ids`; mutually exclusive |
     | *(not available)* | `cursor` | Pass `next_cursor` from previous response to fetch next page |
@@ -221,41 +225,45 @@ Query runs from a project with optional filtering and field projection. Returns 
   <Tab title="Java">
     <Warning>
     `minStartTime()` defaults to **1 day ago** when omitted. `query()` with no `startTime()` returned all historical runs; `queryV2()` without `minStartTime()` silently scopes the query to the last 24 hours. Pass an explicit `minStartTime()` if you need a wider window.
+
+    One query can span at most 401 days (`maxStartTime()` minus `minStartTime()`); wider ranges return HTTP 400. `minStartTime()` is inclusive and `maxStartTime()` is exclusive. For longer histories, split the range into adjacent windows and pass each window's `maxStartTime()` as the next window's `minStartTime()`.
     </Warning>
 
     | Before (`RunQueryParams`) | After (`RunQueryV2Params`) | Notes |
     |---|---|---|
     | `session()` | `projectIds()` | Renamed; now takes explicit project UUIDs |
-    | `runType()` | `runType()` | Values must now be uppercase |
+    | `runType()` | `runType()` | Use `RunType` constants such as `RunType.LLM` |
     | `trace()` | `traceId()` | Renamed |
     | `referenceExample()` | `referenceExamples()` | Renamed to plural |
     | `query()` | *(removed)* | No equivalent |
-    | `filter()` | `filter()` | Syntax unchanged |
+    | `filter()` | `filter()` | V2 syntax supported on SmithDB-backed deployments |
     | `traceFilter()` | `traceFilter()` | Unchanged |
     | `treeFilter()` | `treeFilter()` | Unchanged |
     | `isRoot()` | `isRoot()` | Unchanged |
     | `parentRun()` | *(removed)* | No equivalent |
-    | `startTime()` | `minStartTime()` | Renamed; defaults to 1 day ago—see warning above |
+    | `startTime()` | `minStartTime()` | Renamed; inclusive lower bound, defaults to 1 day ago—see warning above |
     | `error()` | `hasError()` | Renamed |
     | `id()` | `ids()` | Renamed |
     | `select()` | `selects()` | Field names are now uppercase |
-    | `limit()` | *(removed)* | Use `pageSize()` |
+    | `limit()` | *(removed)* | Use `pageSize()`. Results come newest first (by start time), so a page size of N plus a `break` after N runs keeps "latest N" code working |
     | `order()` | *(removed)* | No equivalent |
     | `executionOrder()` | *(removed)* | No equivalent |
     | `cursor()` | `cursor()` | Unchanged |
-    | *(not available)* | `maxStartTime()` | Upper bound for start time; defaults to now |
+    | *(not available)* | `maxStartTime()` | Exclusive upper bound for start time; defaults to now (max 401-day span from `minStartTime()`) |
     | *(not available)* | `pageSize()` | Per-request result count (default 100, max 1000) |
     | *(not available)* | `referenceDatasetId()` | Alternative to `projectIds()` |
   </Tab>
   <Tab title="Go">
     <Warning>
     `MinStartTime` defaults to **1 day ago** when omitted. `Query()` with no `StartTime` returned all historical runs; `QueryV2()` without `MinStartTime` silently scopes the query to the last 24 hours. Pass an explicit `MinStartTime` if you need a wider window.
+
+    One query can span at most 401 days (`MaxStartTime` minus `MinStartTime`); wider ranges return HTTP 400. `MinStartTime` is inclusive and `MaxStartTime` is exclusive. For longer histories, split the range into adjacent windows and pass each window's `MaxStartTime` as the next window's `MinStartTime`.
     </Warning>
 
     | Before (`RunQueryParams`) | After (`RunQueryV2Params`) | Notes |
     |---|---|---|
     | `Session` | `ProjectIDs` | Renamed; now takes explicit project UUIDs |
-    | `RunType` | `RunType` | Values must now be uppercase: `RunQueryV2ParamsRunTypeLLM`, `RunQueryV2ParamsRunTypeChain`, etc. |
+    | `RunType` | `RunType` | Use `RunType` constants such as `RunTypeLlm` |
     | `Trace` | `TraceID` | Renamed |
     | `ReferenceExample` | `ReferenceExamples` | Renamed to plural |
     | `Query` | *(removed)* | No equivalent |
@@ -264,15 +272,15 @@ Query runs from a project with optional filtering and field projection. Returns 
     | `TreeFilter` | `TreeFilter` | Unchanged |
     | `IsRoot` | `IsRoot` | Unchanged |
     | `ParentRun` | *(removed)* | No equivalent |
-    | `StartTime` | `MinStartTime` | Renamed; defaults to 1 day ago—see warning above |
+    | `StartTime` | `MinStartTime` | Renamed; inclusive lower bound, defaults to 1 day ago—see warning above |
     | `Error` | `HasError` | Renamed |
     | `ID` | `IDs` | Renamed |
     | `Select` | `Selects` | Field name constants are now uppercase (e.g., `RunQueryV2ParamsSelectName`) |
-    | `Limit` | *(removed)* | Use `PageSize` |
+    | `Limit` | *(removed)* | Use `PageSize`. Results come newest first (by start time), so a page size of N plus a `break` after N runs keeps "latest N" code working |
     | `Order` | *(removed)* | No equivalent |
     | `ExecutionOrder` | *(removed)* | No equivalent |
     | `Cursor` | `Cursor` | Unchanged |
-    | *(not available)* | `MaxStartTime` | Upper bound for start time; defaults to now |
+    | *(not available)* | `MaxStartTime` | Exclusive upper bound for start time; defaults to now (max 401-day span from `MinStartTime`) |
     | *(not available)* | `PageSize` | Per-request result count (default 100, max 1000) |
     | *(not available)* | `ReferenceDatasetID` | Alternative to `ProjectIDs` |
   </Tab>
@@ -280,26 +288,28 @@ Query runs from a project with optional filtering and field projection. Returns 
 
     <Warning>
     `min_start_time` defaults to **1 day ago** when omitted. `POST /api/v1/runs/query` with no `start_time` returned all historical runs; `POST /api/v2/runs/query` without `min_start_time` silently scopes the query to the last 24 hours. Pass an explicit `min_start_time` if you need a wider window.
+
+    One query can span at most 401 days (`max_start_time` minus `min_start_time`); wider ranges return HTTP 400. `min_start_time` is inclusive and `max_start_time` is exclusive. For longer histories, split the range into adjacent windows and pass each window's `max_start_time` as the next window's `min_start_time`.
     </Warning>
 
     | Before (v1 `POST /api/v1/runs/query` body field) | After (v2 `POST /api/v2/runs/query` body field) | Notes |
     |---|---|---|
     | `session` | `project_ids` | Renamed; both take an array of project UUIDs. `project_ids` is mutually exclusive with `reference_dataset_id` |
-    | `run_type` | `run_type` | Values must now be uppercase: `"LLM"`, `"CHAIN"`, `"TOOL"`, `"RETRIEVER"`, `"EMBEDDING"`, `"PROMPT"`, `"PARSER"` |
+    | `run_type` | `run_type` | The filter is case-insensitive, so `"llm"` and `"LLM"` match the same runs |
     | `trace` | `trace_id` | Renamed |
     | `reference_example` | `reference_examples` | Renamed to plural; now takes an array of UUIDs |
     | `query` | *(removed)* | No equivalent |
-    | `filter` | `filter` | Syntax unchanged |
+    | `filter` | `filter` | V2 syntax supported on SmithDB-backed deployments |
     | `trace_filter` | `trace_filter` | Unchanged |
     | `tree_filter` | `tree_filter` | Unchanged |
     | `is_root` | `is_root` | Unchanged |
     | `parent_run` | *(removed)* | No equivalent |
-    | `start_time` | `min_start_time` | Renamed; defaults to 1 day ago—see warning above |
+    | `start_time` | `min_start_time` | Renamed; inclusive lower bound, defaults to 1 day ago—see warning above |
     | `error` | `has_error` | Renamed |
     | `id` | `ids` | Renamed to plural |
     | `select` | `selects` | Field names are now uppercase (`"NAME"`, `"STATUS"`, etc.) |
-    | `limit` | *(removed)* | Use `page_size` for per-request batch size |
-    | *(not available)* | `max_start_time` | Upper bound for `start_time`; defaults to now |
+    | `limit` | *(removed)* | Use `page_size` for per-request batch size. Results come newest first (by start time), so a page size of N plus a `break` after N runs keeps "latest N" code working |
+    | *(not available)* | `max_start_time` | Exclusive upper bound for `start_time`; defaults to now (max 401-day span from `min_start_time`) |
     | *(not available)* | `page_size` | Per-request result count (default 100, max 1000) |
     | *(not available)* | `reference_dataset_id` | Alternative to `project_ids`; mutually exclusive |
     | *(not available)* | `cursor` | Pass `next_cursor` from previous response to fetch next page |
@@ -307,6 +317,16 @@ Query runs from a project with optional filtering and field projection. Returns 
 </Tabs>
 
 #### Response fields
+
+Select `RUN_TYPE` to include `run_type` in the response. The API returns the stored casing, typically lowercase. Although the OpenAPI schema lists uppercase `RunType` values, do not use that enum to validate response casing.
+
+<Warning>
+Token and cost fields no longer include child-run usage. In v1, each parent run, including the root run, carried the summed usage of the LLM runs beneath it. In v2, these fields report only the run's own usage. A root or chain run that made no model call of its own returns them empty (`None`, `null`, or omitted from the JSON), not the trace total.
+
+To read a trace's total tokens and cost, use [Traces: query](/langsmith/smithdb-sdk-migration-traces) and read `total_tokens` and `total_cost` from `trace_aggregates`. `trace_aggregates` has no prompt or completion split.
+
+To keep summed values on each run, including the prompt and completion split, set `include_subtree_usage` to `true`. The token and cost fields you select on root and intermediate runs then include the usage of their descendant runs, even descendants that your filter or time range excludes. The option is `include_subtree_usage` in Python, TypeScript, and the REST API, `IncludeSubtreeUsage` in Go, and `includeSubtreeUsage()` in Java. It requires Python `langsmith>=0.14.14`, TypeScript `langsmith` 0.11.3 or later, Go `langsmith-go` v0.29.2 or later, or Java `langsmith-java` 0.1.0-beta.28 or later. Self-hosted v0.18 and later support it.
+</Warning>
 
 <Tabs>
   <Tab title="Python">
@@ -316,7 +336,7 @@ Query runs from a project with optional filtering and field projection. Returns 
     |---|---|---|
     | `run.id` | `run.id` | Unchanged; returned by default when `selects` is omitted |
     | `run.name` | `run.name` | Unchanged |
-    | `run.run_type` | `run.run_type` | Values are now uppercase Literals: `"LLM"`, `"CHAIN"`, etc. |
+    | `run.run_type` | `run.run_type` | The API returns the stored casing, for example `"llm"` or `"chain"` |
     | `run.status` | `run.status` | Values: `"SUCCESS"`, `"ERROR"`, `"PENDING"` |
     | `run.start_time` | `run.start_time` | Unchanged |
     | `run.end_time` | `run.end_time` | Unchanged |
@@ -336,12 +356,12 @@ Query runs from a project with optional filtering and field projection. Returns 
     | `run.feedback_stats` | `run.feedback_stats` | Unchanged |
     | `run.app_path` | `run.app_path` | Unchanged |
     | `run.attachments` | `run.attachments` | v2 returns pre-signed download URLs instead of raw bytes |
-    | `run.total_tokens` | `run.total_tokens` | Unchanged |
-    | `run.prompt_tokens` | `run.prompt_tokens` | Unchanged |
-    | `run.completion_tokens` | `run.completion_tokens` | Unchanged |
-    | `run.total_cost` | `run.total_cost` | Unchanged |
-    | `run.prompt_cost` | `run.prompt_cost` | Unchanged |
-    | `run.completion_cost` | `run.completion_cost` | Unchanged |
+    | `run.total_tokens` | `run.total_tokens` | Own usage only; no longer summed from child runs |
+    | `run.prompt_tokens` | `run.prompt_tokens` | Own usage only; no longer summed from child runs |
+    | `run.completion_tokens` | `run.completion_tokens` | Own usage only; no longer summed from child runs |
+    | `run.total_cost` | `run.total_cost` | Own usage only; no longer summed from child runs |
+    | `run.prompt_cost` | `run.prompt_cost` | Own usage only; no longer summed from child runs |
+    | `run.completion_cost` | `run.completion_cost` | Own usage only; no longer summed from child runs |
     | `run.first_token_time` | `run.first_token_time` | Unchanged |
     | `run.latency` (property) | `run.latency_seconds` | Renamed; was a computed `timedelta` property, now a native `float` field |
     | `run.in_dataset` | `run.is_in_dataset` | Renamed |
@@ -369,7 +389,7 @@ Query runs from a project with optional filtering and field projection. Returns 
     |---|---|---|
     | `run.id` | `run.id` | Unchanged |
     | `run.name` | `run.name` | Unchanged |
-    | `run.runType` | `run.run_type` | Renamed to `snake_case`; values are now uppercase: `"LLM"`, `"CHAIN"`, etc. |
+    | `run.runType` | `run.run_type` | Renamed to `snake_case`. The API returns the stored casing, for example `"llm"` or `"chain"` |
     | `run.status` | `run.status` | Values: `"SUCCESS"`, `"ERROR"`, `"PENDING"` |
     | `run.startTime` | `run.start_time` | Renamed to `snake_case` |
     | `run.endTime` | `run.end_time` | Renamed to `snake_case` |
@@ -389,12 +409,12 @@ Query runs from a project with optional filtering and field projection. Returns 
     | `run.feedbackStats` | `run.feedback_stats` | Renamed to `snake_case` |
     | `run.appPath` | `run.app_path` | Renamed to `snake_case` |
     | `run.attachments` | `run.attachments` | v2 returns pre-signed download URLs instead of raw bytes |
-    | `run.totalTokens` | `run.total_tokens` | Renamed to `snake_case` |
-    | `run.promptTokens` | `run.prompt_tokens` | Renamed to `snake_case` |
-    | `run.completionTokens` | `run.completion_tokens` | Renamed to `snake_case` |
-    | `run.totalCost` | `run.total_cost` | Renamed to `snake_case` |
-    | `run.promptCost` | `run.prompt_cost` | Renamed to `snake_case` |
-    | `run.completionCost` | `run.completion_cost` | Renamed to `snake_case` |
+    | `run.totalTokens` | `run.total_tokens` | Renamed to `snake_case`; own usage only; no longer summed from child runs |
+    | `run.promptTokens` | `run.prompt_tokens` | Renamed to `snake_case`; own usage only; no longer summed from child runs |
+    | `run.completionTokens` | `run.completion_tokens` | Renamed to `snake_case`; own usage only; no longer summed from child runs |
+    | `run.totalCost` | `run.total_cost` | Renamed to `snake_case`; own usage only; no longer summed from child runs |
+    | `run.promptCost` | `run.prompt_cost` | Renamed to `snake_case`; own usage only; no longer summed from child runs |
+    | `run.completionCost` | `run.completion_cost` | Renamed to `snake_case`; own usage only; no longer summed from child runs |
     | `run.firstTokenTime` | `run.first_token_time` | Renamed to `snake_case` |
     | `run.latency` | `run.latency_seconds` | Renamed; was a computed property, now a native `number` field (seconds) |
     | `run.inDataset` | `run.is_in_dataset` | Renamed |
@@ -423,7 +443,7 @@ Query runs from a project with optional filtering and field projection. Returns 
     |---|---|---|
     | `run.id()` | `run.id()` | Unchanged |
     | `run.name()` | `run.name()` | Unchanged |
-    | `run.runType()` | `run.runType()` | Values are now uppercase: `"LLM"`, `"CHAIN"`, etc. |
+    | `run.runType()` | `run.runType()` | The API returns the stored casing, for example `"llm"` or `"chain"` |
     | `run.status()` | `run.status()` | Values: `"SUCCESS"`, `"ERROR"`, `"PENDING"` |
     | `run.startTime()` | `run.startTime()` | Unchanged |
     | `run.endTime()` | `run.endTime()` | Unchanged |
@@ -444,12 +464,12 @@ Query runs from a project with optional filtering and field projection. Returns 
     | `run.sessionId()` | `run.projectId()` | Renamed; `sessionId()` returned the project UUID |
     | `run.appPath()` | `run.appPath()` | Unchanged |
     | `run.firstTokenTime()` | `run.firstTokenTime()` | Unchanged |
-    | `run.totalTokens()` | `run.totalTokens()` | Unchanged |
-    | `run.promptTokens()` | `run.promptTokens()` | Unchanged |
-    | `run.completionTokens()` | `run.completionTokens()` | Unchanged |
-    | `run.totalCost()` | `run.totalCost()` | Return type changed from `Optional<String>` to `Optional<Double>` |
-    | `run.promptCost()` | `run.promptCost()` | Return type changed from `Optional<String>` to `Optional<Double>` |
-    | `run.completionCost()` | `run.completionCost()` | Return type changed from `Optional<String>` to `Optional<Double>` |
+    | `run.totalTokens()` | `run.totalTokens()` | Own usage only; no longer summed from child runs |
+    | `run.promptTokens()` | `run.promptTokens()` | Own usage only; no longer summed from child runs |
+    | `run.completionTokens()` | `run.completionTokens()` | Own usage only; no longer summed from child runs |
+    | `run.totalCost()` | `run.totalCost()` | Return type changed from `Optional<String>` to `Optional<Double>`; own usage only; no longer summed from child runs |
+    | `run.promptCost()` | `run.promptCost()` | Return type changed from `Optional<String>` to `Optional<Double>`; own usage only; no longer summed from child runs |
+    | `run.completionCost()` | `run.completionCost()` | Return type changed from `Optional<String>` to `Optional<Double>`; own usage only; no longer summed from child runs |
     | `run.promptTokenDetails()` | `run.promptTokenDetails()` | Unchanged |
     | `run.completionTokenDetails()` | `run.completionTokenDetails()` | Unchanged |
     | `run.promptCostDetails()` | `run.promptCostDetails()` | Unchanged |
@@ -488,7 +508,7 @@ Query runs from a project with optional filtering and field projection. Returns 
     |---|---|---|
     | `run.ID` | `run.ID` | Unchanged |
     | `run.Name` | `run.Name` | Unchanged |
-    | `run.RunType` | `run.RunType` | Values changed to uppercase: `"LLM"`, `"CHAIN"`, etc. |
+    | `run.RunType` | `run.RunType` | The API returns the stored casing, for example `"llm"` or `"chain"` |
     | `run.Status` | `run.Status` | Values: `"SUCCESS"`, `"ERROR"`, `"PENDING"` |
     | `run.TraceID` | `run.TraceID` | Unchanged |
     | `run.DottedOrder` | `run.DottedOrder` | Unchanged |
@@ -506,16 +526,16 @@ Query runs from a project with optional filtering and field projection. Returns 
     | `run.OutputsPreview` | `run.OutputsPreview` | Unchanged |
     | `run.ParentRunIDs` | `run.ParentRunIDs` | Unchanged |
     | `run.PriceModelID` | `run.PriceModelID` | Unchanged |
-    | `run.PromptCost` | `run.PromptCost` | Unchanged |
+    | `run.PromptCost` | `run.PromptCost` | Own usage only; no longer summed from child runs |
     | `run.PromptCostDetails` | `run.PromptCostDetails.Raw` | Field now wraps the map; access `.Raw` to get `map[string]float64` (was `map[string]string`) |
     | `run.PromptTokenDetails` | `run.PromptTokenDetails.Raw` | Field now wraps the map; access `.Raw` to get `map[string]int64` (element type unchanged) |
-    | `run.PromptTokens` | `run.PromptTokens` | Unchanged |
-    | `run.CompletionCost` | `run.CompletionCost` | Unchanged |
+    | `run.PromptTokens` | `run.PromptTokens` | Own usage only; no longer summed from child runs |
+    | `run.CompletionCost` | `run.CompletionCost` | Own usage only; no longer summed from child runs |
     | `run.CompletionCostDetails` | `run.CompletionCostDetails.Raw` | Field now wraps the map; access `.Raw` to get `map[string]float64` (was `map[string]string`) |
     | `run.CompletionTokenDetails` | `run.CompletionTokenDetails.Raw` | Field now wraps the map; access `.Raw` to get `map[string]int64` (element type unchanged) |
-    | `run.CompletionTokens` | `run.CompletionTokens` | Unchanged |
-    | `run.TotalCost` | `run.TotalCost` | Unchanged |
-    | `run.TotalTokens` | `run.TotalTokens` | Unchanged |
+    | `run.CompletionTokens` | `run.CompletionTokens` | Own usage only; no longer summed from child runs |
+    | `run.TotalCost` | `run.TotalCost` | Own usage only; no longer summed from child runs |
+    | `run.TotalTokens` | `run.TotalTokens` | Own usage only; no longer summed from child runs |
     | `run.ReferenceDatasetID` | `run.ReferenceDatasetID` | Unchanged |
     | `run.ReferenceExampleID` | `run.ReferenceExampleID` | Unchanged |
     | `run.Tags` | `run.Tags` | Unchanged |
@@ -559,7 +579,7 @@ Query runs from a project with optional filtering and field projection. Returns 
     |---|---|---|
     | `id` | `id` | Unchanged |
     | `name` | `name` | Unchanged |
-    | `run_type` | `run_type` | Values changed to uppercase: `"LLM"`, `"CHAIN"`, etc. |
+    | `run_type` | `run_type` | The API returns the stored casing, for example `"llm"` or `"chain"` |
     | `status` | `status` | Values: `"SUCCESS"`, `"ERROR"`, `"PENDING"` |
     | `trace_id` | `trace_id` | Unchanged |
     | `dotted_order` | `dotted_order` | Unchanged |
@@ -577,16 +597,16 @@ Query runs from a project with optional filtering and field projection. Returns 
     | `outputs_preview` | `outputs_preview` | Unchanged |
     | `parent_run_ids` | `parent_run_ids` | Unchanged |
     | `price_model_id` | `price_model_id` | Unchanged |
-    | `prompt_cost` | `prompt_cost` | Unchanged |
+    | `prompt_cost` | `prompt_cost` | Own usage only; no longer summed from child runs |
     | `prompt_cost_details` | `prompt_cost_details.raw` | Field now wraps the object; read `.raw` for the same `{category: cost}` mapping, now with numeric values (was strings) |
     | `prompt_token_details` | `prompt_token_details.raw` | Field now wraps the object; read `.raw` for the same `{category: count}` mapping (values unchanged) |
-    | `prompt_tokens` | `prompt_tokens` | Unchanged |
-    | `completion_cost` | `completion_cost` | Unchanged |
+    | `prompt_tokens` | `prompt_tokens` | Own usage only; no longer summed from child runs |
+    | `completion_cost` | `completion_cost` | Own usage only; no longer summed from child runs |
     | `completion_cost_details` | `completion_cost_details.raw` | Field now wraps the object; read `.raw` for the same `{category: cost}` mapping, now with numeric values (was strings) |
     | `completion_token_details` | `completion_token_details.raw` | Field now wraps the object; read `.raw` for the same `{category: count}` mapping (values unchanged) |
-    | `completion_tokens` | `completion_tokens` | Unchanged |
-    | `total_cost` | `total_cost` | Unchanged |
-    | `total_tokens` | `total_tokens` | Unchanged |
+    | `completion_tokens` | `completion_tokens` | Own usage only; no longer summed from child runs |
+    | `total_cost` | `total_cost` | Own usage only; no longer summed from child runs |
+    | `total_tokens` | `total_tokens` | Own usage only; no longer summed from child runs |
     | `reference_dataset_id` | `reference_dataset_id` | Unchanged |
     | `reference_example_id` | `reference_example_id` | Unchanged |
     | `tags` | `tags` | Unchanged |
@@ -631,27 +651,27 @@ The SmithDB-backed method has a dedicated, higher rate limit than the method it 
   <Tab title="Python">
     | | Before (`client.list_runs()`) | After (`client.runs.query()`) |
     |--------|--------|-------|
-    | Limit | 15 requests per 10 seconds | 300 requests per 10 seconds |
+    | Limit | 10 requests per 10 seconds | 300 requests per 10 seconds |
   </Tab>
   <Tab title="TypeScript">
     | | Before (`client.listRuns()`) | After (`client.runs.query()`) |
     |--------|--------|-------|
-    | Limit | 15 requests per 10 seconds | 300 requests per 10 seconds |
+    | Limit | 10 requests per 10 seconds | 300 requests per 10 seconds |
   </Tab>
   <Tab title="Java">
     | | Before (`client.runs().query()`) | After (`client.runs().queryV2()`) |
     |--------|--------|-------|
-    | Limit | 15 requests per 10 seconds | 300 requests per 10 seconds |
+    | Limit | 10 requests per 10 seconds | 300 requests per 10 seconds |
   </Tab>
   <Tab title="Go">
     | | Before (`client.Runs.Query()`) | After (`client.Runs.QueryV2()`) |
     |--------|--------|-------|
-    | Limit | 15 requests per 10 seconds | 300 requests per 10 seconds |
+    | Limit | 10 requests per 10 seconds | 300 requests per 10 seconds |
   </Tab>
   <Tab title="cURL">
     | | Before (`POST /api/v1/runs/query`) | After (`POST /api/v2/runs/query`) |
     |--------|--------|-------|
-    | Limit | 15 requests per 10 seconds | 300 requests per 10 seconds |
+    | Limit | 10 requests per 10 seconds | 300 requests per 10 seconds |
   </Tab>
 </Tabs>
 
@@ -717,7 +737,7 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="cURL">
-    `POST /api/v2/runs/query` does not accept a project name directly. Resolve the project UUID with a `GET /api/v1/sessions` request first, then pass it as a string in `project_ids`.
+    `POST /api/v2/runs/query` does not accept a project name directly. Resolve the project UUID with a `GET /api/v1/sessions` request first, then pass it as a string in `project_ids`. For an agent environment, an experiment, or the evaluators, [resolve it](/langsmith/resolve-an-agent), which is in beta, to get the project UUID.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -805,7 +825,7 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
 <Tabs>
   <Tab title="Python">
-    `start_time` is renamed to `min_start_time`, and `run_type` values are now uppercase (`"llm"` → `"LLM"`).
+    `start_time` is renamed to `min_start_time`, and the example uses the uppercase SDK value `"LLM"` for the `run_type` filter.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -818,7 +838,7 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="TypeScript">
-    `startTime` (camelCase) becomes `min_start_time` (snake_case, matching the v2 request body), and `runType` values are now uppercase (`"llm"` → `"LLM"`).
+    `startTime` (camelCase) becomes `min_start_time` (snake_case, matching the v2 request body), and the example uses the uppercase SDK value `"LLM"` for the `run_type` filter.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -857,7 +877,7 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="cURL">
-    `start_time` is renamed to `min_start_time`, and `run_type` values are now uppercase (`"llm"` → `"LLM"`).
+    `start_time` is renamed to `min_start_time`. The `run_type` filter accepts either `"llm"` or `"LLM"`.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -941,7 +961,7 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
   </Tab>
 </Tabs>
 
-<Note>To enumerate traces specifically, use `traces.query` instead of `is_root=True`. See [Traces: query](/langsmith/smithdb-sdk-migration-traces): it also exposes trace-wide `total_tokens`/`total_cost` via `trace_aggregates`.</Note>
+<Warning>To list traces, use `traces.query` instead of `is_root=True`. Root runs from `runs.query` do not carry trace-wide token or cost totals: their token and cost fields cover only the root run's own usage, and are empty when the root made no model call. `traces.query` returns trace-wide `total_tokens` and `total_cost` under `trace_aggregates`. See [Traces: query](/langsmith/smithdb-sdk-migration-traces).</Warning>
 
 #### Fetch runs by ID list
 
@@ -1069,7 +1089,7 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="cURL">
-    The v1 API returns all matching runs in one response with no cursor. The v2 API paginates—pass the `cursor` from a response's `next_cursor` field to fetch the next page.
+    The v1 API is also cursor-paginated: pass the `cursors.next` value from a response as `cursor` in the next request body, and read runs from the `runs` array. The v2 API paginates the same way, with these differences: runs are in `items`, and the next-page token is the top-level `next_cursor` field.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -1155,10 +1175,10 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
 #### Filter by metadata
 
+Use `metadata.user_id:*` to check for the key or `metadata.user_id:u_123` to match a specific value.
+
 <Tabs>
   <Tab title="Python">
-    The `filter` string syntax is unchanged: `eq(metadata_key, ...)` checks for key presence, combined with `eq(metadata_value, ...)` to match a specific value.
-
 <Tabs sync={false}>
   <Tab title="Before">
     <SmithdbRunsQueryFilterMetadataBeforePy />
@@ -1170,8 +1190,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="TypeScript">
-    The `filter` string syntax is unchanged: `eq(metadata_key, ...)` checks for key presence, combined with `eq(metadata_value, ...)` to match a specific value.
-
 <Tabs sync={false}>
   <Tab title="Before">
     <SmithdbRunsQueryFilterMetadataBeforeJs />
@@ -1183,8 +1201,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="Java">
-    The `.filter(...)` string syntax is unchanged: `eq(metadata_key, ...)` checks for key presence, combined with `eq(metadata_value, ...)` to match a specific value.
-
 <Tabs sync={false}>
   <Tab title="Before">
     <SmithdbRunsQueryFilterMetadataBeforeKt />
@@ -1196,8 +1212,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="Go">
-    The `Filter` string syntax is unchanged: `eq(metadata_key, ...)` checks for key presence, combined with `eq(metadata_value, ...)` to match a specific value.
-
 <Tabs sync={false}>
   <Tab title="Before">
     <SmithdbRunsQueryFilterMetadataBeforeGo />
@@ -1209,8 +1223,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="cURL">
-    The `filter` string syntax is unchanged: `eq(metadata_key, ...)` checks for key presence, combined with `eq(metadata_value, ...)` to match a specific value.
-
 <Tabs sync={false}>
   <Tab title="Before">
     <SmithdbRunsQueryFilterMetadataBeforeSh />
@@ -1225,9 +1237,10 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
 #### Complex boolean filters
 
+Use `AND`, `OR`, and parentheses to combine v2 conditions. An `OR` group can mix run and feedback fields, as in `feedback.correctness:* OR run_type:retriever`.
+
 <Tabs>
   <Tab title="Python">
-    Nested `and()` / `or()` filter expressions are unchanged.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -1240,7 +1253,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="TypeScript">
-    Nested `and()` / `or()` filter expressions are unchanged.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -1253,7 +1265,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="Java">
-    Nested `and()` / `or()` filter expressions are unchanged.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -1266,7 +1277,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="Go">
-    Nested `and()` / `or()` filter expressions are unchanged.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -1279,7 +1289,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="cURL">
-    Nested `and()` / `or()` filter expressions are unchanged.
 
 <Tabs sync={false}>
   <Tab title="Before">
@@ -1295,10 +1304,10 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
 #### Scoped filters: filter, trace_filter, tree_filter
 
+Use `filter` to match an individual run, `trace_filter` to match the root run, and `tree_filter` to match any run in the trace.
+
 <Tabs>
   <Tab title="Python">
-    `filter`, `trace_filter`, and `tree_filter` are unchanged. `filter` applies to the matched run, `trace_filter` to the root of its trace, and `tree_filter` to other runs in the trace tree (siblings and children).
-
 <Tabs sync={false}>
   <Tab title="Before">
     <SmithdbRunsQueryScopedFiltersBeforePy />
@@ -1310,8 +1319,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="TypeScript">
-    `filter`, `trace_filter`, and `tree_filter` are unchanged. `filter` applies to the matched run, `trace_filter` to the root of its trace, and `tree_filter` to other runs in the trace tree (siblings and children).
-
 <Tabs sync={false}>
   <Tab title="Before">
     <SmithdbRunsQueryScopedFiltersBeforeJs />
@@ -1323,8 +1330,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="Java">
-    `.filter()`, `.traceFilter()`, and `.treeFilter()` are unchanged. `filter` applies to the matched run, `traceFilter` to the root of its trace, and `treeFilter` to other runs in the trace tree (siblings and children).
-
 <Tabs sync={false}>
   <Tab title="Before">
     <SmithdbRunsQueryScopedFiltersBeforeKt />
@@ -1336,8 +1341,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="Go">
-    `Filter`, `TraceFilter`, and `TreeFilter` are unchanged. `Filter` applies to the matched run, `TraceFilter` to the root of its trace, and `TreeFilter` to other runs in the trace tree (siblings and children).
-
 <Tabs sync={false}>
   <Tab title="Before">
     <SmithdbRunsQueryScopedFiltersBeforeGo />
@@ -1349,8 +1352,6 @@ Requests that exceed a limit return `429 Too Many Requests`. For general rate li
 
   </Tab>
   <Tab title="cURL">
-    `filter`, `trace_filter`, and `tree_filter` are unchanged. `filter` applies to the matched run, `trace_filter` to the root of its trace, and `tree_filter` to other runs in the trace tree (siblings and children).
-
 <Tabs sync={false}>
   <Tab title="Before">
     <SmithdbRunsQueryScopedFiltersBeforeSh />

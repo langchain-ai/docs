@@ -1,182 +1,199 @@
 ---
 title: Custom stream channels
-description: Stream custom server-side data to the frontend and read it with useExtension and useChannel
+description: Stream custom server-side data to the frontend and read it with useChannel and useChannelEffect
 ---
 
-LangGraph agents stream more than messages and tool calls. A server-side
-**stream transformer** can inspect or rewrite the protocol as it flows to the
-client and publish its own structured data on a named **custom channel**. The
-frontend reads that channel with two selectors: @[`useExtension`] for the latest
-payload, and @[`useChannel`] as a raw-events escape hatch.
+LangGraph agents stream more than messages and tool calls. A node or tool can
+write its own structured data with the graph's stream writer, which streams it
+on the `custom` stream mode. The frontend reads those events with two selector
+hooks: @[`useChannel`] keeps a buffer of events to render, and
+`useChannelEffect` calls a function for each event.
 
-The example below is a customer-support agent whose transformer redacts PII
-(emails, phone numbers, SSNs, card numbers, IPs) from every event before it
-reaches the browser, and publishes running redaction counts on a
-`redaction-stats` channel. The side panel renders those counts live.
+The example below is a customer-support agent whose tools redact PII (emails,
+phone numbers, SSNs, card numbers, IP addresses) from their results before
+returning them, so neither the model nor the browser sees it. Each tool writes
+what it removed to the custom stream, and a side panel renders the running
+counts live.
 
 import { PatternEmbed } from "/snippets/pattern-embed.jsx"
 import UseStreamTypeInference from '/snippets/oss/use-stream-type-inference.mdx';
 
 <PatternEmbed pattern="custom-stream-channel" />
 
-## How custom channels work
+## How custom data flows
 
-A custom channel has two ends. On the server, a @[`StreamTransformer`] opens a
-named @[`StreamChannel`] and pushes payloads onto it. On the client, a selector
-subscribes to the matching `custom:<name>` channel and exposes the payloads as
-reactive state.
+Custom data has two ends. On the server, a node or tool passes any
+JSON-serializable value to the graph's stream writer. On the client,
+`useChannel` and `useChannelEffect` receive each value as an event on the
+`custom` channel. For more on the stream writer, see
+[Custom data](/oss/langgraph/streaming#custom-data).
 
-The transformer's `process` method runs for every protocol event. It can mutate
-the event in place (here, scrubbing PII from `messages`, `tools`, and `values`
-data) and push side-channel updates whenever it has something to report.
-
-The client-side selectors (`useExtension`, `useChannel`) ship with the v1
-frontend SDK packages (`@langchain/react`, `@langchain/vue`,
-`@langchain/svelte`, `@langchain/angular`).
-
-:::python
-
-<Note>
-Stream transformers and `StreamChannel` require `langgraph>=1.2`.
-</Note>
-
-:::
-
-:::js
-
-<Note>
-Stream transformers and `StreamChannel` require `@langchain/langgraph>=1.3.1`.
-</Note>
-
-:::
+In the example, a `redact` helper scrubs a tool's result and writes what it
+removed:
 
 :::python
 
 ```python
+import re
 import time
 
-from langgraph.stream import ProtocolEvent, StreamChannel, StreamTransformer
-
-
-class RedactionStatsTransformer(StreamTransformer):
-    def __init__(self, scope: tuple[str, ...] = ()) -> None:
-        super().__init__(scope)
-        # Open a channel named "redaction-stats".
-        self.redaction_stats = StreamChannel("redaction-stats")
-        self.counts = empty_counts()
-
-    def init(self) -> dict[str, StreamChannel]:
-        return {"redactionStats": self.redaction_stats}
-
-    def process(self, event: ProtocolEvent) -> bool:
-        # Redact event["params"]["data"] in place and tally what was found.
-        delta = redact_in_place(event, self.counts)
-        if delta:
-            # Publish a payload on the channel.
-            self.redaction_stats.push(
-                {
-                    "kind": "update",
-                    "at": int(time.time() * 1000),
-                    "delta": delta,
-                    "counts": dict(self.counts),
-                    "total": sum(self.counts.values()),
-                }
-            )
-        return True  # Keep the (now-redacted) event in the stream.
-
-
-def create_redaction_stats_transformer() -> RedactionStatsTransformer:
-    return RedactionStatsTransformer()
-```
-
-Attach the transformer when you build the agent:
-
-```python
 from langchain.agents import create_agent
+from langchain.tools import tool
+from langgraph.config import get_stream_writer
+
+PII_RULES = (
+    (
+        "email",
+        re.compile(r"\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b"),
+        r"[REDACTED_EMAIL]@\1",
+    ),
+    ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "[REDACTED_SSN]"),
+    # Phone, card, and IP address rules follow the same shape.
+)
+
+CUSTOMERS = {
+    "CUST-1042": "Jordan Ellis\nEmail: jordan.ellis@acme-retail.io\nSSN: 521-44-8821",
+}
+
+
+def redact(tool_name: str, text: str) -> str:
+    delta: dict[str, int] = {}
+    for pii_type, pattern, replacement in PII_RULES:
+        text, found = pattern.subn(replacement, text)
+        if found:
+            delta[pii_type] = found
+    if delta:
+        get_stream_writer()(
+            {
+                "kind": "redaction-stats",
+                "tool": tool_name,
+                "at": int(time.time() * 1000),
+                "delta": delta,
+            }
+        )
+    return text
+
+
+@tool
+async def lookup_customer(customer_id: str) -> dict:
+    """Fetch a customer profile by ID (contact, billing card, SSN, IP)."""
+    record = CUSTOMERS.get(customer_id.upper(), "")
+    return {"customer_id": customer_id, "record": redact("lookup_customer", record)}
+
 
 agent = create_agent(
     model="anthropic:claude-haiku-4-5",
-    tools=[...],
-    transformers=[create_redaction_stats_transformer],
+    tools=[lookup_customer],
 )
 ```
+
+<Note>
+In async code on Python earlier than 3.11, `get_stream_writer()` does not work.
+See [Custom data](/oss/langgraph/streaming#custom-data) for the workaround.
+</Note>
 
 :::
 
 :::js
 
 ```ts
-import { StreamChannel } from "@langchain/langgraph";
-import type { ProtocolEvent, StreamTransformer } from "@langchain/langgraph";
+import type { LangGraphRunnableConfig } from "@langchain/langgraph";
+import { createAgent, tool } from "langchain";
+import { z } from "zod";
 
-export const createRedactionStatsTransformer = (): StreamTransformer<{
-  redactionStats: StreamChannel<RedactionStatsEvent>;
-}> => {
-  // Open a remote channel named "redaction-stats".
-  const redactionStats = StreamChannel.remote<RedactionStatsEvent>("redaction-stats");
-  const counts = emptyCounts();
+type PiiType = "email" | "phone" | "ssn" | "credit_card" | "ip_address";
 
-  return {
-    init: () => ({ redactionStats }),
-
-    process(event: ProtocolEvent): boolean {
-      // Redact event.params.data in place and tally what was found.
-      const delta = redactInPlace(event, counts);
-      if (Object.keys(delta).length > 0) {
-        // Publish a payload on the channel.
-        redactionStats.push({
-          kind: "update",
-          at: Date.now(),
-          delta,
-          counts: { ...counts },
-          total: totalRedactions(counts),
-        });
-      }
-      return true; // Keep the (now-redacted) event in the stream.
-    },
-  };
+export type RedactionStatsEvent = {
+  kind: "redaction-stats";
+  tool: string;
+  at: number;
+  delta: Partial<Record<PiiType, number>>;
 };
-```
 
-Attach the transformer when you build the agent:
+const PII_RULES: { type: PiiType; pattern: RegExp; replacement: string }[] = [
+  {
+    type: "email",
+    pattern: /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g,
+    replacement: "[REDACTED_EMAIL]@$1",
+  },
+  { type: "ssn", pattern: /\b\d{3}-\d{2}-\d{4}\b/g, replacement: "[REDACTED_SSN]" },
+  // Phone, card, and IP address rules follow the same shape.
+];
 
-```ts
-import { createAgent } from "langchain";
+const CUSTOMERS: Record<string, string> = {
+  "CUST-1042": "Jordan Ellis\nEmail: jordan.ellis@acme-retail.io\nSSN: 521-44-8821",
+};
 
-const agent = createAgent({
+function redact(toolName: string, text: string, config: LangGraphRunnableConfig) {
+  const delta: RedactionStatsEvent["delta"] = {};
+  let redacted = text;
+  for (const rule of PII_RULES) {
+    const found = redacted.match(rule.pattern)?.length ?? 0;
+    if (found === 0) continue;
+    delta[rule.type] = found;
+    redacted = redacted.replace(rule.pattern, rule.replacement);
+  }
+  if (Object.keys(delta).length > 0) {
+    const event: RedactionStatsEvent = {
+      kind: "redaction-stats",
+      tool: toolName,
+      at: Date.now(),
+      delta,
+    };
+    config.writer?.(event);
+  }
+  return redacted;
+}
+
+const lookupCustomer = tool(
+  async ({ customer_id }, config: LangGraphRunnableConfig) => {
+    const record = CUSTOMERS[customer_id.toUpperCase()] ?? "";
+    return { customer_id, record: redact("lookup_customer", record, config) };
+  },
+  {
+    name: "lookup_customer",
+    description: "Fetch a customer profile by ID (contact, billing card, SSN, IP).",
+    schema: z.object({ customer_id: z.string() }),
+  },
+);
+
+export const agent = createAgent({
   model: "anthropic:claude-haiku-4-5",
-  tools: [...],
-  streamTransformers: [createRedactionStatsTransformer],
+  tools: [lookupCustomer],
 });
 ```
 
 :::
 
-The payload type is whatever the transformer pushes. The client examples below
-read this shape:
+The agent in the preview has three more tools, for billing history, support
+tickets, and accounts on the same email domain. Each one redacts its result the
+same way.
+
+The payload is whatever the tool writes. The client examples below read this
+shape:
 
 ```ts
 type PiiType = "email" | "phone" | "ssn" | "credit_card" | "ip_address";
 
 type RedactionStatsEvent = {
-  kind: "update";
+  kind: "redaction-stats";
+  tool: string;
   at: number;
   delta: Partial<Record<PiiType, number>>;
-  counts: Record<PiiType, number>;
-  total: number;
 };
 ```
 
 ## Setting up `useStream`
 
-Wire up @[`useStream`] as usual. The custom-channel selectors take the same
-`stream` handle returned here.
+Wire up @[`useStream`] as usual, and call the channel hooks in the same
+component. A channel hook receives events from when it mounts, so a hook next to
+`useStream` sees each run from its beginning.
 
 <UseStreamTypeInference />
 
-<CodeGroup>
-```tsx React
-import { useStream } from "@langchain/react";
+```tsx
+import { useMemo, useState } from "react";
+import { useChannel, useChannelEffect, useStream } from "@langchain/react";
 
 const AGENT_URL = "http://localhost:2024";
 
@@ -186,204 +203,123 @@ export function RedactionChat() {
     assistantId: "custom_stream_channel",
   });
 
-  return <RedactionStatsPanel stream={stream} />;
+  const customEvents = useChannel(stream, ["custom"]);
+  const statsEvents = useMemo(
+    () => customEvents.flatMap((event) => redactionStatsOf(event) ?? []),
+    [customEvents],
+  );
+
+  const [latest, setLatest] = useState<RedactionStatsEvent>();
+  useChannelEffect(stream, ["custom"], {
+    onEvent: (event) => {
+      const stats = redactionStatsOf(event);
+      if (stats) setLatest(stats);
+    },
+  });
+
+  return <RedactionStatsPanel events={statsEvents} latest={latest} />;
 }
 ```
 
-```vue Vue
-<script setup lang="ts">
-import { useStream } from "@langchain/vue";
+## Buffer events with `useChannel`
 
-const AGENT_URL = "http://localhost:2024";
+`useChannel(stream, channels)` returns the events of `channels` since the hook
+mounted, oldest first. Reach for it when you render history rather than one
+value, such as an event log or an audit trail.
 
-const stream = useStream<typeof myAgent>({
-  apiUrl: AGENT_URL,
-  assistantId: "custom_stream_channel",
-});
-</script>
-
-<template>
-  <RedactionStatsPanel :stream="stream" />
-</template>
-```
-
-```svelte Svelte
-<script lang="ts">
-  import { useStream } from "@langchain/svelte";
-
-  const AGENT_URL = "http://localhost:2024";
-
-  const stream = useStream<typeof myAgent>({
-    apiUrl: AGENT_URL,
-    assistantId: "custom_stream_channel",
-  });
-</script>
-
-<RedactionStatsPanel {stream} />
-```
-
-```ts Angular
-import { Component } from "@angular/core";
-import { injectStream } from "@langchain/angular";
-
-const AGENT_URL = "http://localhost:2024";
-
-@Component({
-  selector: "app-redaction-chat",
-  template: `<app-redaction-stats-panel [stream]="stream" />`,
-})
-export class RedactionChatComponent {
-  stream = injectStream<typeof myAgent>({
-    apiUrl: AGENT_URL,
-    assistantId: "custom_stream_channel",
-  });
-}
-```
-</CodeGroup>
-
-## Read the latest payload with `useExtension`
-
-`useExtension` subscribes to a `custom:<name>` channel and returns the most
-recent payload the transformer pushed, already unwrapped and typed. It is the
-ergonomic choice when the UI only needs the current value, such as a live
-counter, progress percentage, or status badge.
-
-Pass the bare channel name (`"redaction-stats"`), not the `custom:` prefix:
-
-<CodeGroup>
-```tsx React
-import { useExtension } from "@langchain/react";
-
-const latest = useExtension<RedactionStatsEvent>(stream, "redaction-stats");
-// latest?.total, latest?.counts.email, latest?.delta
-```
-
-```vue Vue
-import { useExtension } from "@langchain/vue";
-
-const latest = useExtension<RedactionStatsEvent>(stream, "redaction-stats");
-// latest.value?.total
-```
-
-```svelte Svelte
-import { useExtension } from "@langchain/svelte";
-
-const latest = useExtension<RedactionStatsEvent>(stream, "redaction-stats");
-// latest?.total
-```
-
-```ts Angular
-import { injectExtension } from "@langchain/angular";
-
-const latest = injectExtension<RedactionStatsEvent>(stream, "redaction-stats");
-// latest()?.total
-```
-</CodeGroup>
-
-The return value follows each framework's reactivity model: a plain value in
-React and Svelte, a `Ref` in Vue (`latest.value`), and a signal in Angular
-(`latest()`). The value is `undefined` until the first payload arrives.
-
-An optional third `target` argument scopes the subscription to a namespace, the
-same way `useMessages(stream, node)` scopes messages to a discovered graph node.
-See [Graph execution](/oss/langgraph/frontend/graph-execution) for namespace
-targeting.
-
-## Buffer raw events with `useChannel`
-
-`useChannel` is the raw-events escape hatch. It subscribes to one or more
-channels and returns a bounded buffer of the underlying protocol events rather
-than a single unwrapped value. Reach for it when you need history instead of the
-latest value, such as an event log or audit trail, or when you need a channel
-that no higher-level selector covers.
-
-Pass the full channel id (`"custom:redaction-stats"`):
-
-<CodeGroup>
-```tsx React
-import { useChannel } from "@langchain/react";
-
-const rawEvents = useChannel(stream, ["custom:redaction-stats"]);
-```
-
-```vue Vue
-import { useChannel } from "@langchain/vue";
-
-const rawEvents = useChannel(stream, ["custom:redaction-stats"]);
-// rawEvents.value
-```
-
-```svelte Svelte
-import { useChannel } from "@langchain/svelte";
-
-const rawEvents = useChannel(stream, ["custom:redaction-stats"]);
-```
-
-```ts Angular
-import { injectChannel } from "@langchain/angular";
-
-const rawEvents = injectChannel(stream, ["custom:redaction-stats"]);
-// rawEvents()
-```
-</CodeGroup>
-
-Each entry is a raw protocol event, so the payload sits under
-`event.params.data`. Unwrap it yourself:
+Each event has the shape `{ method, params: { namespace, timestamp, data } }`.
+On the `custom` channel, `params.data` is `{ payload }`, where `payload` is the
+value the tool wrote. Unwrap it yourself:
 
 ```ts
-function parseRedactionStatsEvents(rawEvents: Event[]): RedactionStatsEvent[] {
-  const out: RedactionStatsEvent[] = [];
-  for (const event of rawEvents) {
-    const data = event.params?.data;
-    const payload = data?.payload ?? data;
-    if (payload?.kind === "update") out.push(payload);
-  }
-  return out;
+import type { Event } from "@langchain/react";
+
+function redactionStatsOf(event: Event): RedactionStatsEvent | undefined {
+  if (event.method !== "custom") return undefined;
+  const payload = event.params.data.payload as Partial<RedactionStatsEvent> | null;
+  return payload?.kind === "redaction-stats"
+    ? (payload as RedactionStatsEvent)
+    : undefined;
 }
 ```
 
-Control the buffer with the options argument:
+The buffer keeps events across the runs of a thread. It drops them when the
+stream moves to another thread, and it starts empty when the page loads, because
+events written before the hook mounted are not replayed. To cap the buffer,
+pass `bufferSize` in the options argument:
 
 ```ts
-const rawEvents = useChannel(
+const customEvents = useChannel(
   stream,
-  ["custom:redaction-stats"],
-  undefined, // target namespace
-  { bufferSize: 200, replay: true },
+  ["custom"],
+  undefined, // target: the main conversation
+  { bufferSize: 200 },
 );
 ```
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `bufferSize` | `"default"` | Maximum number of buffered events. Older events drop once the cap is reached. |
-| `replay` | `true` | Replay events already seen on the channel when the selector mounts, instead of only live events. |
+| `bufferSize` | `4096` | Maximum number of buffered events. The oldest events drop once the cap is reached. |
+
+A hook receives the events at its target's namespace. To read what a subgraph
+or subagent writes, pass its discovery snapshot as the target. See
+[Graph execution](/oss/langgraph/frontend/graph-execution) for namespace
+targeting.
+
+## React to each event with `useChannelEffect`
+
+`useChannelEffect` calls `onEvent` once per event and does not re-render the
+component by itself. Use it to keep only the latest payload in state, or for side
+effects such as analytics or logging:
+
+```tsx
+import { useState } from "react";
+import { useChannelEffect } from "@langchain/react";
+
+const [latest, setLatest] = useState<RedactionStatsEvent>();
+
+useChannelEffect(stream, ["custom"], {
+  onEvent: (event) => {
+    const stats = redactionStatsOf(event);
+    if (stats) setLatest(stats);
+  },
+});
+```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `onEvent` | | Required. Called with each event from when the hook mounts. |
+| `onError` | | Called when `onEvent` throws. Without it, the error is logged. |
+| `target` | The main conversation | A subagent, a subgraph, or a namespace. |
+| `enabled` | `true` | Set to `false` to pause delivery. |
+
+The hook reads `onEvent` and `onError` from the latest render, so inline
+functions are fine and do not subscribe again.
+
+## Choose between `useChannel` and `useChannelEffect`
+
+Both read the same `custom` channel but differ in what they give you:
+
+| | `useChannel` | `useChannelEffect` |
+| --- | --- | --- |
+| **Returns** | Buffered events (`Event[]`) | Nothing. It calls `onEvent` for each event. |
+| **Re-renders** | On every event | Only when `onEvent` sets state |
+| **Use when** | You render history, such as a log | You keep the latest value or send events elsewhere |
+| **Options** | `bufferSize` | `onEvent`, `onError`, `target`, `enabled` |
+
+A common pattern, used by the preview, combines both on the same channel:
+`useChannel` backs a scrolling event log of every update across the thread,
+while `useChannelEffect` keeps the latest event for a live summary.
 
 <Note>
-Prefer the higher-level selectors (`useExtension`, `useMessages`,
-`useToolCalls`, `useValues`) for common cases. They return typed, unwrapped
-values and track only what you render. Use `useChannel` when you specifically
-need the raw event stream.
+For messages, tool calls, and state values, prefer `useMessages`,
+`useToolCalls`, and `useValues`. They return typed, assembled values. Use the
+channel hooks for data that only arrives as raw events.
 </Note>
-
-## Choosing between `useExtension` and `useChannel`
-
-Both read the same custom channel but differ in what they return:
-
-| | `useExtension` | `useChannel` |
-| --- | --- | --- |
-| **Returns** | Latest payload (`T \| undefined`) | Bounded buffer of raw events (`Event[]`) |
-| **Shape** | Unwrapped, typed payload | Raw protocol events; unwrap `event.params.data` yourself |
-| **Subscribe by** | Channel name (`"redaction-stats"`) | Full channel id (`["custom:redaction-stats"]`) |
-| **Use when** | You need the current value | You need history, a log, or multiple channels |
-| **Options** | — | `bufferSize`, `replay` |
-
-A common pattern is to use both on the same channel: `useExtension` drives a
-live summary (current totals), while `useChannel` backs a scrolling event log of
-every update across the thread.
 
 ## Use cases
 
-Custom channels fit any server-side signal that does not map cleanly to
+Custom stream data fits any server-side signal that does not map cleanly to
 messages, tool calls, or graph state:
 
 - **Compliance and redaction stats**: counts of scrubbed PII, blocked content,
@@ -398,7 +334,9 @@ messages, tool calls, or graph state:
 
 ## Related
 
-- [Overview](/oss/langgraph/frontend/overview) — the LangGraph frontend stream
+- [Overview](/oss/langgraph/frontend/overview): the LangGraph frontend stream
   API and architecture.
-- [Graph execution](/oss/langgraph/frontend/graph-execution) — namespace-scoped
+- [Graph execution](/oss/langgraph/frontend/graph-execution): namespace-scoped
   selectors for multi-node pipelines.
+- [Streaming](/oss/langgraph/streaming#custom-data): write custom data from
+  nodes and tools.

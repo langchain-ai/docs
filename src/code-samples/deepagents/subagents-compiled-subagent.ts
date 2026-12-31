@@ -14,14 +14,15 @@ const internetSearch = tool(
 );
 
 const researchInstructions = "You are a research coordinator.";
-const yourModel = "google_genai:gemini-3.6-flash";
+const yourModel = "google:gemini-4-hydrogen";
 const specializedTools: never[] = [];
 
 // Create a custom agent graph
 const customGraph = createAgent({
   model: yourModel,
   tools: specializedTools,
-  prompt: "You are a specialized agent for data analysis...",
+  systemPrompt: "You are a specialized agent for data analysis...",
+  name: "data-analyzer",
 });
 
 // Use it as a custom subagent
@@ -34,7 +35,7 @@ const customSubagent: CompiledSubAgent = {
 const subagents = [customSubagent];
 
 const agent = createDeepAgent({
-  model: "google_genai:gemini-3.6-flash",
+  model: "google:gemini-4-hydrogen",
   tools: [internetSearch],
   systemPrompt: researchInstructions,
   subagents: subagents,

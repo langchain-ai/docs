@@ -1,8 +1,10 @@
 // :snippet-start: subagent-stream-progress-js
+import { AIMessage } from "@langchain/core/messages";
 import { createDeepAgent } from "deepagents";
 
 const agent = createDeepAgent({
-  model: "openai:gpt-5.5",
+  model: "openai:gpt-6.1-sol",
+  name: "main-agent",
   systemPrompt:
     "You are a project coordinator with no research knowledge. " +
     "For every user request, you must call the task() tool with " +
@@ -19,7 +21,11 @@ const agent = createDeepAgent({
 });
 
 async function streamSubagentProgress() {
-  const stream = await agent.streamEvents(
+  // :remove-start:
+  const agentNames = new Set<string>();
+  // :remove-end:
+  let currentAgent: string | undefined;
+  for await (const [, [message, metadata]] of await agent.stream(
     {
       messages: [
         {
@@ -28,47 +34,35 @@ async function streamSubagentProgress() {
         },
       ],
     },
-    { version: "v3" },
-  );
-
-  const coordinatorMessages: string[] = [];
-  const subagentHandles: { name: string }[] = [];
-
-  await Promise.all([
-    (async () => {
-      for await (const message of stream.messages) {
-        console.log("[coordinator]", await message.text);
-        coordinatorMessages.push(await message.text);
-      }
-    })(),
-    (async () => {
-      for await (const subagent of stream.subagents) {
-        console.log(`[${subagent.name}] started`);
-        subagentHandles.push({ name: subagent.name });
-        for await (const message of subagent.messages) {
-          console.log(`[${subagent.name}]`, await message.text);
-        }
-      }
-    })(),
-  ]);
-
-  return { coordinatorMessages, subagentHandles };
+    { streamMode: "messages", subgraphs: true },
+  )) {
+    if (!AIMessage.isInstance(message) || !message.text) continue;
+    const agentName = metadata.lc_agent_name;
+    if (agentName !== currentAgent) {
+      currentAgent = agentName;
+      process.stdout.write(`\n[${agentName}] `);
+    }
+    process.stdout.write(message.text);
+    // :remove-start:
+    agentNames.add(agentName);
+    // :remove-end:
+  }
+  // :remove-start:
+  return agentNames;
+  // :remove-end:
 }
 // :snippet-end:
 
 // :remove-start:
-const { coordinatorMessages, subagentHandles } = await streamSubagentProgress();
+async function main() {
+  const agentNames = await streamSubagentProgress();
+  if (!agentNames.has("main-agent") || !agentNames.has("research-agent")) {
+    throw new Error(
+      `expected tokens from main-agent and research-agent, got ${[...agentNames].join(", ")}`,
+    );
+  }
+  console.log("\n✓ subagent stream progress sample completed");
+}
 
-if (coordinatorMessages.length === 0) {
-  throw new Error("expected coordinator messages");
-}
-if (subagentHandles.length === 0) {
-  throw new Error(
-    "expected at least one subagent handle; ensure the coordinator delegates via task()",
-  );
-}
-if (subagentHandles[0].name !== "research-agent") {
-  throw new Error(`expected research-agent, got ${subagentHandles[0].name}`);
-}
-console.log("✓ subagent stream progress sample completed");
+await main();
 // :remove-end:

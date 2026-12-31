@@ -1,5 +1,7 @@
 ---
 title: Tools
+description: Define tools that let LangChain agents fetch real-time data, execute code, query external databases, and take actions.
+keywords: ["tool", "tools", "@tool", "tool calling", "custom tools"]
 ---
 
 import ToolReturnValuesPy from '/snippets/code-samples/tool-return-values-py.mdx';
@@ -80,6 +82,66 @@ const searchDatabase = tool(
 <Warning>
     Prefer `snake_case` for tool names (e.g., `web_search` instead of `Web Search`). Some model providers have issues with or reject names containing spaces or special characters with errors. Sticking to alphanumeric characters, underscores, and hyphens helps to improve compatibility across providers.
 </Warning>
+
+### Wrap an existing application
+
+When an agent needs data or actions from an existing web app, wrap that app's service layer as tools. Keep the agent graph independent of the web framework. The graph can run in the same process as the app. Pass plain inputs and outputs through tool functions. Do not pass request objects, ORM models, or framework session state into the graph.
+
+For write tools, enforce permissions in the service using a trusted caller identity from [runtime context](#context), not a model-supplied argument.
+
+:::python
+```python
+from langchain.tools import tool, ToolRuntime
+
+# Existing service used by your API views or handlers
+from myapp.services import create_document
+
+
+@tool("create_document")
+def create_document_tool(
+    title: str,
+    body: str,
+    runtime: ToolRuntime,
+) -> str:
+    """Create a document in the application database.
+
+    Args:
+        title: Document title
+        body: Document body text
+    """
+    # Trusted identity from invoke-time context, not a tool argument
+    actor_id = runtime.context.user_id
+    doc = create_document(title=title, body=body, actor_id=actor_id)
+    return f"Created document {doc.id}"
+```
+:::
+
+:::js
+```ts
+import * as z from "zod"
+import { tool } from "langchain"
+import { createDocument } from "./services.js"
+
+const createDocumentTool = tool(
+  async ({ title, body }, config) => {
+    // Trusted identity from invoke-time context, not a tool argument
+    const actorId = config.context.user_id
+    const doc = await createDocument({ title, body, actorId })
+    return `Created document ${doc.id}`
+  },
+  {
+    name: "create_document",
+    description: "Create a document in the application database.",
+    schema: z.object({
+      title: z.string().describe("Document title"),
+      body: z.string().describe("Document body text"),
+    }),
+  }
+);
+```
+:::
+
+Specialized domains can each expose their own tools. Coordinate them with the [subagents](/oss/langchain/multi-agent/subagents) pattern rather than coupling the graph to a specific web framework.
 
 :::python
 
@@ -190,7 +252,7 @@ Tools can access runtime information through the @[`ToolRuntime`] parameter, whi
 | **Store** | Long-term memory - persistent data that survives across conversations | Save user preferences, maintain knowledge base |
 | **Stream Writer** | Emit real-time updates during tool execution | Show progress for long-running operations |
 | **Execution Info** | Identity and retry information for the current execution (thread ID, run ID, attempt number) | Access thread/run IDs, adjust behavior based on retry state |
-| **Server Info** | Server-specific metadata when running on LangGraph Server (assistant ID, graph ID, authenticated user) | Access assistant ID, graph ID, or authenticated user info |
+| **Server Info** | Server-specific metadata when running on LangSmith Agent Server (assistant ID, graph ID, authenticated user) | Access assistant ID, graph ID, or authenticated user info |
 | **Config** | @[`RunnableConfig`] for the execution | Access callbacks, tags, and metadata |
 | **Tool Call ID** | Unique identifier for the current tool invocation | Correlate tool calls for logs and model invocations |
 
@@ -299,18 +361,18 @@ Include a `ToolMessage` in the update so the model can see the result of the too
 Context provides immutable configuration data that is passed at invocation time. Use it for user IDs, session details, or application-specific settings that shouldn't change during a conversation.
 
 <Note>
-While `thread_id` (passed via `config={"configurable": {"thread_id": ...}}`) scopes the *conversation*: message history and checkpoints, `context` carries *per-run* data your tools and middleware read at invocation time. In production you typically pass both together: a stable `thread_id` per conversation, and a `context` object on every invoke.
+While `thread_id` (passed via `config={"configurable": {"thread_id": ...}}`) scopes the *conversation*: message history and checkpoints, `context` carries *per-run* data your tools and middleware read at invocation time. Persistence requires a [checkpointer](/oss/langchain/short-term-memory). In production you typically pass both a stable `thread_id` per conversation and a `context` object on every invoke.
 </Note>
 
 :::python
-Access context through `runtime.context`. Pass it alongside a `thread_id` so the conversation is persisted across turns:
+Access context through `runtime.context`. Configure a [checkpointer](/oss/langchain/short-term-memory) and pass `context` with a stable `thread_id` so the conversation persists across invocations:
 
 <ToolRuntimeContextThreadPy />
 
 :::
 
 :::js
-Tools can access an agent's runtime context through the `config` parameter. Pass `context` alongside a `thread_id` so the conversation is persisted across turns:
+Tools can access an agent's runtime context through the `config` parameter. Configure a [checkpointer](/oss/langchain/short-term-memory) and pass `context` with a stable `thread_id` so the conversation persists across invocations:
 
 <ToolRuntimeContextThreadJs />
 
@@ -349,7 +411,7 @@ def save_user_info(user_id: str, name: str, age: int, email: str, runtime: ToolR
     store.put(("users",), user_id, {"name": name, "age": age, "email": email})
     return "Successfully saved user info."
 
-model = ChatOpenAI(model="gpt-5.5")
+model = ChatOpenAI(model="gpt-6.1-sol")
 
 store = InMemoryStore()
 agent = create_agent(
@@ -377,6 +439,10 @@ agent.invoke({
 
 :::js
 Access the store through `config.store`. The store uses a namespace/key pattern to organize data:
+
+<Tip>
+    For production deployments, use a persistent store implementation like @[`PostgresStore`], `MongoDBStore`, or `RedisStore` instead of `InMemoryStore`. See the [memory documentation](/oss/langgraph/add-memory) for setup details.
+</Tip>
 
 ```ts expandable
 import * as z from "zod";
@@ -422,7 +488,7 @@ const saveUserInfo = tool(
 );
 
 const agent = createAgent({
-  model: new ChatOpenAI({ model: "gpt-5.5" }),
+  model: new ChatOpenAI({ model: "gpt-6.1-sol" }),
   tools: [getUserInfo, saveUserInfo],
   store,
 });
@@ -564,7 +630,7 @@ Requires `deepagents>=1.9.0` (or `@langchain/langgraph>=1.2.8`).
 
 ### Server info
 
-When your tool runs on LangGraph Server, access the assistant ID, graph ID, and authenticated user via `runtime.server_info`:
+When your tool runs on Agent Server, access the assistant ID, graph ID, and authenticated user via `runtime.server_info`:
 
 :::python
 ```python
@@ -581,7 +647,7 @@ def get_assistant_scoped_data(runtime: ToolRuntime) -> str:
     return "done"
 ```
 
-`server_info` is `None` when the tool is not running on LangGraph Server (e.g., during local development or testing).
+`server_info` is `None` when the tool is not running on Agent Server (e.g., during local development or testing).
 :::
 
 :::js
@@ -608,7 +674,7 @@ const getAssistantScopedData = tool(
 );
 ```
 
-`serverInfo` is `null` when the tool is not running on LangGraph Server.
+`serverInfo` is `null` when the tool is not running on Agent Server.
 :::
 
 :::python
@@ -624,6 +690,31 @@ Requires `deepagents>=1.9.0` (or `@langchain/langgraph>=1.2.8`).
 :::
 
 :::python
+### Config
+
+Access callbacks, tags, and metadata for the current tool execution via `runtime.config`.
+
+For thread ID and run ID, use [`runtime.execution_info`](#execution-info) instead.
+
+```python
+from langchain.tools import tool, ToolRuntime
+
+@tool
+def log_run_tags(runtime: ToolRuntime) -> str:
+    """Log the tags for the current run."""
+    print(runtime.config.get("tags", []))  # [!code highlight]
+    return "Tags logged."
+```
+
+After registering `log_run_tags` with your agent, pass tags in `config` when you invoke it:
+
+```python
+agent.invoke(
+    {"messages": [{"role": "user", "content": "Log the run tags."}]},
+    config={"tags": ["demo"]},
+)
+```
+
 <Accordion title="Migrate from older injection patterns" id="migrate-from-older-injection-patterns">
 
 Older examples used `InjectedState`, `InjectedStore`, `get_runtime()`, or `InjectedToolCallId`. Use @[`ToolRuntime`] instead for one explicit interface to state, context, store, and execution metadata.
@@ -930,7 +1021,7 @@ There are two approaches depending on whether tools are known ahead of time:
             return handler(request)
 
         agent = create_agent(
-            model="gpt-5.5",
+            model="gpt-6.1-sol",
             tools=[public_search, private_search, advanced_search],
             middleware=[state_based_tools]
         )
@@ -1018,7 +1109,7 @@ There are two approaches depending on whether tools are known ahead of time:
             return handler(request)
 
         agent = create_agent(
-            model="gpt-5.5",
+            model="gpt-6.1-sol",
             tools=[search_tool, analysis_tool, export_tool],
             middleware=[store_based_tools],
             context_schema=Context,
@@ -1087,11 +1178,18 @@ There are two approaches depending on whether tools are known ahead of time:
 
         :::python
 
+        `user_role` is a field on your `Context` dataclass, not a built-in LangChain field.
+
+        <Note>
+        `ModelRequest[Context]` requires `langchain>=1.2.9`.
+        </Note>
+
         ```python
+        from collections.abc import Callable
         from dataclasses import dataclass
+
         from langchain.agents import create_agent
-        from langchain.agents.middleware import wrap_model_call, ModelRequest, ModelResponse
-        from typing import Callable
+        from langchain.agents.middleware import ModelRequest, ModelResponse, wrap_model_call
 
         @dataclass
         class Context:
@@ -1099,8 +1197,8 @@ There are two approaches depending on whether tools are known ahead of time:
 
         @wrap_model_call
         def context_based_tools(
-            request: ModelRequest,
-            handler: Callable[[ModelRequest], ModelResponse]
+            request: ModelRequest[Context],
+            handler: Callable[[ModelRequest[Context]], ModelResponse]
         ) -> ModelResponse:
             """Filter tools based on Runtime Context permissions."""
             # Read from Runtime Context: get user role
@@ -1125,10 +1223,16 @@ There are two approaches depending on whether tools are known ahead of time:
             return handler(request)
 
         agent = create_agent(
-            model="gpt-5.5",
+            model="gpt-6.1-sol",
             tools=[read_data, write_data, delete_data],
             middleware=[context_based_tools],
             context_schema=Context
+        )
+
+        # Invoke with runtime context
+        result = agent.invoke(
+            {"messages": [{"role": "user", "content": "Delete the records"}]},
+            context=Context(user_role="viewer")
         )
         ```
 
@@ -1194,11 +1298,12 @@ There are two approaches depending on whether tools are known ahead of time:
 
     When tools are discovered or created at runtime (e.g., loaded from an MCP server, generated based on user data, or fetched from a remote registry), you need to both register the tools and handle their execution dynamically.
 
-    This requires two middleware hooks:
-    1. `wrap_model_call` - Add the dynamic tools to the request
-    2. `wrap_tool_call` - Handle execution of the dynamically added tools
-
     :::python
+
+    To register tools at runtime, use two middleware hooks:
+
+    1. Add the tools to the model request in `wrap_model_call`.
+    2. Provide the tool implementation in `wrap_tool_call`.
 
     ```python
     from langchain.tools import tool
@@ -1228,7 +1333,7 @@ There are two approaches depending on whether tools are known ahead of time:
             return handler(request)
 
     agent = create_agent(
-        model="gpt-5.5",
+        model="gpt-6.1-sol",
         tools=[get_weather],  # Only static tools registered here
         middleware=[DynamicToolMiddleware()],
     )
@@ -1242,6 +1347,15 @@ There are two approaches depending on whether tools are known ahead of time:
     :::
 
     :::js
+
+    <Note>
+    Runtime tool registration requires `langchain` v1.2.39 or later. On older versions, upgrade `langchain` or use the **Filtering pre-registered tools** tab if you know the tools at agent creation time.
+    </Note>
+
+    To register tools at runtime, use two middleware hooks:
+
+    1. Add the tools to the model request in `wrapModelCall`.
+    2. Provide the tool implementation in `wrapToolCall`.
 
     ```typescript
     import { createAgent, createMiddleware, tool } from "langchain";
@@ -1283,7 +1397,7 @@ There are two approaches depending on whether tools are known ahead of time:
     });
 
     const agent = createAgent({
-      model: "gpt-5.5",
+      model: "gpt-6.1-sol",
       tools: [getWeather], // Only static tools registered here
       middleware: [dynamicToolMiddleware],
     });
@@ -1301,9 +1415,7 @@ There are two approaches depending on whether tools are known ahead of time:
     - Tools are generated dynamically based on user data or configuration
     - You're integrating with external tool registries
 
-    <Note>
-    The `wrap_tool_call` hook is required for runtime-registered tools because the agent needs to know how to execute tools that weren't in the original tool list. Without it, the agent won't know how to invoke the dynamically added tool.
-    </Note>
+    The tool-call hook is required because the agent cannot execute a runtime-registered tool without its implementation.
 
   </Tab>
 </Tabs>

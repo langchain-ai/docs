@@ -18,7 +18,7 @@ const dataAnalyst = {
 import { createDeepAgent } from "deepagents";
 
 const agent = createDeepAgent({
-  model: "google_genai:gemini-3.6-flash",
+  model: "google:gemini-4-hydrogen",
   subagents: [
     {
       name: "data-analyst",

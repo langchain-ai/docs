@@ -36,7 +36,7 @@ For information on the latest models, model IDs, their features, context windows
 
 ### Integration details
 
-| Class | Package | Serializable | [JS support](https://js.langchain.com/docs/integrations/chat/google_generative_ai) | Downloads | Version |
+| Class | Package | Serializable | [JS support](/oss/javascript/integrations/chat/google_generative_ai) | Downloads | Version |
 | :--- | :--- | :---: |  :---: | :---: | :---: |
 | @[`ChatGoogleGenerativeAI`] | @[`langchain-google-genai`] | beta | ✅ | ![PyPI - Downloads](https://img.shields.io/pypi/dm/langchain-google-genai?style=flat-square&label=%20) | ![PyPI - Version](https://img.shields.io/pypi/v/langchain-google-genai?style=flat-square&label=%20) |
 
@@ -107,7 +107,7 @@ You can also explicitly set `vertexai=True` or `vertexai=False` to override auto
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         llm = ChatGoogleGenerativeAI(
-            model="gemini-3.7-flash",
+            model="gemini-4-hydrogen",
             api_key="your-api-key", # [!code highlight]
             project="your-project-id", # [!code highlight]
             vertexai=True, # [!code highlight]
@@ -144,7 +144,7 @@ You can also explicitly set `vertexai=True` or `vertexai=False` to override auto
         )
 
         llm = ChatGoogleGenerativeAI(
-            model="gemini-3.7-flash",
+            model="gemini-4-hydrogen",
             credentials=credentials, # [!code highlight]
             project="your-project-id", # [!code highlight]
         )
@@ -160,7 +160,8 @@ You can also explicitly set `vertexai=True` or `vertexai=False` to override auto
 | `GEMINI_API_KEY` | API key (fallback) | Both (see `GOOGLE_GENAI_USE_VERTEXAI`) |
 | `GOOGLE_GENAI_USE_VERTEXAI` | Force Gemini Enterprise Agent Platform backend (`true`/`false`) | Gemini Enterprise Agent Platform |
 | `GOOGLE_CLOUD_PROJECT` | GCP project ID | Gemini Enterprise Agent Platform |
-| `GOOGLE_CLOUD_LOCATION` | GCP region (default: `us-central1`) | Gemini Enterprise Agent Platform |
+| `GOOGLE_CLOUD_LOCATION` | GCP region (default: `us-central1`; use `global`, `us`, or `eu` for the [Interactions API](#interactions-api)) | Gemini Enterprise Agent Platform |
+| `LANGCHAIN_GOOGLE_USE_INTERACTIONS_API` | Route requests through the [Interactions API](#interactions-api) (`true` or `false`; resolved once at model initialization) | Both |
 
 To enable automated tracing of your model calls, set your [LangSmith](/langsmith/observability) API key:
 
@@ -179,8 +180,7 @@ Now we can instantiate our model object and generate responses:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         model = ChatGoogleGenerativeAI(
-            model="gemini-3.7-flash",
-            temperature=1.0,  # Gemini 3.0+ defaults to 1.0
+            model="gemini-4-hydrogen",
             max_tokens=None,
             timeout=None,
             max_retries=2,
@@ -194,10 +194,9 @@ Now we can instantiate our model object and generate responses:
         from langchain_google_genai import ChatGoogleGenerativeAI
 
         model = ChatGoogleGenerativeAI(
-            model="gemini-3.7-flash",
+            model="gemini-4-hydrogen",
             project="your-project-id", # [!code highlight]
             location="us-central1",  # Optional, defaults to us-central1 [!code highlight]
-            temperature=1.0,  # Gemini 3.0+ defaults to 1.0
             max_tokens=None,
             timeout=None,
             max_retries=2,
@@ -230,7 +229,7 @@ For SOCKS5 proxies or advanced proxy configuration, use the `client_args` parame
 
 ```python
 model = ChatGoogleGenerativeAI(
-    model="gemini-3.7-flash",
+    model="gemini-4-hydrogen",
     client_args={"proxy": "socks5://user:pass@host:port"},
 )
 ```
@@ -241,7 +240,7 @@ Use `base_url` and `additional_headers` for model-level HTTP options, such as ro
 
 ```python
 model = ChatGoogleGenerativeAI(
-    model="gemini-3.7-flash",
+    model="gemini-4-hydrogen",
     base_url="https://your-gemini-gateway.example.com",
     additional_headers={"X-Custom-Header": "value"},
 )
@@ -301,7 +300,7 @@ ai_msg
 
 <CodeGroup>
     ```plaintext Gemini 3
-    AIMessage(content=[{'type': 'text', 'text': "J'adore la programmation.", 'extras': {'signature': 'EpoWCpc...'}}], additional_kwargs={}, response_metadata={'prompt_feedback': {'block_reason': 0, 'safety_ratings': []}, 'finish_reason': 'STOP', 'model_name': 'gemini-3.7-flash', 'safety_ratings': [], 'model_provider': 'google_genai'}, id='lc_run--fb732b64-1ab4-4a28-b93b-dcfb2a164a3d-0', usage_metadata={'input_tokens': 21, 'output_tokens': 779, 'total_tokens': 800, 'input_token_details': {'cache_read': 0}, 'output_token_details': {'reasoning': 772}})
+    AIMessage(content=[{'type': 'text', 'text': "J'adore la programmation.", 'extras': {'signature': 'EpoWCpc...'}}], additional_kwargs={}, response_metadata={'prompt_feedback': {'block_reason': 0, 'safety_ratings': []}, 'finish_reason': 'STOP', 'model_name': 'gemini-4-hydrogen', 'safety_ratings': [], 'model_provider': 'google_genai'}, id='lc_run--fb732b64-1ab4-4a28-b93b-dcfb2a164a3d-0', usage_metadata={'input_tokens': 21, 'output_tokens': 779, 'total_tokens': 800, 'input_token_details': {'cache_read': 0}, 'output_token_details': {'reasoning': 772}})
     ```
 
     ```plaintext Gemini 2.5
@@ -321,6 +320,80 @@ ai_msg
 
     Gemini 2.5 and earlier return a plain string for `.content`.
 </Note>
+
+## Streaming
+
+`ChatGoogleGenerativeAI` streams responses as @[`AIMessageChunk`] objects through `stream()` and `astream()`. Streaming displays tokens as the model generates them while keeping response metadata intact for multi-turn state.
+
+For Gemini 3 and later models, each streamed chunk stores a list of indexed content blocks in `.content`. The [thought signature](#thought-signatures) typically arrives on the final chunk of a block, which can contain an empty `text` string. On text blocks it lives in `extras["signature"]`; on thinking blocks it is a top-level `"signature"` field.
+
+- Use `chunk.text` to extract plain text without parsing content blocks or thought signatures.
+- Use `chunk.content_blocks` to inspect typed blocks such as `"reasoning"`, `"text"`, and `"tool_call_chunk"`.
+- Sum chunks with `+` to assemble the complete message while preserving thought signatures and tool calls.
+
+```python
+from langchain.messages import HumanMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
+messages = [HumanMessage("Summarize why thought signatures matter in one sentence.")]
+
+full = None
+for chunk in model.stream(messages):
+    if chunk.text:
+        print(chunk.text, end="", flush=True)
+    full = chunk if full is None else full + chunk
+
+# Pass the accumulated AIMessageChunk directly to the next turn
+messages.append(full)
+```
+
+Summing chunks with `+` merges incremental `text` and `thinking` blocks by index and populates `full.tool_calls` from `tool_call_chunks`. It also retains thought signatures on those content blocks and in `additional_kwargs["__gemini_function_call_thought_signatures__"]`. Because `AIMessageChunk` is a subclass of `AIMessage`, you can append `full` directly to your message history instead of constructing a new `AIMessage`.
+
+For general streaming patterns, see [Stream](/oss/langchain/models#stream) and [Streaming and chunks](/oss/langchain/messages#streaming-and-chunks).
+
+### Stream with tool calls
+
+`ChatGoogleGenerativeAI` supports streaming with bound tools through `stream()` and `astream()`. Tool calls arrive in `chunk.tool_call_chunks`, and their thought signatures arrive in `chunk.additional_kwargs["__gemini_function_call_thought_signatures__"]`.
+
+Sum chunks with `+` before executing tools so `full.tool_calls` and tool call signatures stay intact:
+
+```python
+from langchain.messages import HumanMessage
+from langchain.tools import tool
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+
+@tool(description="Get the current weather in a given location")
+def get_weather(location: str) -> str:
+    return "It is sunny."
+
+
+model_with_tools = ChatGoogleGenerativeAI(model="gemini-4-hydrogen").bind_tools(
+    [get_weather]
+)
+messages = [HumanMessage("What is the weather in Boston?")]
+
+full = None
+for chunk in model_with_tools.stream(messages):
+    full = chunk if full is None else full + chunk
+
+messages.append(full)
+for tool_call in full.tool_calls:
+    messages.append(get_weather.invoke(tool_call))
+
+for chunk in model_with_tools.stream(messages):
+    if chunk.text:
+        print(chunk.text, end="", flush=True)
+```
+
+### Stream in LangGraph and agents
+
+In a LangGraph graph or agent with `stream_mode="messages"`, call `model.invoke()` or `model.ainvoke()` inside nodes instead of `stream()` or `astream()`.
+
+LangChain automatically streams tokens from `invoke()` and `ainvoke()` into the graph's `messages` stream. Your node still receives the complete `AIMessage` with parsed `tool_calls` and thought signatures intact, so you can return it straight to graph state.
+
+For more information, see [Streaming LLM tokens in LangGraph](/oss/langgraph/streaming#llm-tokens) and [Streaming tool calls in LangChain](/oss/langchain/streaming#streaming-tool-calls).
 
 ## Multimodal usage
 
@@ -348,7 +421,7 @@ from langchain.messages import HumanMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 client = genai.Client()
-model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
 # Upload file to Google's servers
 myfile = client.files.upload(file="/path/to/your/file.pdf")
@@ -381,7 +454,7 @@ Provide image inputs along with text using a @[`HumanMessage`] with a list conte
     from langchain.messages import HumanMessage
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     message = HumanMessage(
         content=[
@@ -399,7 +472,7 @@ Provide image inputs along with text using a @[`HumanMessage`] with a list conte
     from langchain.messages import HumanMessage
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     message = HumanMessage(
         content=[
@@ -415,7 +488,7 @@ Provide image inputs along with text using a @[`HumanMessage`] with a list conte
     from langchain.messages import HumanMessage
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     image_bytes = open("path/to/your/image.jpg", "rb").read()
     image_base64 = base64.b64encode(image_bytes).decode("utf-8")
@@ -441,7 +514,7 @@ Provide image inputs along with text using a @[`HumanMessage`] with a list conte
     from langchain_google_genai import ChatGoogleGenerativeAI
 
     client = genai.Client()
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     # Upload and wait for processing
     myfile = client.files.upload(file="/path/to/image.jpg")
@@ -476,7 +549,7 @@ Provide PDF file inputs along with text.
     from langchain.messages import HumanMessage
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     message = HumanMessage(
         content=[
@@ -495,7 +568,7 @@ Provide PDF file inputs along with text.
     from langchain.messages import HumanMessage
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     pdf_bytes = open("path/to/your/document.pdf", "rb").read()
     pdf_base64 = base64.b64encode(pdf_bytes).decode("utf-8")
@@ -521,7 +594,7 @@ Provide PDF file inputs along with text.
     from langchain_google_genai import ChatGoogleGenerativeAI
 
     client = genai.Client()
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     # Upload and wait for processing
     myfile = client.files.upload(file="/path/to/document.pdf")
@@ -552,7 +625,7 @@ Provide audio file inputs along with text.
     from langchain.messages import HumanMessage
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     message = HumanMessage(
         content=[
@@ -571,7 +644,7 @@ Provide audio file inputs along with text.
     from langchain.messages import HumanMessage
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     audio_bytes = open("path/to/your/audio.mp3", "rb").read()
     audio_base64 = base64.b64encode(audio_bytes).decode("utf-8")
@@ -597,7 +670,7 @@ Provide audio file inputs along with text.
     from langchain_google_genai import ChatGoogleGenerativeAI
 
     client = genai.Client()
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     # Upload and wait for processing
     myfile = client.files.upload(file="/path/to/audio.mp3")
@@ -629,7 +702,7 @@ Provide video file inputs along with text.
     from langchain.messages import HumanMessage
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     video_bytes = open("path/to/your/video.mp4", "rb").read()
     video_base64 = base64.b64encode(video_bytes).decode("utf-8")
@@ -655,7 +728,7 @@ Provide video file inputs along with text.
     from langchain_google_genai import ChatGoogleGenerativeAI
 
     client = genai.Client()
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     # Upload and wait for processing
     myfile = client.files.upload(file="/path/to/video.mp4")
@@ -680,7 +753,7 @@ Provide video file inputs along with text.
     from langchain.messages import HumanMessage
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     message = HumanMessage(
         content=[
@@ -714,7 +787,7 @@ Provide video file inputs along with text.
 ```python
 from langchain.chat_models import init_chat_model
 
-model = init_chat_model("google_genai:gemini-3.7-flash")
+model = init_chat_model("google_genai:gemini-4-hydrogen")
 
 message = {
     "role": "user",
@@ -850,7 +923,7 @@ def get_weather(location: str) -> str:
 
 
 # Initialize and bind (potentially multiple) tools to the model
-model_with_tools = ChatGoogleGenerativeAI(model="gemini-3.7-flash").bind_tools([get_weather])
+model_with_tools = ChatGoogleGenerativeAI(model="gemini-4-hydrogen").bind_tools([get_weather])
 
 # Step 1: Model generates tool calls
 messages = [HumanMessage("What's the weather in Boston?")]
@@ -890,7 +963,7 @@ class Feedback(BaseModel):
     summary: str
 
 
-model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 structured_model = model.with_structured_output(
     schema=Feedback.model_json_schema(), method="json_schema"
 )
@@ -935,7 +1008,7 @@ class MatchResult(BaseModel):
     scorers: list[str]
 
 
-llm = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+llm = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
 llm_with_search = llm.bind(
     tools=[{"google_search": {}}],
@@ -950,6 +1023,545 @@ response = llm_with_search.invoke(
 
 This uses Gemini's native JSON schema mode for structuring the output while allowing tools like Google Search for grounding—all in a single LLM call.
 
+## Interactions API
+
+<Note>
+    Interactions API support requires `langchain-google-genai>=4.6.0`.
+</Note>
+
+Google provides the [Interactions API](https://ai.google.dev/gemini-api/docs/interactions) as a unified interface for calling Gemini models and server-hosted [agents](/oss/langchain/agents). It supports server-side conversation state, structured execution steps for reasoning and server tools, built-in tools such as File Search and remote MCP servers, and asynchronous background execution.
+
+`ChatGoogleGenerativeAI` supports the Interactions API on both the Gemini Developer API and Gemini Enterprise Agent Platform. On Gemini Enterprise Agent Platform, set `location` (or `GOOGLE_CLOUD_LOCATION`) to a supported endpoint: `global`, `us`, or `eu`.
+
+### Enable the Interactions API
+
+Set `use_interactions_api=True` when initializing `ChatGoogleGenerativeAI` or @[`init_chat_model`], export `LANGCHAIN_GOOGLE_USE_INTERACTIONS_API=true`, or configure an Interactions-specific feature.
+
+When you omit `use_interactions_api` (`None`), `ChatGoogleGenerativeAI` resolves `LANGCHAIN_GOOGLE_USE_INTERACTIONS_API` once at model initialization: `true`, `1`, or `yes` enables routing; `false`, `0`, or `no` disables routing; and any unrecognized non-empty value raises a `ValueError`. Changing the variable after initialization does not affect an existing model instance. Explicit `use_interactions_api=True` or `use_interactions_api=False` at initialization or per call takes precedence over the environment variable.
+
+When `use_interactions_api` remains `None` after initialization, `ChatGoogleGenerativeAI` routes requests to the Interactions API if any of the following conditions apply:
+
+- **Conversation state**: `use_previous_interaction_id=True`, `previous_interaction_id`, `continuation_token`, or `automatic_continuation` is set.
+- **Agents and execution**: `agent`, `agent_config`, `background`, `environment`, or `webhook_config` is set, or `model` starts with `deep-research-` or `antigravity-`.
+- **Interactions-only tools**: `tools` includes a `file_search`, `mcp_server`, or `retrieval` tool definition.
+
+Pass `use_interactions_api=False` on an individual invocation to override model-level or environment settings and send that request through `generateContent`. Changing `output_version` never switches endpoints. Tracing logs the effective endpoint for each call under `api_endpoint` (`"interactions"` or `"generate_content"`).
+
+<CodeGroup>
+    ```python ChatGoogleGenerativeAI
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model = ChatGoogleGenerativeAI(
+        model="gemini-4-hydrogen",
+        use_interactions_api=True,  # [!code highlight]
+    )
+
+    response = model.invoke("Explain context engineering in one sentence.")
+    response.content_blocks
+
+    # Override a single call to route through generateContent
+    fallback = model.invoke(
+        "Translate 'good morning' into Spanish.",
+        use_interactions_api=False,  # [!code highlight]
+    )
+    ```
+
+    ```python init_chat_model
+    from langchain.chat_models import init_chat_model
+
+    model = init_chat_model(
+        "google_genai:gemini-4-hydrogen",
+        use_interactions_api=True,  # [!code highlight]
+    )
+
+    response = model.invoke("Explain context engineering in one sentence.")
+    response.content_blocks
+    ```
+
+    ```python Environment variable
+    import os
+
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    # Set before initializing ChatGoogleGenerativeAI; resolved once at init
+    os.environ["LANGCHAIN_GOOGLE_USE_INTERACTIONS_API"] = "true"  # [!code highlight]
+
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
+    response = model.invoke("Explain context engineering in one sentence.")
+
+    # Explicit per-call flags take precedence over the environment variable
+    fallback = model.invoke("Reply with OK.", use_interactions_api=False)
+    ```
+
+    ```python Gemini Enterprise Agent Platform
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model = ChatGoogleGenerativeAI(
+        model="gemini-4-hydrogen",
+        project="your-project-id",
+        location="global",  # Use global, us, or eu [!code highlight]
+        use_interactions_api=True,  # [!code highlight]
+    )
+
+    response = model.invoke("Explain context engineering in one sentence.")
+    response.content_blocks
+    ```
+</CodeGroup>
+
+### Configure output formats
+
+The `output_version` parameter (`"v0"` or `"v1"`) controls only the LangChain @[`AIMessage`] representation and never switches endpoints. Pass `use_interactions_api=True` (or another routing trigger) to call the Interactions API.
+
+Access normalized [standard content blocks](/oss/langchain/messages#standard-content-blocks) on any response through `.content_blocks`, or set `output_version` to control how `ChatGoogleGenerativeAI` stores blocks on the message:
+
+- **`output_version="v0"` (default)**: Keeps provider-native block formatting on the message while still exposing normalized blocks through `.content_blocks`.
+- **`output_version="v1"`**: Stores normalized LangChain v1 blocks (`text`, `reasoning`, `tool_call`, `server_tool_call`, `server_tool_result`, and multimodal blocks) on the message and sets `response_metadata["output_version"] = "v1"`.
+
+For Interactions API responses, `.content_blocks` and `output_version="v1"` include inline `server_tool_call` and `server_tool_result` blocks for every server tool (`google_search`, `code_execution`, `url_context`, `google_maps`, `file_search`, and `mcp_server`), character-indexed `citation` annotations on `text` blocks, and `reasoning` blocks with thought signatures in `extras["signature"]`.
+
+<Tabs>
+    <Tab title="Standard v1">
+        ```python
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        model = ChatGoogleGenerativeAI(
+            model="gemini-4-hydrogen",
+            use_interactions_api=True,  # [!code highlight]
+            output_version="v1",  # [!code highlight]
+            include_thoughts=True,
+        )
+
+        response = model.invoke("What is 3^3? Answer in one sentence.")
+        [block["type"] for block in response.content_blocks]
+        ```
+
+        ```text
+        ['reasoning', 'text']
+        ```
+    </Tab>
+
+    <Tab title="Default v0 with .content_blocks">
+        ```python
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        model = ChatGoogleGenerativeAI(
+            model="gemini-4-hydrogen",
+            use_interactions_api=True,  # [!code highlight]
+        )
+
+        response = model.invoke(
+            "Use Google Search to find who created Python.",
+            tools=[{"type": "google_search"}],
+        )
+        [block["type"] for block in response.content_blocks]
+        ```
+
+        ```text
+        ['reasoning', 'server_tool_call', 'server_tool_result', 'text']
+        ```
+
+        Thinking models can include `reasoning` blocks before server tool calls to preserve thought signatures across turns.
+    </Tab>
+</Tabs>
+
+### Manage server-side conversation state
+
+The Interactions API supports optional server-side Interaction-object storage so you can continue multi-turn conversations without resending prior messages.
+
+- **`store=False` (default on standalone calls)**: Opts out of server-side Interaction-object storage. Setting `store=False` is not an unconditional zero-data-retention guarantee across Google products or accounts. For retention policies, see [Interactions API data storage and retention](https://ai.google.dev/gemini-api/docs/interactions#data-storage-retention). On these responses, `response_metadata["stored"]` is `False` and `response_metadata["interaction_id"]` is `None`.
+- **`store=True` (server-side Interaction storage)**: Stores the Interaction object on the server. `ChatGoogleGenerativeAI` sets `store=True` when `use_previous_interaction_id=True`, `previous_interaction_id`, `background=True`, or `agent` is active. You can also pass `store=True` at initialization or per call to store an interaction; stored responses populate `response_metadata["interaction_id"]` (and `AIMessage.id`) and set `response_metadata["stored"]` to `True`.
+
+<Note>
+    Setting `use_previous_interaction_id=True` opts into server-side Interaction-object storage (`store=True`). Passing explicit `store=False` on a call overrides automatic chaining for that call and opts out of server-side Interaction-object storage. Passing `store=False` with an explicit `previous_interaction_id` or `background=True` raises an error because stateful continuation and background polling require stored Interaction objects.
+</Note>
+
+#### Chain turns with `use_previous_interaction_id`
+
+Set `use_previous_interaction_id=True` to chain multi-turn histories, client tool loops, and [LangGraph](/oss/langgraph/quickstart) threads on the server. This setting opts into server-side Interaction-object storage (`store=True`); pass `store=False` on an individual invocation to opt out of server-side Interaction-object storage and skip automatic chaining for that call. On each chained invocation, `ChatGoogleGenerativeAI` finds the latest stored Google `AIMessage` in the message list, attaches its `interaction_id` as `previous_interaction_id`, and sends the trailing messages alongside interaction-scoped settings such as system instructions, `tools`, and generation parameters.
+
+```python
+from langchain.messages import HumanMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+model = ChatGoogleGenerativeAI(
+    model="gemini-4-hydrogen",
+    use_previous_interaction_id=True,  # [!code highlight]
+)
+
+msg_1 = HumanMessage("Hi, my name is Maya.")
+ai_1 = model.invoke([msg_1])
+ai_1.response_metadata["interaction_id"]  # Server-assigned ID
+ai_1.response_metadata["stored"]          # True
+
+# Sends only msg_2 with previous_interaction_id set from ai_1
+msg_2 = HumanMessage("What is my name?")
+ai_2 = model.invoke([msg_1, ai_1, msg_2])
+print(ai_2.text)
+```
+
+```text
+Your name is Maya!
+```
+
+To handle non-append-only histories (such as LangGraph checkpoint restores, thread branching, message edits, trimming, summarization, or switching backends, projects, or locations), `ChatGoogleGenerativeAI` tracks per-turn interaction IDs with a prefix fingerprint:
+
+- **Prefix divergence**: When the preceding message prefix or backend scope diverges from the recorded fingerprint, `ChatGoogleGenerativeAI` logs a warning and starts a fresh server-side chain with the full message list.
+- **Expired or deleted interactions**: If a referenced interaction expires or no longer exists on the server, the call raises an error without silently replaying prior messages.
+
+#### Pass `previous_interaction_id`
+
+To continue or branch from a stored interaction without keeping prior messages in memory, run the first turn with `store=True` and pass `response_metadata["interaction_id"]` as `previous_interaction_id` alongside the new `HumanMessage` or @[`ToolMessage`]:
+
+```python
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+model = ChatGoogleGenerativeAI(
+    model="gemini-4-hydrogen",
+    use_interactions_api=True,
+)
+
+first = model.invoke("Hi, I live in Lisbon.", store=True)  # [!code highlight]
+interaction_id = first.response_metadata["interaction_id"]
+
+second = model.invoke(
+    "Which city do I live in?",
+    previous_interaction_id=interaction_id,  # [!code highlight]
+)
+print(second.text)
+```
+
+```text
+You live in Lisbon!
+```
+
+### Update system instructions mid-conversation
+
+<Note>
+    Mid-conversation system input requires `langchain-google-genai>=4.6.0`.
+</Note>
+
+On supported Gemini Developer API models that default to the Interactions route, `ChatGoogleGenerativeAI` translates `SystemMessage`s that appear after the first turn into native `system_input` steps. See the [Google docs](https://ai.google.dev/gemini-api/docs/mid-conversation-instructions) for supported models. The leading system instruction is preserved, and later `SystemMessage`s update or extend it without rewriting the original tool list.
+
+Gemini accepts `system_input` only before a new user turn, not mid-tool-loop. If a text `SystemMessage` appears inside a tool-calling loop, `ChatGoogleGenerativeAI` appends it to the leading system instruction instead of sending a `system_input` step.
+
+```python
+from langchain.messages import HumanMessage, SystemMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+model = ChatGoogleGenerativeAI(
+    model="gemini-4-hydrogen",
+    use_interactions_api=True,  # [!code highlight]
+)
+
+messages = [
+    SystemMessage("Reply only in formal English."),
+    HumanMessage("Hello!"),
+]
+response_1 = model.invoke(messages)
+messages.append(response_1)
+
+# Update the system instruction mid-conversation
+messages.append(SystemMessage("Reply only in formal French."))  # [!code highlight]
+messages.append(HumanMessage("Hello again!"))
+response_2 = model.invoke(messages)
+print(response_2.text)
+```
+
+```text
+Bonjour! Comment puis-je vous aider?
+```
+
+<Accordion title="Add and remove tools mid-conversation">
+
+A `SystemMessage` whose content is a list with a `system_input` block lets you add or remove tools mid-conversation without resending the full tool list. Use `added_tools` to introduce new functions and `removed_tools` to drop existing ones by name.
+
+```python
+from langchain.messages import HumanMessage, SystemMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+lookup_order = {
+    "type": "function",
+    "name": "lookup_order",
+    "description": "Look up the shipping status of an order.",
+    "parameters": {
+        "type": "object",
+        "properties": {"order_id": {"type": "string"}},
+        "required": ["order_id"],
+    },
+}
+escalate_to_human = {
+    "type": "function",
+    "name": "escalate_to_human",
+    "description": "Hand the conversation off to a human support agent.",
+    "parameters": {
+        "type": "object",
+        "properties": {"reason": {"type": "string"}},
+        "required": ["reason"],
+    },
+}
+
+# Start the conversation with lookup_order bound
+model = ChatGoogleGenerativeAI(
+    model="gemini-4-hydrogen",
+    use_interactions_api=True,  # [!code highlight]
+).bind_tools([lookup_order])
+
+messages = [
+    SystemMessage("You are a support agent. Use tools when they apply."),
+    HumanMessage("Hi, I have a question about my order."),
+]
+messages.append(model.invoke(messages))
+
+# Mid-conversation: add escalate_to_human, remove lookup_order  # [!code highlight]
+messages += [
+    SystemMessage(
+        [
+            {
+                "type": "system_input",
+                "added_tools": [escalate_to_human],  # [!code highlight]
+                "removed_tools": [{"type": "function", "name": "lookup_order"}],  # [!code highlight]
+            }
+        ]
+    ),
+    HumanMessage(
+        "Order 4821 never arrived and I want to talk to a person. "
+        "Use whichever tool is available."
+    ),
+]
+reply = model.invoke(messages)
+print(reply.tool_calls)
+```
+
+```text
+[{'name': 'escalate_to_human', 'args': {'reason': 'Customer reports order 4821 never arrived and requests human support.'}, 'id': '...', 'type': 'tool_call'}]
+```
+
+The model calls `escalate_to_human` and no longer has access to `lookup_order` for the remainder of the conversation.
+
+</Accordion>
+
+### Bind built-in server tools
+
+Bind server-executed tools to `ChatGoogleGenerativeAI` with `bind_tools` or pass them per call with `tools=[...]`:
+
+- **`google_search`**: Grounds responses on live web results (`{"type": "google_search"}`), populating citations and `response_metadata["grounding_metadata"]`.
+- **`code_execution`**: Executes generated Python in a server sandbox (`{"type": "code_execution"}`), returning `code_interpreter` `server_tool_call` and `server_tool_result` blocks in `.content_blocks`.
+- **`url_context`**: Fetches and analyzes web pages referenced in the prompt (`{"type": "url_context"}`).
+- **`google_maps`**: Grounds location queries on Google Maps (`{"type": "google_maps"}`), with optional `latitude`, `longitude`, and `enable_widget` fields.
+- **`file_search`**: Retrieves passages and file citations from [File Search](https://ai.google.dev/gemini-api/docs/file-search) stores (`{"type": "file_search", "file_search_store_names": [...]}`), with optional `top_k` and `metadata_filter` fields. Including this tool routes requests to the Interactions API.
+- **`mcp_server`**: Invokes tools exposed by a remote MCP server (`{"type": "mcp_server", "name": "...", "url": "..."}`), with optional `headers` and `allowed_tools` fields (`"allowed_tools": [{"tools": [...]}]`). `ChatGoogleGenerativeAI` redacts request headers from LangSmith trace parameters, and including this tool routes requests to the Interactions API.
+
+<CodeGroup>
+    ```python Code execution
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model = ChatGoogleGenerativeAI(
+        model="gemini-4-hydrogen",
+        use_interactions_api=True,
+        output_version="v1",
+    )
+
+    response = model.bind_tools([{"type": "code_execution"}]).invoke(  # [!code highlight]
+        "Use Python to calculate 3^3."
+    )
+    response.content_blocks
+    ```
+
+    ```python Google Search and URL context
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model = ChatGoogleGenerativeAI(
+        model="gemini-4-hydrogen",
+        use_interactions_api=True,  # [!code highlight]
+        output_version="v1",
+    )
+
+    model_with_tools = model.bind_tools(
+        [
+            {"type": "google_search"},  # [!code highlight]
+            {"type": "url_context"},  # [!code highlight]
+        ]
+    )
+    response = model_with_tools.invoke(
+        "Summarize https://example.com and check who maintains reserved example domains."
+    )
+    response.content_blocks
+    ```
+
+    ```python Google Maps
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model = ChatGoogleGenerativeAI(
+        model="gemini-4-hydrogen",
+        use_interactions_api=True,
+    )
+
+    model_with_maps = model.bind_tools(
+        [
+            {
+                "type": "google_maps",  # [!code highlight]
+                "latitude": 48.858844,
+                "longitude": 2.294351,
+            }
+        ]
+    )
+    response = model_with_maps.invoke(
+        "Name two Italian restaurants within a 5-minute walk."
+    )
+    response.content_blocks
+    ```
+
+    ```python File Search
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
+
+    # file_search routes to the Interactions API without extra flags
+    model_with_files = model.bind_tools(
+        [
+            {
+                "type": "file_search",  # [!code highlight]
+                "file_search_store_names": ["fileSearchStores/my-store-name"],
+                "top_k": 5,
+                "metadata_filter": 'author="Robert Graves"',
+            }
+        ]
+    )
+    response = model_with_files.invoke("Summarize the book 'I, Claudius'.")
+    response.content_blocks
+    ```
+
+    ```python Remote MCP
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model = ChatGoogleGenerativeAI(
+        model="gemini-4-hydrogen",
+        output_version="v1",
+    )
+
+    # mcp_server routes to the Interactions API and redacts headers in traces
+    model_with_mcp = model.bind_tools(
+        [
+            {
+                "type": "mcp_server",  # [!code highlight]
+                "name": "deployment-tracker",
+                "url": "https://mcp.example.com/mcp",
+                "headers": {"Authorization": "Bearer your-token"},
+                "allowed_tools": [{"tools": ["get_deployment_status"]}],
+            }
+        ]
+    )
+    response = model_with_mcp.invoke("Check the latest deployment status.")
+    response.content_blocks
+    ```
+</CodeGroup>
+
+### Set a service tier
+
+Pass `service_tier` (`"flex"`, `"standard"`, or `"priority"`) alongside `use_interactions_api=True` at initialization or per request to select the billing and latency tier for an Interactions call. Because `service_tier` works on both `generateContent` and the Interactions API, setting it alone does not switch endpoints. When the server reports the resolved tier on a stored interaction, `ChatGoogleGenerativeAI` records it in `response.response_metadata["service_tier"]`.
+
+<CodeGroup>
+    ```python Instantiation
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model = ChatGoogleGenerativeAI(
+        model="gemini-4-hydrogen",
+        use_interactions_api=True,  # [!code highlight]
+        service_tier="flex",  # [!code highlight]
+    )
+
+    response = model.invoke("Summarize this transcript in three bullet points.")
+    ```
+
+    ```python Invocation
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
+
+    response = model.invoke(
+        "Summarize this transcript in three bullet points.",
+        use_interactions_api=True,  # [!code highlight]
+        service_tier="priority",  # [!code highlight]
+    )
+    ```
+</CodeGroup>
+
+For tier eligibility and error behavior, see [Choose a service tier](#choose-a-service-tier).
+
+### Run managed background agents
+
+Server-hosted Gemini agents such as the [Deep Research agent](https://ai.google.dev/gemini-api/docs/deep-research) (`deep-research-preview-04-2026` and `deep-research-max-preview-04-2026`) are in preview and run exclusively on the Interactions API.
+
+Configure background agent and model runs with these options:
+
+- **`agent`**: Hosted agent identifier, such as `"deep-research-preview-04-2026"`. Setting `agent` routes to the Interactions API, sets `store=True`, and defaults `background=True` for `deep-research-*` agents.
+- **`agent_config`**: Optional configuration dictionary passed to the agent, such as `{"thinking_summaries": "auto"}` or `{"collaborative_planning": True}`.
+- **`background`**: Runs the interaction asynchronously on the server when `True`. By default, `invoke` and `ainvoke` poll until the interaction reaches a terminal status, bounded by `timeout` (`600` seconds by default on Interactions requests).
+- **`polling_interval`**: Positive float setting the delay in seconds between `interactions.get` status checks (`2.0` by default). Configure on the model or per call.
+- **`poll`**: Per-call boolean (`True` by default). Set `poll=False` to return right after submitting a background job so your application can inspect `response_metadata["interaction_id"]` and `response_metadata["status"]`, poll `model.client.interactions.get(...)`, or cancel the run.
+
+<CodeGroup>
+    ```python Poll until complete
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    research_agent = ChatGoogleGenerativeAI(
+        model="gemini-4-hydrogen",
+        agent="deep-research-preview-04-2026",  # [!code highlight]
+        agent_config={"thinking_summaries": "auto"},
+        background=True,  # [!code highlight]
+        polling_interval=5.0,  # [!code highlight]
+        timeout=900,
+    )
+
+    report = research_agent.invoke("Research the history of Google TPUs.")
+    report.content_blocks
+    ```
+
+    ```python Submit without blocking
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    research_agent = ChatGoogleGenerativeAI(
+        model="gemini-4-hydrogen",
+        agent="deep-research-preview-04-2026",
+        background=True,
+    )
+
+    submitted = research_agent.invoke(
+        "Research the history of Google TPUs.",
+        poll=False,  # [!code highlight]
+    )
+    interaction_id = submitted.response_metadata["interaction_id"]
+    submitted.response_metadata["status"]  # 'in_progress'
+
+    # Poll or cancel using the underlying GenAI client
+    status = research_agent.client.interactions.get(id=interaction_id)
+    if status.status == "in_progress":
+        research_agent.client.interactions.cancel(id=interaction_id)
+    ```
+</CodeGroup>
+
+<Note>
+    Retries of `interactions.create` are not idempotent when `store=True` and can create duplicate stored interactions or background runs. Stopping a local stream or canceling a local poll does not cancel a remote background interaction. Call `client.interactions.cancel(id=interaction_id)` directly to stop the remote run.
+</Note>
+
+### Compare endpoint capabilities
+
+`ChatGoogleGenerativeAI` supports `generateContent` and the Interactions API on both the Gemini Developer API and Gemini Enterprise Agent Platform. The following table compares key differences between the two endpoints:
+
+| Capability | `generateContent` | Interactions API (Gemini Developer API) | Interactions API (Gemini Enterprise Agent Platform) |
+|------------|-------------------|-----------------------------------------|-----------------------------------------------------|
+| Locations | Regional (default: `us-central1`) and `global` on Gemini Enterprise Agent Platform; none on Gemini Developer API | Not applicable | `global`, `us`, or `eu` |
+| Server-side state (`previous_interaction_id`) | Not supported | Supported (`store=True`) | Supported (`store=True`) |
+| Background execution and managed agents | Not supported | Supported (`background=True`, hosted `agent`) | Supported (`background=True`, hosted `agent`) |
+| Explicit `cached_content` | Supported | Not supported | Not supported |
+| `top_k`, penalties, `n > 1`, and `logprobs` | Supported | Not supported | Not supported |
+| Prompt safety block response format | `response_metadata["prompt_feedback"]` (`block_reason`, `safety_ratings`) | Interaction status or API error (no `prompt_feedback`) | Interaction status or API error (no `prompt_feedback`) |
+| Remote `mcp_server` and `file_search` tools | Not supported (routes to Interactions API when `use_interactions_api` is `None`) | Supported | Depends on Google Cloud backend tool availability |
+
+<Note>
+    External `http(s)://` media downloads for inline Interactions inputs enforce a 50 MiB size cap. For larger files, use the Gemini [Files API](#file-upload) or pass Google Cloud Storage (`gs://`) URIs.
+</Note>
+
 ## Token usage tracking
 
 Access token usage information from the response metadata.
@@ -957,7 +1569,7 @@ Access token usage information from the response metadata.
 ```python
 from langchain_google_genai import ChatGoogleGenerativeAI
 
-model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
 result = model.invoke("Explain the concept of prompt engineering in one sentence.")
 
@@ -987,7 +1599,7 @@ Set the tier on the model, or pass it per request:
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 model = ChatGoogleGenerativeAI(
-    model="gemini-3.7-flash",
+    model="gemini-4-hydrogen",
     service_tier="flex",  # [!code highlight]
 )
 
@@ -1011,7 +1623,7 @@ Certain Gemini models support configurable thinking depth. The parameter depends
 
 | Model family | Parameter | Values |
 |---|---|---|
-| Gemini 3+ | `thinking_level` | `"minimal"`, `"low"`, `"medium"`, `"high"` (default for Pro) |
+| Gemini 3+ | `thinking_level` | `"minimal"`, `"low"`, `"medium"`, `"high"` (default for Pro), `"xhigh"` (`gemini-4-hydrogen`, `gemini-4-neon`) |
 | Gemini 2.5 | `thinking_budget` | `0` (off), `-1` (dynamic), or a positive integer (token limit) |
 
 ```python
@@ -1019,7 +1631,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 
 # Gemini 3+: use thinking_level
 llm = ChatGoogleGenerativeAI(
-    model="gemini-3.7-flash",
+    model="gemini-4-hydrogen",
     thinking_level="low",  # [!code highlight]
 )
 
@@ -1029,12 +1641,14 @@ response = llm.invoke("How many O's are in Google?")
 `thinking_level` is Gemini's native name for the standard [`reasoning_effort`](/oss/langchain/models#reasoning) parameter, and the two are interchangeable aliases at both construction and call time. If both are set, `thinking_level` wins. Check a model's [profile](/oss/langchain/models#model-profiles) for the levels it supports and its default:
 
 ```python
-llm.profile["reasoning_effort_levels"]  # e.g. ['minimal', 'low', 'medium', 'high']
-llm.profile["reasoning_effort_default"]  # e.g. 'medium'
+llm.profile["reasoning_effort_levels"]  # ['low', 'medium', 'high', 'xhigh']
+llm.profile["reasoning_effort_default"]  # 'high'
 ```
 
+If a model's profile doesn't list `"xhigh"`, the request falls back to `"high"` and emits a warning.
+
 <Note>
-    `reasoning_effort` as a standard parameter requires `langchain-google-genai>=4.3.1`.
+    `reasoning_effort` as a standard parameter requires `langchain-google-genai>=4.3.1`. The `"xhigh"` level requires `langchain-google-genai>=4.5.1`.
 </Note>
 
 ### Gemini 2.5 models: `thinking_budget`
@@ -1049,10 +1663,14 @@ For Gemini 2.5 models, use `thinking_budget` (an integer token count) instead:
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 llm = ChatGoogleGenerativeAI(
-    model="gemini-3.7-flash",
+    model="gemini-4-hydrogen",
     thinking_budget=1024,  # [!code highlight]
 )
 ```
+
+<Note>
+    From December 1, 2026, the Gemini Developer API serves `gemini-2.5-flash` with `gemini-3.5-flash-lite`, which does not accept `thinking_budget=0`. With `langchain-google-genai>=4.5.4`, `thinking_budget=0` is dropped for `gemini-2.5-flash`, so thinking stays on at the model's default minimal level and may still use reasoning tokens. See [Google's deprecation notice](https://aistudio.google.com/docs/deprecations#gemini-2.5-flash-models).
+</Note>
 
 <Warning>
     Not all models allow disabling thinking. See the [Gemini models documentation](https://ai.google.dev/gemini-api/docs/models) for details.
@@ -1066,7 +1684,7 @@ To see a thinking model's reasoning, set `include_thoughts=True`:
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 llm = ChatGoogleGenerativeAI(
-    model="gemini-3.7-flash",
+    model="gemini-4-hydrogen",
     include_thoughts=True,  # [!code highlight]
 )
 
@@ -1088,17 +1706,21 @@ See the [Gemini API docs](https://ai.google.dev/gemini-api/docs/thinking) for mo
 [Thought signatures](https://ai.google.dev/gemini-api/docs/thinking) are encrypted representations of the model's reasoning. They enable Gemini to maintain thought context across multi-turn conversations, since the API is stateless.
 
 <Note>
-    Gemini 3 may raise 4xx errors if thought signatures are not passed back with tool call responses. Upgrade to `langchain-google-genai >= 3.1.0` to ensure this is handled correctly.
+    Gemini 3 may raise 4xx errors if thought signatures are not passed back with tool call responses. On the Gemini Developer API, `gemini-2.5-flash` and `gemini-2.5-pro` have the same requirement from December 1, 2026, and need `langchain-google-genai` 4.5.4 or later.
 </Note>
 
 Signatures appear in `AIMessage` responses:
-- **Text blocks**: `extras.signature` within the content block
+
+- **Text blocks**: `extras["signature"]` within the content block
+- **Thinking blocks**: Top-level `signature` on the content block (`content_blocks` exposes this as `extras["signature"]` on a `"reasoning"` block)
 - **Tool calls**: `additional_kwargs["__gemini_function_call_thought_signatures__"]`
 
 For multi-turn conversations, pass the full `AIMessage` back to the model so signatures are preserved. This happens automatically when you append the `AIMessage` to your messages list (as shown in the [tool calling](#tool-calling) example above).
 
+When streaming, sum chunks with `+` and append the result to your message list, or call `invoke()` inside LangGraph nodes. For details and code examples, see [Streaming](#streaming).
+
 <Warning>
-    **Don't reconstruct messages manually.** If you create a new `AIMessage` instead of passing the original object, the signatures will be lost and the API may reject the request.
+    **Do not reconstruct messages manually.** Creating a new `AIMessage` from extracted text drops thought signatures, and the API may reject follow-up requests. When streaming directly, accumulate chunks with `+` instead of building a new `AIMessage`.
 </Warning>
 
 ## Built-in tools
@@ -1113,7 +1735,7 @@ See [Gemini docs](https://ai.google.dev/gemini-api/docs/grounding/search-suggest
     ```python Bind to model
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     model_with_search = model.bind_tools([{"google_search": {}}]) # [!code highlight]
     response = model_with_search.invoke("When is the next total solar eclipse in US?")
@@ -1124,7 +1746,7 @@ See [Gemini docs](https://ai.google.dev/gemini-api/docs/grounding/search-suggest
     ```python Use on invocation
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     response = model.invoke(
         "When is the next total solar eclipse in US?",
@@ -1235,7 +1857,7 @@ The URL context tool enables the model to access and analyze content from URLs y
     ```python Bind to model
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     model_with_url_context = model.bind_tools([{"url_context": {}}]) # [!code highlight]
     response = model_with_url_context.invoke(
@@ -1246,7 +1868,7 @@ The URL context tool enables the model to access and analyze content from URLs y
     ```python Use on invocation
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     response = model.invoke(
         "Summarize the content at https://docs.langchain.com",
@@ -1263,7 +1885,7 @@ See [Gemini docs](https://ai.google.dev/gemini-api/docs/code-execution?lang=pyth
     ```python Bind to model
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     model_with_code_interpreter = model.bind_tools([{"code_execution": {}}]) # [!code highlight]
     response = model_with_code_interpreter.invoke("Use Python to calculate 3^3.")
@@ -1274,7 +1896,7 @@ See [Gemini docs](https://ai.google.dev/gemini-api/docs/code-execution?lang=pyth
     ```python Use on invocation
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    model = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+    model = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
     response = model.invoke(
         "Use Python to calculate 3^3.",
@@ -1386,7 +2008,7 @@ from langchain_google_genai import (
 )
 
 llm = ChatGoogleGenerativeAI(
-        model="gemini-3.7-flash",
+        model="gemini-4-hydrogen",
         safety_settings={
         HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT: HarmBlockThreshold.BLOCK_NONE,
     },
@@ -1419,7 +2041,7 @@ while file.state.name == "PROCESSING":
     file = client.files.get(name=file.name)
 
 # Create cache
-model = "gemini-3.7-flash"
+model = "gemini-4-hydrogen"
 cache = client.caches.create(
     model=model,
     config=types.CreateCachedContentConfig(
@@ -1478,7 +2100,7 @@ contents = [
         ],
     )
 ]
-model = "gemini-3.7-flash"
+model = "gemini-4-hydrogen"
 cache = client.caches.create(
     model=model,
     config=CreateCachedContentConfig(
@@ -1514,7 +2136,7 @@ Access response metadata from the model response.
 ```python
 from langchain_google_genai import ChatGoogleGenerativeAI
 
-llm = ChatGoogleGenerativeAI(model="gemini-3.7-flash")
+llm = ChatGoogleGenerativeAI(model="gemini-4-hydrogen")
 
 response = llm.invoke("Hello!")
 response.response_metadata
@@ -1523,7 +2145,7 @@ response.response_metadata
 ```text
 {'prompt_feedback': {'block_reason': 0, 'safety_ratings': []},
  'finish_reason': 'STOP',
- 'model_name': 'gemini-3.7-flash',
+ 'model_name': 'gemini-4-hydrogen',
  'safety_ratings': [],
  'model_provider': 'google_genai'}
 ```

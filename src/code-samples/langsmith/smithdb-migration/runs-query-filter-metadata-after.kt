@@ -23,7 +23,7 @@ val client: LangsmithClient = LangsmithOkHttpClient.fromEnv()
 val project = client.sessions().list(
     SessionListParams.builder().name("default").limit(1L).build()
 ).items().first()
-val filterStr = "and(eq(metadata_key, \"user_id\"), eq(metadata_value, \"u_123\"))"
+val filterStr = "metadata.user_id:u_123"
 val runs = client.runs().queryV2(
     RunQueryV2Params.builder().addProjectId(project.id()).filter(filterStr).build()
 ).items()

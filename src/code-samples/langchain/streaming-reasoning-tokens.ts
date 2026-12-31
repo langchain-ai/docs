@@ -1,6 +1,6 @@
 // :snippet-start: streaming-reasoning-tokens-js
 import z from "zod";
-import { createAgent, tool } from "langchain";
+import { AIMessage, createAgent, tool } from "langchain";
 import { ChatAnthropic } from "@langchain/anthropic";
 
 const getWeather = tool(
@@ -23,16 +23,18 @@ const agent = createAgent({
   tools: [getWeather],
 });
 
-const stream = await agent.streamEvents(
+for await (const [token, metadata] of await agent.stream(
   { messages: [{ role: "user", content: "What is the weather in SF?" }] },
-  { version: "v3" }, // [!code highlight]
-);
-for await (const message of stream.messages) {
-  for await (const token of message.reasoning) {
-    process.stdout.write(`[thinking] ${token}`);
+  { streamMode: "messages" }, // [!code highlight]
+)) {
+  if (!AIMessage.isInstance(token)) continue;
+  const reasoning = token.contentBlocks.filter((b) => b.type === "reasoning");
+  const text = token.contentBlocks.filter((b) => b.type === "text");
+  if (reasoning.length) {
+    process.stdout.write(`[thinking] ${reasoning[0].reasoning}`);
   }
-  for await (const token of message.text) {
-    process.stdout.write(token);
+  if (text.length) {
+    process.stdout.write(text[0].text);
   }
 }
 // :snippet-end:

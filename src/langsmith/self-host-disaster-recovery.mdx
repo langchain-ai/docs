@@ -1,12 +1,13 @@
 ---
 title: Disaster recovery for self-hosted LangSmith
 sidebarTitle: Disaster recovery
+description: Plan, configure, and test disaster recovery for self-hosted LangSmith, including backups, replication, and restore procedures for each data store.
 ---
 
 This page describes how to plan, configure, and operate disaster recovery (DR) for self-hosted LangSmith Observability and Evaluation. It covers what data must be protected, where it lives, how to back it up, and how to recover the platform after a regional or zonal failure.
 
 <Note>
-**Shared responsibility.** For self-hosted deployments you are responsible for backups, replication, restore testing, and recovery procedures for every component, including LangSmith pods and all backing data stores. LangChain is responsible only for the LangSmith software itself. For the equivalent SaaS responsibilities, see the [Shared responsibility model](/langsmith/shared-responsibility-model).
+**Shared responsibility.** For self-hosted deployments you are responsible for backups, replication, restore testing, and recovery procedures for every component, including LangSmith pods and all backing data stores. LangChain is responsible only for the LangSmith software itself. For the full division of duties, see the [self-hosted shared responsibility model](/langsmith/self-hosted-shared-responsibility).
 </Note>
 
 <Tip>
@@ -22,12 +23,16 @@ Self-hosted LangSmith is composed of stateless services backed by four state sto
 | LangSmith services | `langsmith-frontend`, `langsmith-backend`, `langsmith-platform-backend`, `langsmith-queue`, `langsmith-ingest-queue`, `langsmith-playground`, `langsmith-ace-backend` | Stateless | Reinstall the Helm chart |
 | PostgreSQL | Operational data: orgs, workspaces, users, API keys, datasets, prompts, projects, deployments metadata | **Durable** | Restore from backup or replica |
 | ClickHouse | Traces and feedback (high volume analytical data) | **Durable** | Restore from backup or replica |
-| Blob storage (S3/GCS/Azure Blob) | Run inputs, outputs, errors, manifests, extras, events, attachments (when enabled) | **Durable** | Restore from versioned bucket or replica |
+| Blob storage (S3/GCS/Azure Blob, or in-cluster RustFS) | Run inputs, outputs, errors, manifests, extras, events, attachments | **Durable** | Restore from versioned bucket or replica; back up the RustFS volume like other in-cluster datastores |
 | Redis (or Valkey) | Ephemeral queue state, pub/sub, cache, run heartbeats | Ephemeral | Reprovision; no restore required |
 | Kubernetes objects | Helm values, `Secret`s, TLS material, IRSA / Workload Identity bindings | Configuration | Re-apply from source control or back up cluster state |
 
 <Warning>
 All durable data stores must be protected together. Postgres, ClickHouse, and blob storage are the three stores that hold durable data; Redis is ephemeral and does not need to be backed up. Restoring Postgres without ClickHouse and blob storage (or vice versa) produces an inconsistent installation. References from Postgres to runs in ClickHouse and to objects in blob storage break across the divergence point. Always take coordinated backups, or use point-in-time recovery (PITR) targets that are close together across stores.
+</Warning>
+
+<Warning>
+The Redis guidance above applies to the platform's caches and queues, not the JuiceFS metadata store used by Sandboxes. JuiceFS Redis holds durable filesystem metadata and requires persistence and backups alongside object storage. See [Protect sandbox storage](/langsmith/self-host-sandbox-operations#protect-sandbox-storage).
 </Warning>
 
 ## Plan your RPO and RTO
@@ -137,7 +142,7 @@ If you have enabled [blob storage](/langsmith/self-host-blob-storage) (recommend
 </Tabs>
 
 <Warning>
-**Keep TTL lifecycle rules in your DR bucket.** If you copy data to a DR bucket, replicate the lifecycle rules for `ttl_s/`, `ttl_l/`, and any custom `ttl_XXd/` prefixes too. Missing rules in the DR bucket will cause data to be retained indefinitely after failover. See [TTL configuration](/langsmith/self-host-blob-storage#ttl-configuration).
+**Keep TTL lifecycle rules in your DR bucket.** If you copy data to a DR bucket, replicate the lifecycle rules for `ttl_s/`, `ttl_l/`, and any custom `ttl_XXd/` prefixes too. If you use automation rules, also replicate the 30-day rule for `run_rules/outcomes/`. Missing rules in the DR bucket cause data to be retained indefinitely after failover. See [TTL configuration](/langsmith/self-host-blob-storage#ttl-configuration) and [automation outcome retention](/langsmith/self-host-blob-storage#automation-outcome-retention).
 </Warning>
 
 ## Redis
@@ -269,8 +274,9 @@ A backup is only as good as the last successful restore. Schedule the following 
 
 ## Related pages
 
+- [Recovery admin login for self-hosted SSO](/langsmith/self-host-sso-recovery)
 - [Scalability and resilience](/langsmith/scalability-and-resilience)
-- [Shared responsibility model](/langsmith/shared-responsibility-model)
+- [Self-hosted shared responsibility model](/langsmith/self-hosted-shared-responsibility)
 - [Connect external Postgres](/langsmith/self-host-external-postgres)
 - [Connect external ClickHouse](/langsmith/self-host-external-clickhouse)
 - [Connect external Redis](/langsmith/self-host-external-redis)

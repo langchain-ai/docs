@@ -80,7 +80,7 @@ Use @[`getStateHistory`] to find the checkpoint you want to replay from, then ca
 
 ```typescript
 import { v7 as uuid7 } from "uuid";
-import { StateGraph, MemorySaver, START } from "@langchain/langgraph";
+import { Annotation, StateGraph, MemorySaver, START } from "@langchain/langgraph";
 
 const StateAnnotation = Annotation.Root({
   topic: Annotation<string>(),
@@ -217,10 +217,17 @@ If your graph uses @[`interrupt`] for [human-in-the-loop](/oss/langgraph/interru
 
 :::python
 ```python
-from langgraph.types import interrupt, Command
+import operator
+from typing import Annotated
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import START, StateGraph
+from langgraph.types import Command, interrupt
+from typing_extensions import TypedDict
 
 class State(TypedDict):
-    value: list[str]
+    # The reducer appends each update instead of overwriting the list
+    value: Annotated[list[str], operator.add]
 
 def ask_human(state: State):
     answer = interrupt("What is your name?")
@@ -265,18 +272,40 @@ graph.invoke(Command(resume="Bob"), fork_config)
 
 :::js
 ```typescript
-import { interrupt, Command } from "@langchain/langgraph";
+import {
+  Annotation,
+  Command,
+  interrupt,
+  MemorySaver,
+  START,
+  StateGraph,
+} from "@langchain/langgraph";
 
-function askHuman(state: { value: string[] }) {
+const StateAnnotation = Annotation.Root({
+  // The reducer appends each update instead of overwriting the list
+  value: Annotation<string[]>({
+    reducer: (left, right) => left.concat(right),
+    default: () => [],
+  }),
+});
+
+function askHuman(state: typeof StateAnnotation.State) {
   const answer = interrupt("What is your name?");
   return { value: [`Hello, ${answer}!`] };
 }
 
-function finalStep(state: { value: string[] }) {
+function finalStep(state: typeof StateAnnotation.State) {
   return { value: ["Done"] };
 }
 
-// ... build graph with checkpointer ...
+const graph = new StateGraph(StateAnnotation)
+  .addNode("askHuman", askHuman)
+  .addNode("finalStep", finalStep)
+  .addEdge(START, "askHuman")
+  .addEdge("askHuman", "finalStep")
+  .compile({ checkpointer: new MemorySaver() });
+
+const config = { configurable: { thread_id: "1" } };
 
 // First run: hits interrupt
 await graph.invoke({ value: [] }, config);

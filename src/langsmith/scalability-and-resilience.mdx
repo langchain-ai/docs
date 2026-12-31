@@ -1,38 +1,49 @@
 ---
 title: Scalability & resilience
 sidebarTitle: Scalability & resilience
+description: Learn how Agent Server scales its API servers and queue workers horizontally and recovers from shutdowns, crashes, and Postgres or Redis outages.
 ---
 
-LangSmith is designed to scale horizontally with your workload. Each instance of the service is stateless, and keeps no resources in memory. The service is designed to gracefully handle new instances being added or removed, including hard shutdown cases.
+Agent Server is designed to scale horizontally with your workload. Each instance of the service is stateless and keeps no resources in memory. The service handles instances being added or removed, including hard shutdowns.
 
 ## Server scalability
 
-As you add more instances to a service, they will share the HTTP load as long as an appropriate load balancer mechanism is placed in front of them. In most deployment modalities we configure a load balancer for the service automatically. In the “self-hosted without control plane” modality it’s your responsibility to add a load balancer. Since the instances are stateless any load balancing strategy will work, no session stickiness is needed, or recommended. Any instance of the server can communicate with any queue instance (through Redis PubSub), meaning that requests to cancel or stream an in-progress run can be handled by any arbitrary instance.
+As you add instances to a service, they share the HTTP load, provided a load balancer sits in front of them. Most deployment options configure a load balancer for the service automatically. For [standalone servers](/langsmith/deploy-standalone-server), which run without the control plane, you add the load balancer yourself. Because the instances are stateless, any load-balancing strategy works, and session stickiness is neither needed nor recommended. Any server instance can communicate with any queue instance through Redis PubSub, so any instance can handle a request to cancel or stream an in-progress run.
 
 ## Queue scalability
 
-As you add more queue workers to a service, they will increase run throughput linearly, as each queue worker is configured to execute a set number of concurrent runs (`N_JOBS_PER_WORKER`, by default 10). This value governs concurrent run execution, not how many API requests the deployment can serve. Each attempt for each run will be handled by a single instance, with exactly-once semantics enforced through Postgres’s MVCC model (refer to section below for crash resilience details). Attempts that fail due to transient database errors are retried up to 3 times. We do not make use of long-lived transactions or locks, this enables us to make more efficient use of Postgres resources.
+Each queue worker you add increases run throughput linearly, because each worker executes a set number of concurrent runs: `N_JOBS_PER_WORKER`, 10 by default. This value governs concurrent run execution, not how many API requests the deployment can serve. A single instance handles each attempt of each run, and Postgres's MVCC model enforces exactly-once semantics. For how Agent Server recovers runs after a crash, see [Resilience](#resilience). When an attempt fails with a retryable error, such as a transient database error, Agent Server puts the run back in the queue. By default, it makes up to three attempts per run, including the first. To change the limit, set [`BG_JOB_MAX_RETRIES`](/langsmith/env-var-cloud#bg_job_max_retries). Agent Server does not use long-lived transactions or locks, which makes more efficient use of Postgres resources.
 
 ## Resilience
 
-While a run is being handled by a queue instance, a periodic heartbeat timestamp will be recorded in Redis by that queue worker.
+While a queue worker handles a run, it periodically records a heartbeat timestamp in Postgres. When the deployment uses Redis, the worker also records the heartbeat there.
 
-When a graceful shutdown request is received (SIGINT) an instance enters shutdown mode, which
+When an instance receives a shutdown signal (`SIGTERM`), it enters shutdown mode, in which it:
 
-* stops accepting new HTTP requests
-* gives any in-progress runs a limited number of seconds to finish (if not finished it will be put back in the queue)
-* stops the instance from picking up more runs from the queue
+- Stops accepting new HTTP requests.
+- Stops picking up runs from the queue.
+- Gives in-progress runs a grace period to finish or drain. The grace period defaults to 180 seconds. To change it, set [`BG_JOB_SHUTDOWN_GRACE_PERIOD_SECS`](/langsmith/env-var-cloud#bg_job_shutdown_grace_period_secs).
 
-If a hard shutdown occurs due to a server crash or an infrastructure failure, any runs that were in progress will be picked up by an internal sweeper task that looks for in-progress runs that have breached their heartbeat window. The sweeper runs every 2 minutes and will put the runs back in the queue for another instance to pick them up.
+On Postgres-backed deployments with drained-run resumption enabled, eligible Python runs stop at their next step boundary and return to the queue, and another worker resumes each one from its latest checkpoint. Drained-run resumption is on by default starting in Agent Server v0.20.0rc1. The server cancels runs still inside a step when the grace period ends and returns them to the queue for retry. JavaScript and stateless runs do not drain: they get the grace period to finish. For eligibility, version requirements, and how a retried run resumes, see [Update an Agent Server with active runs](/langsmith/agent-server-revisions#update-an-agent-server-with-active-runs).
+
+If a server crash or an infrastructure failure causes a hard shutdown, an internal sweeper task recovers the runs that were in progress. Every 2 minutes by default, the sweeper looks for in-progress runs whose heartbeat has expired and puts them back in the queue for another instance to pick up.
 
 ## Postgres resilience
 
-For deployment modalities where LangSmith manages the Postgres database, there are periodic backups and continuously replicated standby replicas for automatic failover. This Postgres configuration is available in the [Cloud deployment option](/langsmith/cloud) for [Dedicated deployment type](/langsmith/cloud-platform-features#deployment-types) only.
+In deployment options where LangSmith manages the Postgres database, LangSmith takes periodic backups and keeps continuously replicated standby replicas for automatic failover. This Postgres configuration is available only for the [Dedicated deployment type](/langsmith/cloud-platform-features#deployment-types) in the [Cloud deployment option](/langsmith/cloud). If you [store checkpoints in MongoDB](/langsmith/configure-checkpointer), you manage that MongoDB instance, and these Postgres backups do not include checkpoint data.
 
-All communication with Postgres implements retries for retry-able errors. If Postgres is momentarily unavailable, such as during a database restart, most/all traffic should continue to succeed. Prolonged failure of Postgres will render the Agent Server unavailable.
+Agent Server retries Postgres operations that fail with retryable errors. If Postgres is briefly unavailable, such as during a database restart, most or all traffic should continue to succeed. If Postgres stays unavailable, Agent Server becomes unavailable.
 
 ## Redis resilience
 
-All data that requires durable storage is stored in Postgres, not Redis. Redis is used only for ephemeral metadata, and communication between instances. Therefore we place no durability requirements on Redis.
+Agent Server stores all data that requires durable storage in Postgres, or in MongoDB for checkpoints if you configure it as the checkpointer backend. It does not store durable data in Redis. It uses Redis only for ephemeral metadata and for communication between instances, so Redis has no durability requirements.
 
-All communication with Redis implements retries for retry-able errors. If Redis is momentarily unavailable, such as during a database restart, most/all traffic should continue to succeed. Prolonged failure of Redis will render the Agent Server unavailable.
+Agent Server retries Redis operations that fail with retryable errors. If Redis is briefly unavailable, such as during a database restart, most or all traffic should continue to succeed. If Redis stays unavailable, Agent Server becomes unavailable.
+
+## See also
+
+- [Agent Server](/langsmith/agent-server)
+- [Data plane](/langsmith/data-plane)
+- [Configure Agent Server for scale](/langsmith/agent-server-scale)
+- [Customize Agent Server autoscaling](/langsmith/self-hosted-autoscaling-overrides)
+- [Disaster recovery for self-hosted LangSmith](/langsmith/self-host-disaster-recovery)

@@ -28,24 +28,6 @@ agent = create_deep_agent(
 assert agent is not None
 # :remove-end:
 
-# :snippet-start: customization-prompt-assembly-py
-from deepagents import create_deep_agent
-
-agent = create_deep_agent(
-    model="anthropic:claude-sonnet-4-6",
-    system_prompt="You are a customer-support agent for ACME Corp.",
-)
-# Final = USER + BASE + SUFFIX
-#       = "You are a customer-support agent for ACME Corp."
-#         + "\n\n"
-#         + BASE_AGENT_PROMPT
-#         + "\n\n"
-#         + <Claude-specific guidance>
-# :snippet-end:
-
-# :remove-start:
-assert agent is not None
-# :remove-end:
 
 # :snippet-start: customization-gp-subagent-profile-py
 from deepagents import (

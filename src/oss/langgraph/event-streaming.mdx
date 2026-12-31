@@ -1,11 +1,18 @@
 ---
 title: Event streaming
 description: Stream LangGraph runs with typed projections for messages, state, subgraphs, output, and extensions.
+tag: "Deprecated"
 ---
 
-Event streaming is the recommended in-process streaming model for most LangGraph application code. It returns a run stream object that can be consumed in multiple ways at the same time.
+<Warning>
+Event streaming is deprecated, and a future release will remove it. To move to `stream()` and stream modes, see [Move from event streaming to stream()](/oss/migrate/event-streaming).
+</Warning>
 
-## Quickstart
+This page documents the deprecated in-process event streaming API for reference while you migrate. For new work, use `stream()` and stream modes: see [Streaming](/oss/langgraph/streaming) and [Move from event streaming to stream()](/oss/migrate/event-streaming).
+
+Event streaming returns a run stream object that can be consumed in multiple ways at the same time.
+
+## Basic usage
 
 :::python
 ```py
@@ -136,7 +143,7 @@ for await (const message of stream.messages) {
 :::python
 `message.text` is iterable in synchronous code. Iterate it for token-by-token output, or call `str(message.text)` for the complete text.
 
-`message.reasoning` exposes reasoning deltas, and `message.tool_calls` exposes tool-call argument chunks. If you need text, reasoning, and tool-call chunks in exact arrival order, iterate the message stream's raw events instead of each projection separately.
+`message.reasoning` exposes reasoning deltas. `message.tool_calls` exposes tool-call chunks. Each chunk holds the call's `id`, its `name`, and only the new part of its `args`. If you need text, reasoning, and tool-call chunks in exact arrival order, iterate the message stream's raw events instead of each projection separately.
 :::
 
 :::js
@@ -400,7 +407,29 @@ The `messages` channel models output as content blocks. The data's `event` field
 - `content-block-finish`
 - `message-finish`
 
-Content blocks have explicit boundaries: a block starts, emits zero or more deltas, and finishes before the next block in the same message starts. This makes token streaming, reasoning blocks, tool-call blocks, and multimodal content explicit without requiring provider-specific formats. `message-finish` may include token usage; unrecoverable model-call failures arrive as message error events.
+Content blocks have explicit boundaries: a block starts, emits zero or more deltas, and finishes before the next block in the same message starts. This makes token streaming, reasoning blocks, tool-call blocks, and multimodal content explicit without requiring provider-specific formats.
+
+:::python
+`message-finish` may include token usage and why the model stopped, in `finish_reason`, `normalized_finish_reason`, and `finish_state`; see [Finish reason](/oss/langchain/messages#finish-reason) for the values.
+:::
+
+:::js
+`message-finish` may include token usage and why the model stopped, in `finishReason`, `normalizedFinishReason`, and `finishState`; see [Finish reason](/oss/langchain/messages#finish-reason) for the values. The assembled message's `response_metadata` uses the snake_case keys `finish_reason`, `normalized_finish_reason`, and `finish_state`. The older `reason` field is deprecated; use `normalizedFinishReason` instead.
+:::
+
+Unrecoverable model-call failures arrive as message error events.
+
+Each `content-block-delta` event carries one delta for the block at its `index`:
+
+| Delta `type` | Effect on the block |
+| ------------ | ------------------- |
+| `text-delta` | Appends its `text` to the block's `text`. |
+| `reasoning-delta` | Appends its `reasoning` to the block's `reasoning`. |
+| `data-delta` | Appends its `data` to the block's `base64`. |
+| `tool-call-delta` | Appends its `args` to the block's `args`. |
+| `block-delta` | Sets each key in `fields` on the block, replacing the earlier value. |
+
+`content-block-finish` carries the complete block. Ignore any delta type you do not recognize, and keep reading the stream.
 
 To consume raw content-block events directly instead of using the `stream.messages` projection:
 
@@ -421,6 +450,8 @@ for event in stream:
         print(block.get("text", ""), end="", flush=True)
     elif block.get("type") == "reasoning-delta":
         print(f"[thinking]{block.get('reasoning', '')}", end="", flush=True)
+    elif block.get("type") == "tool-call-delta":
+        print(f"[args]{block.get('args', '')}", end="", flush=True)
 ```
 :::
 
@@ -437,6 +468,8 @@ for await (const event of stream) {
     process.stdout.write(block.text ?? "");
   } else if (block.type === "reasoning-delta") {
     process.stdout.write(`[thinking]${block.reasoning ?? ""}`);
+  } else if (block.type === "tool-call-delta") {
+    process.stdout.write(`[args]${block.args ?? ""}`);
   }
 }
 ```

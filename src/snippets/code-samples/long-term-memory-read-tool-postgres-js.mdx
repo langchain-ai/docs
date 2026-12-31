@@ -32,7 +32,7 @@
     );
     
     const agent = createAgent({
-      model: "google-genai:gemini-3.6-flash",
+      model: "google:gemini-4-hydrogen",
       tools: [getUserInfo],
       contextSchema,
       store,
@@ -77,7 +77,7 @@
     );
     
     const agent = createAgent({
-      model: "openai:gpt-5.5",
+      model: "openai:gpt-6.1-sol",
       tools: [getUserInfo],
       contextSchema,
       store,
@@ -122,7 +122,7 @@
     );
     
     const agent = createAgent({
-      model: "anthropic:claude-sonnet-4-6",
+      model: "anthropic:claude-sonnet-5",
       tools: [getUserInfo],
       contextSchema,
       store,
@@ -167,7 +167,7 @@
     );
     
     const agent = createAgent({
-      model: "openrouter:openrouter:z-ai/glm-5.2",
+      model: "openrouter:z-ai/glm-5.2",
       tools: [getUserInfo],
       contextSchema,
       store,
@@ -313,4 +313,62 @@
       { context: { userId: "user_123" } },
     );
     ```
+
+    ```ts Vercel AI Gateway
+    import { ChatOpenAI } from "@langchain/openai";
+    import * as z from "zod";
+    import { createAgent, tool, type ToolRuntime } from "langchain";
+    import { PostgresStore } from "@langchain/langgraph-checkpoint-postgres/store";
+    
+    const gatewayModel = new ChatOpenAI({
+      model: "anthropic/claude-sonnet-5",
+      apiKey: process.env.AI_GATEWAY_API_KEY,
+      configuration: {
+        baseURL: "https://ai-gateway.vercel.sh/v1",
+      },
+    });
+    
+    const DB_URI =
+      process.env.POSTGRES_URI ??
+      "postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable";
+    const store = PostgresStore.fromConnString(DB_URI);
+    await store.setup();
+    
+    const contextSchema = z.object({ userId: z.string() });
+    
+    await store.put(["users"], "user_123", {
+      name: "John Smith",
+      language: "English",
+    });
+    
+    const getUserInfo = tool(
+      async (_, runtime: ToolRuntime<unknown, z.infer<typeof contextSchema>>) => {
+        const userId = runtime.context.userId;
+        if (!userId) throw new Error("userId is required");
+        const userInfo = await runtime.store.get(["users"], userId);
+        return userInfo?.value ? JSON.stringify(userInfo.value) : "Unknown user";
+      },
+      {
+        name: "getUserInfo",
+        description: "Look up user info by userId from the store.",
+        schema: z.object({}),
+      },
+    );
+    
+    const agent = createAgent({
+      model: gatewayModel,
+      tools: [getUserInfo],
+      contextSchema,
+      store,
+    });
+    
+    await agent.invoke(
+      { messages: [{ role: "user", content: "look up user information" }] },
+      { context: { userId: "user_123" } },
+    );
+    ```
 </CodeGroup>
+
+<Card title="View example trace" icon="chart-line" href="https://smith.langchain.com/public/3bd1337c-e209-494b-9192-d62740f51831/r" arrow horizontal>
+  Open a public LangSmith run for this example.
+</Card>

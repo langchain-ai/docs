@@ -267,8 +267,7 @@ const researchSubAgent = {
 
 // KEEP MODEL
 const model = new ChatAnthropic({
-  model: "claude-sonnet-4-5-20250929",
-  temperature: 0,
+  model: "claude-sonnet-5-5",
 });
 
 const agent = await createDeepAgent({
@@ -315,7 +314,7 @@ async function _runExamples() {
   // :snippet-start: deep-research-run-stream-js
   {
     async function main() {
-      const stream = await agent.streamEvents(
+      for await (const chunk of await agent.stream(
         {
           messages: [
             {
@@ -324,11 +323,16 @@ async function _runExamples() {
             },
           ],
         },
-        { version: "v3" },
-      );
-      for await (const message of stream.messages) {
-        for await (const token of message.text) {
-          process.stdout.write(token);
+        { streamMode: "updates" },
+      )) {
+        for (const [, update] of Object.entries(chunk)) {
+          const messages = (update as any)?.messages;
+          if (!messages) continue;
+          for (const msg of messages) {
+            if (msg.content) {
+              console.log(msg.content);
+            }
+          }
         }
       }
     }
@@ -357,6 +361,6 @@ if (!researchSubAgent) throw new Error("researchSubAgent not defined");
 if (!model) throw new Error("model not defined");
 if (!agent) throw new Error("agent not defined");
 if (!agent.invoke) throw new Error("agent.invoke not defined");
-if (!agent.streamEvents) throw new Error("agent.streamEvents not defined");
+if (!agent.stream) throw new Error("agent.stream not defined");
 console.log("✓ Deep research agent components defined correctly");
 // :remove-end:

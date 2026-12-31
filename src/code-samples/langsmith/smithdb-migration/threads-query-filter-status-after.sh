@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # :snippet-start: threads-query-filter-status-after-sh
-PROJECT_ID=$(curl -s "https://api.smith.langchain.com/api/v1/sessions?name=default&limit=1" \
-  -H "x-api-key: $LANGSMITH_API_KEY" | jq -r '.[0].id')
+PROJECT_ID=$(curl -s "https://api.smith.langchain.com/api/v2/sessions?name=default&page_size=1" \
+  -H "x-api-key: $LANGSMITH_API_KEY" | jq -r '.items[0].id')
 # :remove-start:
 [ -n "$PROJECT_ID" ] && [ "$PROJECT_ID" != "null" ] || { echo "error: could not resolve project id for \"default\"" >&2; exit 1; }
 # :remove-end:
@@ -17,6 +17,6 @@ curl -X POST "https://api.smith.langchain.com/api/v2/threads/query" \
     "project_id": $pid,
     "min_start_time": $min,
     "max_start_time": $max,
-    "filter": "eq(status, \"error\")"
+    "filter": "status:error"
   }')"
 # :snippet-end:

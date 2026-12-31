@@ -10,6 +10,41 @@ MCP support now ships inside LangChain in the `langchain.mcp` namespace, built o
 
 For the full feature documentation, see [Model Context Protocol (MCP)](/oss/langchain/mcp).
 
+<Prompt
+    description="Migrate from langchain-mcp-adapters to langchain.mcp"
+    icon="arrow-right"
+    actions={["copy"]}
+>
+Migrate this codebase from the standalone `langchain-mcp-adapters` package to the built-in `langchain.mcp` namespace.
+
+## Step 1: Read the guide
+
+Fetch and follow https://docs.langchain.com/oss/python/migrate/langchain-mcp-adapters.md as the source of truth for package changes, import paths, client APIs, connection config, callbacks, interceptors, auth, and features that are not yet wrapped. For current feature docs after migration, also fetch https://docs.langchain.com/oss/python/langchain/mcp.md and its linked pages when needed.
+
+## Step 2: Upgrade the package
+
+Uninstall `langchain-mcp-adapters` and install `langchain[mcp]` at `>=1.4.0` with the package manager already used in this project (`uv` or `pip`). Prefer pinning a current stable version when the project already pins versions.
+
+## Step 3: Apply the migration
+
+Identify every call site that imports from `langchain_mcp_adapters` or uses `MultiServerMCPClient`, then apply the before/after changes from the guide, including:
+
+- Replace `MultiServerMCPClient` with `MCPAdapter` (async context manager; use `list_tools()`).
+- Move server config to the standard `MCPConfig` shape (`mcpServers`) and drop per-entry `transport` keys when the guide says transport is inferred.
+- Update import paths, renamed helpers (for example `convert_mcp_tool_to_langchain_tool` to `as_langchain_tool`), constructor arguments, callbacks, tool interceptors, and auth to the mappings on the page.
+- Preserve behavior that the guide marks as kept (for example `MCPToolArtifact` and multimodal content).
+
+## Step 4: Handle gaps explicitly
+
+If the codebase uses prompts, resources, sampling, roots, SSE/WebSocket transports, `to_fastmcp`, or any API the guide marks as not supported or protocol-deprecated, stop and ask the user how to proceed. Do not invent replacements.
+
+## Rules
+
+- Stay scoped to this migration. Do not rewrite unrelated agent code.
+- Prefer `langchain.mcp` APIs from the guide over keeping `langchain-mcp-adapters`.
+- Ask rather than guess when a call site or parameter is not covered by the guide.
+</Prompt>
+
 <Note>
 The `langchain.mcp` namespace requires `langchain[mcp]>=1.4.0` and is in beta. Importing from it raises a `LangChainBetaWarning`. The API may change.
 </Note>
@@ -89,7 +124,7 @@ The config uses the standard [`MCPConfig`](https://gofastmcp.com/integrations/mc
 |---|---|
 | `connections` (dict of connection configs) | The adapter's `target`: a URL, `Path`, in-process server, `MCPConfig` dict, prebuilt `fastmcp.Client`, or `ClientGroup`. |
 | `tool_name_prefix` | Prefixing is automatic for a multi-server `MCPConfig` or a `ClientGroup` (`{server}_{tool}`). See [multiple servers](/oss/langchain/mcp/connections#multiple-servers). |
-| `handle_tool_errors` | **Removed as a flag.** Behavior is now fixed: `isError=True` becomes a `ToolMessage(status="error")`; transport failures raise. See [Tools](/oss/langchain/mcp/tools#errors). |
+| `handle_tool_errors` | **Removed as a flag.** See [Error handling](#error-handling) for how the adapter reports failures. |
 | `callbacks` (`Callbacks`) | Set the corresponding handler on a `fastmcp.Client`. See [Callbacks](#callbacks). |
 | `tool_interceptors` (`ToolCallInterceptor`) | Use LangChain [`@wrap_tool_call`](#tool-interceptors) middleware. |
 
@@ -157,7 +192,7 @@ The `langchain-mcp-adapters` interceptor types (`tool_interceptors`, `ToolCallIn
 
 ## Error handling
 
-The `handle_tool_errors` flag is gone. Behavior is now fixed: an MCP tool that reports `isError=True` reaches the model as a @[`ToolMessage`] with `status="error"` carrying the server's message, while transport failures raise. See [Tools](/oss/langchain/mcp/tools#errors).
+`MCPAdapter` does not have a `handle_tool_errors` flag. When an MCP tool reports `isError=True`, the adapter returns a @[`ToolMessage`] with `status="error"` and the server's message. See [MCP tool errors](/oss/langchain/mcp/tools#errors) for how the adapter handles timeouts and transport failures.
 
 ## Authentication
 

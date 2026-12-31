@@ -2,7 +2,7 @@
 import { createDeepAgent } from "deepagents";
 
 const agent = createDeepAgent({
-  model: "openai:gpt-5.5",
+  model: "openai:gpt-6.1-sol",
   systemPrompt: "You are a helpful research assistant",
   subagents: [
     {
@@ -25,11 +25,11 @@ for await (const [namespace, chunk] of await agent.stream(
   );
 
   if (isSubagent) {
-    // Extract the tool call ID from the namespace
-    const toolCallId = namespace
+    // The ID of the tools node task, not the task tool call ID
+    const taskId = namespace
       .find((s: string) => s.startsWith("tools:"))
       ?.split(":")[1];
-    console.log(`Subagent ${toolCallId}:`, chunk);
+    console.log(`Subagent ${taskId}:`, chunk);
   } else {
     console.log("Main agent:", chunk);
   }
