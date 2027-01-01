@@ -239,6 +239,7 @@ The application implements an AssemblyAI client to manage the WebSocket connecti
 
 :::python
 ```python
+import asyncio
 import json
 import os
 from typing import AsyncIterator
@@ -253,6 +254,7 @@ class AssemblyAISTT:
         self.api_key = api_key or os.getenv("ASSEMBLYAI_API_KEY")
         self.sample_rate = sample_rate
         self._ws: ClientConnection | None = None
+        self._connection_signal = asyncio.Event()
 
     async def send_audio(self, audio_chunk: bytes) -> None:
         """Send PCM audio bytes to AssemblyAI."""
@@ -261,6 +263,10 @@ class AssemblyAISTT:
 
     async def receive_events(self) -> AsyncIterator[STTEvent]:
         """Yield STT events as they arrive from AssemblyAI."""
+        await self._connection_signal.wait()
+        if self._ws is None:
+            return
+
         async for raw_message in self._ws:
             message = json.loads(raw_message)
 
@@ -272,6 +278,11 @@ class AssemblyAISTT:
                 else:
                     yield STTChunkEvent.create(message["transcript"])
 
+    async def close(self) -> None:
+        if self._ws is not None:
+            await self._ws.close()
+        self._connection_signal.set()
+
     async def _ensure_connection(self) -> ClientConnection:
         """Establish WebSocket connection if not already connected."""
         if self._ws is None:
@@ -280,6 +291,7 @@ class AssemblyAISTT:
                 url,
                 additional_headers={"Authorization": self.api_key}
             )
+            self._connection_signal.set()
         return self._ws
 ```
 :::
@@ -513,7 +525,10 @@ The TTS stage synthesizes agent response text into audio and streams it back to 
 
 :::python
 ```python
+from typing import AsyncIterator
+
 from cartesia_tts import CartesiaTTS
+from events import VoiceAgentEvent
 from utils import merge_async_iters
 
 async def tts_stream(
@@ -597,6 +612,7 @@ The application implements a Cartesia client to manage the WebSocket connection 
 
 :::python
 ```python
+import asyncio
 import base64
 import json
 import os
@@ -628,6 +644,7 @@ class CartesiaTTS:
         self.cartesia_version = cartesia_version
         self._context_counter = 0
         self._ws: ClientConnection | None = None
+        self._connection_signal = asyncio.Event()
 
     def _generate_context_id(self) -> str:
         """Generate a valid context_id for Cartesia."""
@@ -661,6 +678,10 @@ class CartesiaTTS:
 
     async def receive_events(self) -> AsyncIterator[TTSChunkEvent]:
         """Yield audio chunks as they arrive from Cartesia."""
+        await self._connection_signal.wait()
+        if self._ws is None:
+            return
+
         async for raw_message in self._ws:
             message = json.loads(raw_message)
 
@@ -670,6 +691,11 @@ class CartesiaTTS:
                 if audio_chunk:
                     yield TTSChunkEvent.create(audio_chunk)
 
+    async def close(self) -> None:
+        if self._ws is not None:
+            await self._ws.close()
+        self._connection_signal.set()
+
     async def _ensure_connection(self) -> ClientConnection:
         """Establish WebSocket connection if not already connected."""
         if self._ws is None:
@@ -678,6 +704,7 @@ class CartesiaTTS:
                 f"?api_key={self.api_key}&cartesia_version={self.cartesia_version}"
             )
             self._ws = await websockets.connect(url)
+            self._connection_signal.set()
 
         return self._ws
 ```
