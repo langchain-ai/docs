@@ -716,13 +716,13 @@ Pinned skills follow these rules:
 
 :::python
 - The message stays in the conversation as written. Editing `SKILL.md` later does not change it, and pinning the skill again appends the current text. Earlier messages never change, so the prompt cache stays valid.
-- The middleware skips a name that matches no loaded skill, and a skill whose `SKILL.md` it cannot read. It logs each skip at debug level.
+- The middleware skips a name that matches no loaded skill, a skill whose `SKILL.md` it cannot read, and a skill whose path the [permission rules](#permissions-and-pinned-skills) deny. It logs each skip at debug level.
 - When you pin a skill, its [skill tools](#add-tools-to-skills) become available to the agent, the same as when the agent reads its `SKILL.md`.
 :::
 
 :::js
 - The message stays in the conversation as written. Editing `SKILL.md` later does not change it, and pinning the skill again appends the current text. Earlier messages never change, so the prompt cache stays valid.
-- The middleware skips a name that matches no loaded skill, and a skill whose `SKILL.md` it cannot read.
+- The middleware skips a name that matches no loaded skill, a skill whose `SKILL.md` it cannot read, and a skill whose path the [permission rules](#permissions-and-pinned-skills) deny.
 - When you pin a skill, its [skill tools](#add-tools-to-skills) become available to the agent, the same as when the agent reads its `SKILL.md`.
 :::
 
@@ -764,6 +764,54 @@ For more information on subagent configuration and skills inheritance, see [Suba
 ## Skill permissions
 
 Skill availability controls which skill files the agent can see. Skill permissions control whether the agent can read those files, write to them, or pause for human approval before writing. Use [filesystem permissions](/oss/deepagents/permissions) for path-based read and write rules, and use [`interrupt_on`](/oss/deepagents/human-in-the-loop) or permission rules with `mode="interrupt"` when writes need approval.
+
+### Permissions and pinned skills
+
+When permission rules are configured, [pinning a skill](#pin-skills) reads its `SKILL.md` through the same rules as `read_file`. A skill whose path the rules deny is skipped, so a `skillsMetadata` entry injected via run input cannot read files outside the allowed paths.
+
+:::js
+`createDeepAgent` automatically propagates its `permissions` to the skills middleware it creates or to one passed in `middleware`. When you build a `createSkillsMiddleware` yourself outside `createDeepAgent`, pass the same rules in the `permissions` option so pinning respects them:
+
+```typescript
+import { createSkillsMiddleware } from "deepagents";
+
+const middleware = createSkillsMiddleware({
+  backend,
+  sources: ["/skills/"],
+  permissions: [
+    { operations: ["read"], paths: ["/skills/**"], mode: "allow" },
+  ],
+});
+```
+
+A skills middleware passed in `middleware` without its own `permissions` receives the agent's rules. One built with different rules throws a `SKILLS_PERMISSIONS_CONFLICT` error.
+
+<Note>
+The `permissions` option on `createSkillsMiddleware` requires `deepagents>=1.18.0`.
+</Note>
+:::
+
+:::python
+`create_deep_agent` automatically propagates its `permissions` to the skills middleware it creates or to one passed in `middleware`. When you build a `SkillsMiddleware` yourself outside `create_deep_agent`, pass the same rules in the `permissions` option so pinning respects them:
+
+```python
+from deepagents import SkillsMiddleware
+
+middleware = SkillsMiddleware(
+    backend=backend,
+    sources=["/skills/"],
+    permissions=[
+        {"operations": ["read"], "paths": ["/skills/**"], "mode": "allow"},
+    ],
+)
+```
+
+A skills middleware passed in `middleware` without its own `permissions` receives the agent's rules. One built with different rules raises a `SKILLS_PERMISSIONS_CONFLICT` error.
+
+<Note>
+The `permissions` option on `SkillsMiddleware` requires `deepagents>=0.7.56`.
+</Note>
+:::
 
 ### Read-only skills
 
