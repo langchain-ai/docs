@@ -551,6 +551,7 @@ async def tts_stream(
             # Send agent text to Cartesia for synthesis
             if event.type == "agent_chunk":
                 await tts.send_text(event.text)
+        await tts.end_input()
 
     try:
         # Merge upstream events with TTS audio events
@@ -645,6 +646,8 @@ class CartesiaTTS:
         self._context_counter = 0
         self._ws: ClientConnection | None = None
         self._connection_signal = asyncio.Event()
+        self._pending_contexts: set[str] = set()
+        self._input_ended = False
 
     def _generate_context_id(self) -> str:
         """Generate a valid context_id for Cartesia."""
@@ -659,6 +662,8 @@ class CartesiaTTS:
             return
 
         ws = await self._ensure_connection()
+        context_id = self._generate_context_id()
+        self._pending_contexts.add(context_id)
         payload = {
             "model_id": self.model_id,
             "transcript": text,
@@ -672,9 +677,14 @@ class CartesiaTTS:
                 "sample_rate": self.sample_rate,
             },
             "language": self.language,
-            "context_id": self._generate_context_id(),
+            "context_id": context_id,
         }
         await ws.send(json.dumps(payload))
+
+    async def end_input(self) -> None:
+        self._input_ended = True
+        if not self._pending_contexts:
+            await self.close()
 
     async def receive_events(self) -> AsyncIterator[TTSChunkEvent]:
         """Yield audio chunks as they arrive from Cartesia."""
@@ -690,6 +700,11 @@ class CartesiaTTS:
                 audio_chunk = base64.b64decode(message["data"])
                 if audio_chunk:
                     yield TTSChunkEvent.create(audio_chunk)
+
+            if message.get("done") or message.get("type") == "error":
+                self._pending_contexts.discard(message.get("context_id"))
+                if self._input_ended and not self._pending_contexts:
+                    await self.close()
 
     async def close(self) -> None:
         if self._ws is not None:
