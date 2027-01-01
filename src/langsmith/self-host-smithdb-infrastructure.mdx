@@ -10,7 +10,7 @@ For failures such as pods stuck `Pending`, object-store access denied, or metast
 
 SmithDB adds three infrastructure dependencies to a self-hosted LangSmith deployment: a PostgreSQL metastore, object storage, and cache storage for query, ingestion, and compaction worker.
 
-These are integration requirements and practical recommendations, not a prescribed cloud architecture. For AWS (EKS), GCP (GKE), and Azure (AKS) setup, see [Provider setup](#provider-setup). The minimum LangSmith version depends on your cloud. See [Cloud support](/langsmith/self-host-smithdb#cloud-support).
+These are integration requirements and practical recommendations, not a prescribed cloud architecture. For AWS (EKS), GCP (GKE), and Azure (AKS) setup, see [Provider setup](#provider-setup). For OpenShift, see [OpenShift](#openshift). The minimum LangSmith version depends on your cloud. See [Cloud support](/langsmith/self-host-smithdb#cloud-support).
 
 ## Requirements
 
@@ -114,14 +114,14 @@ The chart requests a [generic ephemeral volume](https://kubernetes.io/docs/conce
 
 Cluster default StorageClasses are usually too slow for the cache. Provision at least 7000 IOPS and 1000 MiB/s per volume, using the StorageClass for your provider under [Provider setup](#provider-setup).
 
-Kubernetes' default CSI fsGroup policy requires a filesystem type to apply `fsGroup: 1001`; otherwise, some drivers leave `/data` owned by root and unwritable by SmithDB.
+Kubernetes' default CSI fsGroup policy requires a filesystem type to apply the pod's `fsGroup`; otherwise, some drivers leave `/data` owned by root and unwritable by SmithDB.
 
 The examples below use the `small` tier. Substitute the sizes for your tier.
 
 <Tabs>
 <Tab title="LangSmith 0.17">
 
-Set `storageClassName`, or leave it empty to use the cluster default. The tier sets the volume size, CPU, and memory. The chart sets `fsGroup: 1001` and the query disk cache limit.
+Set `storageClassName`, or leave it empty to use the cluster default. The tier sets the volume size, CPU, and memory. The chart sets `fsGroup: 1001` and the query disk cache limit. On OpenShift, when the chart leaves the IDs out, the namespace's group replaces `1001`. See [OpenShift](#openshift).
 
 ```yaml
 smithdb:
@@ -1159,6 +1159,76 @@ smithdb:
 
 </Tab>
 </Tabs>
+
+## OpenShift
+
+SmithDB can run under the default `restricted-v2` security context constraint (SCC). It does not need root, added capabilities, or a custom SCC. Do not grant the `privileged` or `anyuid` SCC to the SmithDB or RustFS service accounts.
+
+OpenShift assigns user and group IDs to pods from a range for each namespace, and `restricted-v2` rejects pods that request other IDs. The chart can leave `runAsUser`, `runAsGroup`, and `fsGroup` out of the SmithDB pods on OpenShift. OpenShift then assigns the IDs, and the cache volume belongs to the namespace's group.
+
+`openshift.adaptSecurityContext` controls this behavior:
+
+| Value | Behavior |
+|---|---|
+| `auto` | Leaves the IDs out when the cluster serves the `security.openshift.io/v1` API. On other clusters, the chart sets the IDs. |
+| `force` | Always leaves the IDs out. |
+| `disabled` | Always sets the IDs. |
+
+The minimum chart version and the default value depend on the LangSmith version:
+
+| LangSmith version | Helm chart | Default |
+|---|---|---|
+| 0.18 | `0.18.37` or later | `disabled` |
+| 0.19 | `0.19.0` or later | `auto` |
+
+On LangSmith 0.18, set `auto` to run SmithDB on OpenShift:
+
+```yaml
+openshift:
+  adaptSecurityContext: auto
+```
+
+With `auto`, the chart detects OpenShift only when Helm has the destination cluster's API list. Helm reads it during `helm install` and `helm upgrade`, also with `--dry-run` on Helm 3 and with `--dry-run=server` on Helm 4. Argo CD supplies the destination cluster's API list to Helm, so detection works there too. An Argo CD config management plugin that runs `helm template` does not supply it.
+
+`helm template` and `--dry-run=client` on Helm 4 do not read the cluster's API list. Without it, the chart renders the IDs as it would for a cluster that is not OpenShift, and `restricted-v2` rejects the pods.
+
+If you render the chart without the cluster's API list, set `force`:
+
+```yaml
+openshift:
+  adaptSecurityContext: force
+```
+
+Use `force` only on OpenShift. Other clusters do not assign the IDs, so SmithDB cannot write to `/data`, and RustFS does not start.
+
+The value also applies to the bundled [RustFS](/langsmith/self-host-blob-storage#use-the-bundled-rustfs) and the TaskDB PostgreSQL of the migration. With `auto` on OpenShift, or with `force`, the chart also leaves out IDs that you set for these components. To keep your IDs, set `disabled` and grant an SCC that allows them.
+
+SmithDB pods ignore `commonPodSecurityContext`, except on OpenShift with `auto` or `force`. There, the chart applies it without `runAsUser`, `runAsGroup`, and `fsGroup`, so that OpenShift still assigns the IDs.
+
+For the cache, use a StorageClass that sets a filesystem type, so that Kubernetes applies the namespace's group to `/data`. See [Cache storage](#cache-storage).
+
+On AWS, OpenShift clusters that use AWS Security Token Service (STS) give pods IAM roles through the pod identity webhook. Use the IRSA Helm values in the AWS tab of [Provider setup](#provider-setup). In the role's trust policy, name the cluster's OIDC provider and the SmithDB service account.
+
+### Required SCC
+
+When the chart leaves the IDs out, it also sets the pod annotation `openshift.io/required-scc: restricted-v2` on the SmithDB, RustFS, and TaskDB pods. OpenShift 4.14 and later then use only `restricted-v2` for these pods, even when the service account can use an SCC with a higher priority, such as `anyuid`. OpenShift 4.13 and earlier ignore the annotation, so remove `anyuid` grants from these service accounts there.
+
+`openshift.requiredSCC` sets the SCC in the annotation. If your organization has its own SCC, set its name. Otherwise, OpenShift does not use your SCC for these pods, even if it is stricter or has a higher priority:
+
+```yaml
+openshift:
+  requiredSCC: CUSTOM_SCC
+```
+
+Your SCC must meet these conditions:
+
+- The SmithDB, RustFS, and TaskDB service accounts can use it. If they cannot, OpenShift rejects the pods.
+- It assigns a user ID and an `fsGroup`. Set `runAsUser` to `MustRunAsRange` and `fsGroup` to `MustRunAs`, as `restricted-v2` does. With `RunAsAny`, SmithDB cannot write to `/data`, and RustFS does not start.
+- It allows the `ephemeral` and `persistentVolumeClaim` volume types, and the types of any volumes that you add.
+
+To let OpenShift select the SCC by priority, set `requiredSCC: ""`. The chart then leaves the annotation out.
+
+The setting does not apply to the other LangSmith pods. OpenShift selects their SCC by priority.
 
 ## Pod network access
 
