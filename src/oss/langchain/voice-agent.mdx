@@ -149,8 +149,10 @@ The STT stage transforms an incoming audio stream into text transcripts. The imp
 
 :::python
 ```python
-from typing import AsyncIterator
 import asyncio
+import contextlib
+from typing import AsyncIterator
+
 from assemblyai_stt import AssemblyAISTT
 from events import VoiceAgentEvent
 
@@ -237,11 +239,20 @@ The application implements an AssemblyAI client to manage the WebSocket connecti
 
 :::python
 ```python
+import json
+import os
+from typing import AsyncIterator
+
+import websockets
+from websockets.asyncio.client import ClientConnection
+
+from events import STTChunkEvent, STTEvent, STTOutputEvent
+
 class AssemblyAISTT:
     def __init__(self, api_key: str | None = None, sample_rate: int = 16000):
         self.api_key = api_key or os.getenv("ASSEMBLYAI_API_KEY")
         self.sample_rate = sample_rate
-        self._ws: WebSocketClientProtocol | None = None
+        self._ws: ClientConnection | None = None
 
     async def send_audio(self, audio_chunk: bytes) -> None:
         """Send PCM audio bytes to AssemblyAI."""
@@ -261,7 +272,7 @@ class AssemblyAISTT:
                 else:
                     yield STTChunkEvent.create(message["transcript"])
 
-    async def _ensure_connection(self) -> WebSocketClientProtocol:
+    async def _ensure_connection(self) -> ClientConnection:
         """Establish WebSocket connection if not already connected."""
         if self._ws is None:
             url = f"wss://streaming.assemblyai.com/v3/ws?sample_rate={self.sample_rate}&format_turns=true"
@@ -588,23 +599,35 @@ The application implements a Cartesia client to manage the WebSocket connection 
 ```python
 import base64
 import json
+import os
+import time
+from typing import AsyncIterator
+
 import websockets
+from websockets.asyncio.client import ClientConnection
+
+from events import TTSChunkEvent
 
 class CartesiaTTS:
     def __init__(
         self,
-        api_key: Optional[str] = None,
+        api_key: str | None = None,
         voice_id: str = "f6ff7c0c-e396-40a9-a70b-f7607edb6937",
         model_id: str = "sonic-3",
         sample_rate: int = 24000,
         encoding: str = "pcm_s16le",
+        language: str = "en",
+        cartesia_version: str = "2025-04-16",
     ):
         self.api_key = api_key or os.getenv("CARTESIA_API_KEY")
         self.voice_id = voice_id
         self.model_id = model_id
         self.sample_rate = sample_rate
         self.encoding = encoding
-        self._ws: WebSocketClientProtocol | None = None
+        self.language = language
+        self.cartesia_version = cartesia_version
+        self._context_counter = 0
+        self._ws: ClientConnection | None = None
 
     def _generate_context_id(self) -> str:
         """Generate a valid context_id for Cartesia."""
@@ -647,7 +670,7 @@ class CartesiaTTS:
                 if audio_chunk:
                     yield TTSChunkEvent.create(audio_chunk)
 
-    async def _ensure_connection(self) -> WebSocketClientProtocol:
+    async def _ensure_connection(self) -> ClientConnection:
         """Establish WebSocket connection if not already connected."""
         if self._ws is None:
             url = (
