@@ -33,7 +33,7 @@ Requests on MCP protocol version `2026-07-28` must also send the protocol versio
 
 A `2026-07-28` request that is missing either header returns `400` with a JSON-RPC error, code `-32020`.
 
-Protocol version `2026-07-28` is required to get the [connection](#connect-when-a-call-asks) and [approval](#approve-a-tool-call) prompts inside the MCP response. Requests on an earlier version, such as `2025-06-18`, omit the extra headers and `_meta`, and get an HTTP error instead of a prompt.
+Protocol version `2026-07-28` is required to get the [connection](#connect-when-a-call-asks) and [approval](#approve-a-tool-call) prompts inside the MCP response. Requests on an earlier version, such as `2025-06-18`, omit the extra headers and `_meta`, and get an HTTP error instead of a prompt. One exception: on a single server's endpoint, a `2025-11-25` `initialize` request that declares `elicitation.url` gets a `-32042` URL elicitation error with the sign-in link.
 
 ### List tools
 
@@ -100,7 +100,9 @@ A tool kit lists all of its tools, including tools on servers the caller has not
 
 To see which servers a caller still needs to connect, without calling a tool, send `GET /v1/managed-tools/kits/<kit-id>/connections`. It lists each server the kit uses, with `connected` set for the caller. It also works on the me kit. To start a connection, see [Connect accounts](/langsmith/tool-gateway-connect-accounts#connect-your-own-account).
 
-A server the caller has not connected, and whose tools Tool Gateway does not know yet, is listed as one placeholder tool named `connect_<server>`. Calling the placeholder asks the caller to connect, like any other call.
+A server the caller has not connected, and whose tools Tool Gateway does not know yet, is listed as one placeholder tool named `connect_<server>`, or `connect_langsmith_<key>` for a built-in server. Calling the placeholder asks the caller to connect, like any other call.
+
+The response shows a server's `upstream_url` only to callers with permission to read that server. Other callers get the server's Tool Gateway `url`, which is all they need to connect and call tools.
 
 A tool call always checks the caller's current credential.
 
@@ -175,12 +177,13 @@ Most error responses are JSON problem details. The `detail` field says what went
 
 | Status | Meaning | What to do |
 |--------|---------|------------|
-| `400` | The request is malformed: for example, a JSON-RPC batch, a `mode` other than `search`, or a missing `Mcp-Method` or `Mcp-Name` header on protocol `2026-07-28`. | Send one JSON-RPC message per request, check the query string, and check the headers. |
+| `400` | The request is malformed: for example, a JSON-RPC batch, a body that is not valid JSON-RPC or repeats a key in any letter case, a `mode` other than `search`, or a missing `Mcp-Method` or `Mcp-Name` header on protocol `2026-07-28`. | Send one well-formed JSON-RPC message per request, check the query string, and check the headers. |
 | `401` | Authentication is missing or invalid. | Check the API key and `X-Tenant-Id`. |
-| `403` | A deny policy blocked the call, an approval policy needs a client that can show the form, a workspace admin turned the server off, or the caller lacks permission. | Read `detail`. For policies, see [Approve a tool call](#approve-a-tool-call). |
+| `403` | A deny policy blocked the call, an approval policy needs a client that can show the form, a workspace admin turned the server off, a service key named no user, agent, or profile to act as, or the caller lacks permission. | Read `detail`. For policies, see [Approve a tool call](#approve-a-tool-call). For service keys, see [Act as users and agents](/langsmith/tool-gateway-identity). |
 | `404` | The tool kit, server, or profile does not exist, or the caller cannot see it. | Check the ID in the URL or the `X-LangSmith-Profile` header. |
+| `405` | The request to a tool kit or the me kit used a method other than `POST`. | Send each MCP message as a `POST` request. |
 | `409` | An agent or a profile has no credential for a server the call needs. | Ask a workspace admin to [connect it](/langsmith/tool-gateway-connect-accounts). |
-| `413` | The request body is larger than 1 MB. | Send a smaller request. |
+| `413` | The request body is larger than 25 MiB. | Send a smaller request. |
 | `428` | The user has not connected a server the call needs. | Open each `verification_url`, connect, then retry. See [When the caller is a user](#when-the-caller-is-a-user). |
 | `429` | The workspace reached its request rate limit, or a metered built-in server reached its monthly limit. | Wait the number of seconds in the `Retry-After` header, then retry. |
 | `502` | The MCP server is unreachable or returned an error. | Check that the server's URL is correct and the service is up. |
