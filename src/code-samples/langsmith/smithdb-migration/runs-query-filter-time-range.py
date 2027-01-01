@@ -27,7 +27,7 @@ async def main():
     runs = client.runs.query(
         project_ids=[str(project.id)],
         min_start_time=datetime.now() - timedelta(days=1),
-        run_type="LLM",
+        run_type="llm",
     )
 
 
