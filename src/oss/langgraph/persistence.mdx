@@ -77,14 +77,17 @@ When using the [Agent Server](/langsmith/agent-server), you do not need to imple
 
 ### PostgresSaver: `thread_id` too long
 
-When using `PostgresSaver` (or `AsyncPostgresSaver`), the `thread_id` is stored in a column with limited length. If your `thread_id` exceeds the column size, you will see a database error.
+`PostgresSaver` and `AsyncPostgresSaver` store `thread_id` in a `TEXT` column, which has no fixed length limit. However, `thread_id` is part of each table's primary key, and PostgreSQL limits an index entry to about 2,700 bytes. If the `thread_id` is too long, the write fails with an error such as `index row size 2776 exceeds btree version 4 maximum 2704`.
 
-**Fix:** Keep `thread_id` values under 255 characters. Use a UUID or hash if you need deterministic IDs:
+**Fix:** Keep `thread_id` values short. A UUID works well. If you derive the ID from a longer value, hash that value so that the same input always gives the same short ID.
 
 :::python
 ```python
-from langchain_core.utils.uuid import uuid7
-config = {"configurable": {"thread_id": str(uuid7())[:255]}}
+import uuid
+
+long_id = "https://example.com/conversations/..."  # Any long, stable identifier
+thread_id = str(uuid.uuid5(uuid.NAMESPACE_URL, long_id))
+config = {"configurable": {"thread_id": thread_id}}
 ```
 :::
 
